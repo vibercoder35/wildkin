@@ -239,11 +239,16 @@ export function getLastCompletedNode(run: RunState): MapNode | null {
   return run.map.nodes[run.path[run.path.length - 1]] ?? null;
 }
 
-/** 1-based floor number currently being played (13 = boss). */
+/** 1-based floor number within the current climb leg (13 = boss). */
 export function getFloorNumber(run: RunState): number {
   const node = getCurrentNode(run);
   if (node) return Math.min(ACT_ROWS + 1, node.row + 1);
   return Math.min(ACT_ROWS + 1, run.path.length + 1);
+}
+
+/** Absolute floor across Summit legs: base Spire 1–13, first Summit 14–26, and so on. */
+export function getTotalFloorNumber(run: RunState): number {
+  return Math.max(0, run.summitLeg ?? 0) * (ACT_ROWS + 1) + getFloorNumber(run);
 }
 
 export function getNodeLabel(type: NodeType): string {

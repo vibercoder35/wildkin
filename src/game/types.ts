@@ -186,6 +186,20 @@ export interface RelicDef {
 
 /* ---------------------------- Events ------------------------------ */
 
+/** Upgrade up to `count` un-upgraded matching cards in the deck. */
+export interface CardUpgradeEffect {
+  /** Number of cards to upgrade. Defaults to 1. */
+  count?: number;
+  /** Match one exact card id. */
+  cardId?: string;
+  /** Match cards of this element. */
+  element?: Element;
+  /** Match signature cards that belong to this species. */
+  speciesId?: string;
+  /** Gold granted instead when no matching card can be upgraded. */
+  fallbackGold?: number;
+}
+
 export interface MysteryEffect {
   /** Gold change (negative values are clamped at 0 gold). */
   gold?: number;
@@ -199,6 +213,8 @@ export interface MysteryEffect {
   maxHpGain?: number;
   /** Upgrade N random un-upgraded cards in the deck. */
   upgradeRandomCards?: number;
+  /** Upgrade matching cards in the deck, with optional fallback gold. */
+  upgradeCards?: CardUpgradeEffect;
   /** Add a random card of this rarity from the reward pool. */
   addRandomCard?: 'common' | 'uncommon' | 'rare';
   /** Grant this relic if the player does not already own it. */
@@ -213,6 +229,13 @@ export interface MysteryOption {
   hint?: string;
   /** Option is disabled when the player has less gold than this. */
   requiresGold?: number;
+  /** Extra conditions. An option whose extra condition is not met is hidden. */
+  requiresSpecies?: string;
+  requiresElement?: Element;
+  requiresRelicId?: string;
+  requiresChoice?: { eventId: string; optionId: string };
+  minFloor?: number;
+  maxFloor?: number;
   effects: MysteryEffect;
   resultText: string;
 }
@@ -222,6 +245,11 @@ export interface MysteryEventDef {
   title: string;
   description: string;
   options: MysteryOption[];
+  /** Signature encounter for this species. It appears only when you own the species. */
+  speciesId?: string;
+  /** Floor window (1–13) for a signature encounter. */
+  minFloor?: number;
+  maxFloor?: number;
 }
 
 /* --------------------------- Run / Map ---------------------------- */
@@ -398,6 +426,12 @@ export interface RunState {
   isDaily: boolean;
   /** UTC date key (YYYY-MM-DD) for a Daily Spire run. */
   dailyDate?: string;
+  /** Extra Summit climbs started after beating the Warden (0 = base Spire). */
+  summitLeg: number;
+  /** Chosen option per event id, so later events can react to earlier choices. */
+  eventChoices: Record<string, string>;
+  /** Catches already recorded in meta before the current Summit leg. */
+  summitBankedCaught?: number;
   /** Deterministic random state (uint32), advanced by run and battle actions. */
   rngState: number;
   /** Species encountered during this run (wild, elite, and boss). */
@@ -456,6 +490,45 @@ export interface DailyResult {
   won: boolean;
 }
 
+/** Best records for one Oath rank (same shape as a starter record). */
+export type OathRecord = StarterRecord;
+
+/** Best result for each seed code. */
+export interface SeedRecord {
+  seed: number;
+  starterId: string;
+  oath: number;
+  score: number;
+  floor: number;
+  /** True when the Warden was defeated in this run (including Summit runs). */
+  won: boolean;
+  /** Timestamp (epoch ms) of the latest result for this seed. */
+  at: number;
+}
+
+/** One finished run in the local climb log. */
+export interface RunLogEntry {
+  /** Run id. A Summit continuation updates the entry from the base run. */
+  id: string;
+  /** Timestamp (epoch ms) of the latest finish. */
+  finishedAt: number;
+  starterId: string;
+  seed: number;
+  oath: number;
+  isDaily: boolean;
+  dailyDate?: string;
+  /** True when the last climb leg ended in victory. */
+  won: boolean;
+  /** Total floors reached (13 = base Warden; higher in the Summit). */
+  floor: number;
+  score: number;
+  caught: number;
+  relics: string[];
+  party: string[];
+  /** 0 = base Spire; 1+ = this run ended during that Summit leg. */
+  summitLeg: number;
+}
+
 export interface MetaState {
   unlockedStarters: string[];
   bestScore: number;
@@ -475,6 +548,14 @@ export interface MetaState {
   oathUnlocked: number;
   /** Daily Spire results keyed by UTC date (YYYY-MM-DD). */
   dailyResults: Record<string, DailyResult>;
+  /** Best results for each Oath rank, keyed by rank "0".."5". */
+  oathRecords: Record<string, OathRecord>;
+  /** Best result for each seed, keyed by String(seed). Capped to 100 seeds. */
+  seedRecords: Record<string, SeedRecord>;
+  /** Recent finished runs, newest first. Capped to 30 entries. */
+  runHistory: RunLogEntry[];
+  /** Deepest total floor reached after entering the Summit (0 if never entered). */
+  bestSummitFloor: number;
 }
 
 /** New run options. Omitted fields use random seed, no Oath and no daily flag. */
@@ -486,9 +567,11 @@ export interface StartRunOptions {
 }
 
 /** Data version written inside saves and exports. Storage key names stay v1 for compatibility. */
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 /** Highest Warden's Oath rank. */
 export const MAX_OATH = 5;
+/** Safety cap for Summit legs in saves and battle scaling. */
+export const MAX_SUMMIT_LEG = 99;
 export const META_KEY = 'wildkin.meta.v1';
 export const RUN_KEY = 'wildkin.run.v1';
 export const STARTING_GOLD = 40;

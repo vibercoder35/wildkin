@@ -10,7 +10,7 @@ import {
   Swords,
 } from 'lucide-react';
 import { sfx } from '../audio/sound';
-import { getAvailableNodes, getFloorNumber, getNodeHint, getNodeLabel } from '../game/map';
+import { getAvailableNodes, getFloorNumber, getNodeHint, getNodeLabel, getTotalFloorNumber } from '../game/map';
 import type { GameActions } from '../game/useGame';
 import type { MapNode, NodeType, RunState } from '../game/types';
 import { ACT_ROWS } from '../game/types';
@@ -144,6 +144,9 @@ export function MapScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu }
   };
 
   const floor = getFloorNumber(run);
+  const summitLeg = run.summitLeg ?? 0;
+  const isSummit = summitLeg > 0;
+  const totalFloor = getTotalFloorNumber(run);
 
   const allNodesChronological = useMemo(() => {
     const out: MapNode[] = [];
@@ -169,9 +172,13 @@ export function MapScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu }
           <div className="map-scroll" ref={scrollRef}>
             <div className="map-canvas">
               <div className="map-heading">
-                <span className="map-heading__kicker">Act I</span>
-                <h2>The Verdant Spire</h2>
-                <p>Climb from floor {floor} toward the Warden’s crown</p>
+                <span className="map-heading__kicker">{isSummit ? `Summit ${summitLeg}` : 'Act I'}</span>
+                <h2>{isSummit ? 'The Summit Above' : 'The Verdant Spire'}</h2>
+                <p>
+                  {isSummit
+                    ? `Floor ${totalFloor} overall · Climb toward the Warden’s crown`
+                    : `Climb from floor ${floor} toward the Warden’s crown`}
+                </p>
               </div>
 
               <svg
@@ -205,9 +212,9 @@ export function MapScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu }
                     className={`map-node map-node--${node.type} ${stateClass} ${isSelected ? 'is-selected' : ''} ${isLast ? 'is-current' : ''} ${isBoss ? 'map-node--boss' : ''}`}
                     style={{ left, top } as CSSProperties}
                     onClick={() => handleNodeClick(node)}
-                    aria-label={`${getNodeLabel(node.type)}, floor ${Math.min(ACT_ROWS + 1, node.row + 1)}, ${stateText}`}
+                    aria-label={`${getNodeLabel(node.type)}, ${isSummit ? `Summit ${summitLeg}, ` : ''}floor ${Math.min(ACT_ROWS + 1, node.row + 1)}, ${stateText}`}
                     aria-pressed={isSelected}
-                    title={`${getNodeLabel(node.type)} · Floor ${Math.min(ACT_ROWS + 1, node.row + 1)}`}
+                    title={`${getNodeLabel(node.type)} · ${isSummit ? `Summit ${summitLeg} · ` : ''}Floor ${Math.min(ACT_ROWS + 1, node.row + 1)}`}
                   >
                     <NodeIcon type={node.type} size={isBoss ? 27 : 22} />
                     {isVisited ? (
@@ -260,7 +267,11 @@ export function MapScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu }
               </span>
               <div className="map-stop__title">
                 <span className="label">
-                  {selectedNode ? `Floor ${Math.min(ACT_ROWS + 1, selectedNode.row + 1)}` : `Floor ${floor} of ${ACT_ROWS + 1}`}
+                  {selectedNode
+                    ? `${isSummit ? `Summit ${summitLeg} · ` : ''}Floor ${Math.min(ACT_ROWS + 1, selectedNode.row + 1)}`
+                    : isSummit
+                      ? `Summit ${summitLeg} · Floor ${floor} of ${ACT_ROWS + 1}`
+                      : `Floor ${floor} of ${ACT_ROWS + 1}`}
                 </span>
                 <h2>{selectedNode ? getNodeLabel(selectedNode.type) : 'Choose your path'}</h2>
               </div>
@@ -300,10 +311,8 @@ export function MapScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu }
           <div className="map-side-info surface">
             <div className="map-side-info__top">
               <div>
-                <span className="label">Floor</span>
-                <strong>
-                  {floor} <span>/ {ACT_ROWS + 1}</span>
-                </strong>
+                <span className="label">{isSummit ? `Summit ${summitLeg} · Floor` : 'Floor'}</span>
+                <strong>{isSummit ? totalFloor : floor} {!isSummit ? <span>/ {ACT_ROWS + 1}</span> : null}</strong>
               </div>
               <div>
                 <span className="label">Caught</span>

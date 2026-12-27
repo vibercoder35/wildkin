@@ -8,6 +8,8 @@ interface SavedRun {
   seed: number;
   oath: number;
   isDaily: boolean;
+  summitLeg: number;
+  eventChoices: Record<string, string>;
   phase: string;
   seenSpecies: string[];
   map: unknown;
@@ -84,7 +86,9 @@ test('title shows new controls, custom seed starts a run, battle progress surviv
 
   const firstRun = await readRun(page);
   expect(firstRun).not.toBeNull();
-  expect(firstRun!.version).toBe(2);
+  expect(firstRun!.version).toBe(3);
+  expect(firstRun!.summitLeg).toBe(0);
+  expect(firstRun!.eventChoices).toEqual({});
   expect(firstRun!.oath).toBe(0);
   expect(firstRun!.isDaily).toBe(false);
   const firstMap = JSON.stringify(firstRun!.map);
@@ -286,7 +290,7 @@ test('backup export and restore round trip', async ({ page }) => {
     run: unknown;
   };
   expect(parsed.format).toBe('wildkin-save');
-  expect(parsed.version).toBe(2);
+  expect(parsed.version).toBe(3);
   expect(parsed.meta.bestScore).toBe(777);
   expect(parsed.meta.oathUnlocked).toBe(3);
   expect(parsed.meta.unlockedStarters).toEqual(expect.arrayContaining(['emberkit', 'tidepaw', 'mossling', 'voltfin']));

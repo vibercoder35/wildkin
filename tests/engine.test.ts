@@ -13,6 +13,7 @@ import {
   finalizeRun,
   getEventOptionAvailable,
   getRestHealPercent,
+  getVisibleEventOptions,
   getResultFloor,
   leaveEvent,
   leaveReward,
@@ -66,7 +67,8 @@ function autoStep(run: RunState): RunState {
   if (run.phase === 'event' && run.eventVisit) {
     if (!run.eventVisit.resolved) {
       const def = EVENTS.find((eventDef) => eventDef.id === run.eventVisit?.eventId);
-      const option = def?.options.find((opt) => getEventOptionAvailable(run, opt.requiresGold));
+      const visible = def ? getVisibleEventOptions(run, def) : [];
+      const option = visible.find((opt) => getEventOptionAvailable(run, opt));
       if (option) return chooseEventOption(run, option.id).run;
       return run;
     }
@@ -117,8 +119,10 @@ describe('createRun options', () => {
   it('creates a seeded, daily, Oath run with the expected starter setup', () => {
     const run = createRun('emberkit', { seed: 12345, oath: 2, isDaily: true, dailyDate: '2026-12-27' });
     expect(run.version).toBe(SAVE_VERSION);
-    expect(run.version).toBe(2);
+    expect(run.version).toBe(3);
     expect(run.seed).toBe(12345);
+    expect(run.summitLeg).toBe(0);
+    expect(run.eventChoices).toEqual({});
     expect(run.oath).toBe(2);
     expect(run.isDaily).toBe(true);
     expect(run.dailyDate).toBe('2026-12-27');

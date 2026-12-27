@@ -18,6 +18,7 @@ export interface RunHudProps {
 /** Compact persistent header for every in-run screen. */
 export function RunHud({ run, subtitle, onDeck, onBag, onMenu, muted, onMute }: RunHudProps) {
   const floor = getFloorNumber(run);
+  const summitLeg = run.summitLeg ?? 0;
   const node = getCurrentNode(run);
   const place = subtitle ?? (node ? getNodeLabel(node.type) : run.phase === 'map' ? 'Choose your path' : 'Expedition');
   const relicPreview = run.relics.slice(0, 4);
@@ -30,7 +31,15 @@ export function RunHud({ run, subtitle, onDeck, onBag, onMenu, muted, onMute }: 
         </div>
         <div className="run-hud__where">
           <span className="run-hud__floor">
-            Floor {floor} <span style={{ opacity: 0.55, fontWeight: 500 }}>/ {ACT_ROWS + 1}</span>
+            {summitLeg > 0 ? (
+              <>
+                Summit {summitLeg} <span style={{ opacity: 0.55, fontWeight: 500 }}>· Floor {floor}</span>
+              </>
+            ) : (
+              <>
+                Floor {floor} <span style={{ opacity: 0.55, fontWeight: 500 }}>/ {ACT_ROWS + 1}</span>
+              </>
+            )}
           </span>
           <span className="run-hud__sub">{place}</span>
         </div>

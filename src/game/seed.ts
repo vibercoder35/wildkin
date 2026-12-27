@@ -70,11 +70,21 @@ export interface ShareResultInput {
   oath?: number;
   isDaily?: boolean;
   dailyDate?: string;
+  /** Summit leg number when the run went past the base Spire (0 or omitted = base Spire). */
+  summitLeg?: number;
 }
 
 /** Short result text for sharing, followed by a play link. */
 export function formatShareText(input: ShareResultInput): string {
-  const outcome = input.won ? 'WIN' : `Floor ${input.floor}`;
+  const summitLeg = input.summitLeg && input.summitLeg > 0 ? Math.floor(input.summitLeg) : 0;
+  const outcome =
+    summitLeg > 0
+      ? input.won
+        ? `Summit ${summitLeg} WIN`
+        : `Summit ${summitLeg} · Floor ${input.floor}`
+      : input.won
+        ? 'WIN'
+        : `Floor ${input.floor}`;
   const oath = input.oath && input.oath > 0 ? ` (Oath ${oathRoman(input.oath)})` : '';
   const daily = input.isDaily && input.dailyDate ? ` · Daily ${input.dailyDate}` : '';
   return `Wildkin — ${outcome} with ${input.starterName}${oath} · ${input.score.toLocaleString('en-US')} pts · Seed ${formatSeed(input.seed)}${daily}\nPlay: ${PLAY_URL}`;

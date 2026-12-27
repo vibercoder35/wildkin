@@ -12,7 +12,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "npm run build && playwright test",
-    "simulate": "tsx scripts/simulate.ts"
+    "simulate": "tsx scripts/simulate.ts",
+    "simulate:baseline": "tsx scripts/simulate.ts --write-baseline",
+    "simulate:check": "tsx scripts/simulate.ts --check-baseline"
   },
   "dependencies": {
     "@fontsource-variable/fraunces": "^6.0.0",

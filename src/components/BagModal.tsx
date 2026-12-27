@@ -1,4 +1,4 @@
-import { getFloorNumber } from '../game/map';
+import { getFloorNumber, getTotalFloorNumber } from '../game/map';
 import type { RunState } from '../game/types';
 import { Modal } from './Modal';
 import { PartyPanel } from './PartyViews';
@@ -9,12 +9,13 @@ export interface BagModalProps {
 }
 
 export function BagModal({ run, onClose }: BagModalProps) {
+  const summitLeg = run.summitLeg ?? 0;
   return (
     <Modal title="Party & held items" onClose={onClose} narrow>
       <div className="bag-stats">
         <div>
-          <span>Floor</span>
-          <strong>{getFloorNumber(run)}</strong>
+          <span>{summitLeg > 0 ? `Summit ${summitLeg} · Floor` : 'Floor'}</span>
+          <strong>{summitLeg > 0 ? getTotalFloorNumber(run) : getFloorNumber(run)}</strong>
         </div>
         <div>
           <span>Battles won</span>

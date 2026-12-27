@@ -14,6 +14,7 @@ import {
   catchAction,
   chooseEventOption,
   chooseRewardCard,
+  continueSummit,
   createRun,
   endTurnAction,
   finalizeRun,
@@ -65,6 +66,7 @@ export interface GameActions {
   buyCard: (cardId: string) => GameResult;
   shopRemoveCard: (cardUid: string) => GameResult;
   leaveShop: () => GameResult;
+  continueSummit: () => GameResult;
 }
 
 const EMPTY_RESULT: GameResult = { run: null, events: [] };
@@ -198,6 +200,7 @@ export function useGame(): { state: GameState; actions: GameActions } {
     buyCard: (cardId) => commit((run) => buyCard(run, cardId)),
     shopRemoveCard: (cardUid) => commit((run) => shopRemoveCard(run, cardUid)),
     leaveShop: () => commit((run) => leaveShop(run)),
+    continueSummit: () => commit((run) => continueSummit(run)),
   };
 
   return { state, actions };

@@ -150,6 +150,26 @@ describe('seed helpers', () => {
     const bigSeed = formatShareText({ starterName: 'Tidepaw', seed: 70781330975, score: 10, floor: 1, won: false });
     expect(bigSeed).toContain('Seed WILDKIN');
     expect(bigSeed).toContain('Play: https://wildkin-d17iwz-preview.freebuff.site');
+
+    // Summit runs name the Summit leg, and keep Oath and Daily parts.
+    expect(
+      formatShareText({
+        starterName: 'Emberkit',
+        seed: 123456789,
+        score: 1400,
+        floor: 16,
+        won: false,
+        oath: 2,
+        isDaily: true,
+        dailyDate: '2026-12-27',
+        summitLeg: 1,
+      }),
+    ).toBe(
+      `Wildkin — Summit 1 · Floor 16 with Emberkit (Oath II) · 1,400 pts · Seed 21I3V9 · Daily 2026-12-27${play}`,
+    );
+    expect(
+      formatShareText({ starterName: 'Tidepaw', seed: 36, score: 2000, floor: 26, won: true, summitLeg: 1 }),
+    ).toBe(`Wildkin — Summit 1 WIN with Tidepaw · 2,000 pts · Seed 10${play}`);
   });
 });
 

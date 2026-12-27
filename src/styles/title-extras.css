@@ -189,6 +189,20 @@
 .seed-box .title-daily-btn.is-active svg {
   color: #6d4510;
 }
+.title-daily-streak {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  margin-left: 1px;
+  font-family: var(--font-sans);
+  font-size: 0.66rem;
+  font-weight: 900;
+  color: #7a4d0e;
+  line-height: 1;
+}
+.title-daily-streak svg {
+  flex: none;
+}
 
 .seed-box__hint {
   margin: 0;
@@ -418,6 +432,72 @@
   margin-top: 8px;
   font-size: 0.88rem;
   color: rgba(245, 234, 208, 0.72);
+}
+
+/* ------------------- Short desktop viewports ----------------------- */
+
+/* Keep Start above the fold on short desktop viewports, even with the Oath box,
+   today's Daily result, and a seed hint shown. */
+@media (min-width: 981px) and (max-height: 840px) {
+  .title-hero {
+    padding-top: 4px;
+    padding-bottom: 0;
+  }
+  .title-panel {
+    gap: 7px;
+    padding: 14px 18px;
+  }
+  .starter-grid {
+    gap: 6px;
+  }
+  .starter-pick {
+    min-height: 58px;
+    padding: 4px 7px 4px 4px;
+  }
+  .starter-pick__art {
+    width: 46px;
+    height: 46px;
+  }
+  .starter-detail {
+    gap: 5px;
+    padding: 7px 10px;
+  }
+  .starter-detail p {
+    line-height: 1.32;
+  }
+  .seed-box {
+    gap: 4px;
+    padding: 6px 9px;
+  }
+  .seed-field,
+  .seed-box .title-daily-btn {
+    height: 34px;
+    min-height: 34px;
+  }
+  .oath-box {
+    gap: 4px;
+    padding: 6px 9px 7px;
+  }
+  .oath-pick {
+    min-height: 28px;
+  }
+  .title-start {
+    min-height: 48px;
+    padding: 0.65rem 1.4rem;
+    font-size: 1.1rem;
+  }
+  .title-unlock-note {
+    font-size: 0.68rem;
+  }
+}
+
+@media (min-width: 981px) and (max-height: 790px) {
+  .title-panel__head p {
+    display: none;
+  }
+  .starter-detail p {
+    font-size: 0.76rem;
+  }
 }
 
 /* --------------------------- Small phones -------------------------- */

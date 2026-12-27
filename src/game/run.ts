@@ -45,6 +45,7 @@ import {
   getRelicDef,
   relicAmount,
 } from './rules';
+import { RUN_HISTORY_LIMIT, SEED_RECORD_LIMIT } from './records';
 import type {
   CardDef,
   CardInstance,
@@ -52,14 +53,20 @@ import type {
   DailyResult,
   MetaState,
   MonsterInstance,
+  MysteryEffect,
+  MysteryEventDef,
+  MysteryOption,
   NodeType,
+  OathRecord,
   Rarity,
   RewardState,
+  RunLogEntry,
   RunState,
+  SeedRecord,
   ShopStock,
   StartRunOptions,
 } from './types';
-import { ACT_ROWS, MAX_OATH, SAVE_VERSION, STARTING_GOLD } from './types';
+import { ACT_ROWS, MAX_OATH, MAX_SUMMIT_LEG, SAVE_VERSION, STARTING_GOLD } from './types';
 
 /* ----------------------------- Helpers ---------------------------- */
 
@@ -97,6 +104,8 @@ export function createRun(starterId: string, options: StartRunOptions = {}): Run
     oath,
     isDaily,
     ...(dailyDate ? { dailyDate } : {}),
+    summitLeg: 0,
+    eventChoices: {},
     rngState: mixSeed((seed ^ 0xa5a5a5a5) >>> 0),
     seenSpecies: [],
     caughtSpecies: [],
@@ -171,12 +180,14 @@ export function selectNode(run: RunState, nodeId: string): ActionResult {
   const node = next.map.nodes[nodeId];
   if (!node) return { run, events: [] };
   next.currentNodeId = nodeId;
+  // Summit legs keep scaling from the last base floor: floorRow continues past 12.
+  const floorRow = node.row + getSummitLeg(next) * (ACT_ROWS + 1);
 
   switch (node.type) {
     case 'wild': {
       const speciesId = pickWildSpecies(next, node.row);
       markSeenSpecies(next, speciesId);
-      next.battle = createBattle(next, buildEnemy('wild', node.row, speciesId, undefined, next.oath), nodeId);
+      next.battle = createBattle(next, buildEnemy('wild', floorRow, speciesId, undefined, next.oath), nodeId);
       next.phase = 'battle';
       break;
     }
@@ -184,13 +195,13 @@ export function selectNode(run: RunState, nodeId: string): ActionResult {
       const speciesId = randomPick(next, ELITE_IDS);
       const trainerName = randomPick(next, TRAINER_NAMES);
       markSeenSpecies(next, speciesId);
-      next.battle = createBattle(next, buildEnemy('elite', node.row, speciesId, trainerName, next.oath), nodeId);
+      next.battle = createBattle(next, buildEnemy('elite', floorRow, speciesId, trainerName, next.oath), nodeId);
       next.phase = 'battle';
       break;
     }
     case 'boss': {
       markSeenSpecies(next, BOSS_ID);
-      next.battle = createBattle(next, buildEnemy('boss', node.row, BOSS_ID, undefined, next.oath), nodeId);
+      next.battle = createBattle(next, buildEnemy('boss', floorRow, BOSS_ID, undefined, next.oath), nodeId);
       next.phase = 'battle';
       break;
     }
@@ -199,8 +210,7 @@ export function selectNode(run: RunState, nodeId: string): ActionResult {
       break;
     }
     case 'event': {
-      const unseen = EVENTS.filter((e) => !next.seenEventIds.includes(e.id));
-      const chosen = randomPick(next, unseen.length > 0 ? unseen : EVENTS);
+      const chosen = selectEventForNode(next, node.row + 1);
       if (!next.seenEventIds.includes(chosen.id)) next.seenEventIds.push(chosen.id);
       next.eventVisit = { eventId: chosen.id, resolved: false };
       next.phase = 'event';
@@ -545,8 +555,108 @@ export function leaveShop(run: RunState): ActionResult {
 
 /* ------------------------------ Event ----------------------------- */
 
-export function getEventOptionAvailable(run: RunState, requiresGold?: number): boolean {
-  return requiresGold === undefined || run.gold >= requiresGold;
+/** Local floor number (1–13) of the current event node. */
+function eventFloor(run: RunState): number {
+  const node = run.currentNodeId ? run.map.nodes[run.currentNodeId] : undefined;
+  if (node) return node.row + 1;
+  return Math.min(ACT_ROWS, run.path.length) + 1;
+}
+
+/** True when the species is in the active party or the reserve. */
+function ownsSpecies(run: RunState, speciesId: string): boolean {
+  return run.party.some((m) => m.speciesId === speciesId) || run.reserve.some((m) => m.speciesId === speciesId);
+}
+
+/** True when the party or reserve has a wildkin of this element. */
+function ownsElement(run: RunState, element: string): boolean {
+  return [...run.party, ...run.reserve].some((m) => MONSTERS[m.speciesId]?.element === element);
+}
+
+/** Non-gold conditions for an option (species, element, relic, earlier choice, floor window). */
+function optionConditionMet(run: RunState, option: MysteryOption, floor = eventFloor(run)): boolean {
+  if (option.requiresSpecies && !ownsSpecies(run, option.requiresSpecies)) return false;
+  if (option.requiresElement && !ownsElement(run, option.requiresElement)) return false;
+  if (option.requiresRelicId && !run.relics.includes(option.requiresRelicId)) return false;
+  if (option.requiresChoice && run.eventChoices?.[option.requiresChoice.eventId] !== option.requiresChoice.optionId) {
+    return false;
+  }
+  if (option.minFloor !== undefined && floor < option.minFloor) return false;
+  if (option.maxFloor !== undefined && floor > option.maxFloor) return false;
+  return true;
+}
+
+/** Options to show for an event. Gold costs stay visible and locked; other unmet conditions hide the option. */
+export function getVisibleEventOptions(run: RunState, eventDef: MysteryEventDef): MysteryOption[] {
+  const floor = eventFloor(run);
+  return eventDef.options.filter((option) => optionConditionMet(run, option, floor));
+}
+
+/**
+ * Check whether an option can be chosen.
+ * Pass an option to check every condition, or a gold cost / undefined for the old gold-only check.
+ */
+export function getEventOptionAvailable(run: RunState, optionOrGold?: MysteryOption | number): boolean {
+  if (optionOrGold === undefined || typeof optionOrGold === 'number') {
+    return optionOrGold === undefined || run.gold >= optionOrGold;
+  }
+  const option = optionOrGold;
+  if (!optionConditionMet(run, option)) return false;
+  return option.requiresGold === undefined || run.gold >= option.requiresGold;
+}
+
+function eventEligible(run: RunState, eventDef: MysteryEventDef, floor: number): boolean {
+  if (eventDef.speciesId && !ownsSpecies(run, eventDef.speciesId)) return false;
+  if (eventDef.minFloor !== undefined && floor < eventDef.minFloor) return false;
+  if (eventDef.maxFloor !== undefined && floor > eventDef.maxFloor) return false;
+  return eventDef.options.some((option) => optionConditionMet(run, option, floor));
+}
+
+/**
+ * Pick the event for an event node. Eligible unseen species encounters come first,
+ * then unseen standard events, then repeats of standard events.
+ */
+function selectEventForNode(run: RunState, floor: number): MysteryEventDef {
+  const unseen = EVENTS.filter((eventDef) => !run.seenEventIds.includes(eventDef.id));
+  const eligibleUnseen = unseen.filter((eventDef) => eventEligible(run, eventDef, floor));
+  const speciesQuests = eligibleUnseen.filter((eventDef) => eventDef.speciesId);
+  if (speciesQuests.length > 0) return randomPick(run, speciesQuests);
+  const standard = eligibleUnseen.filter((eventDef) => !eventDef.speciesId);
+  if (standard.length > 0) return randomPick(run, standard);
+  if (eligibleUnseen.length > 0) return randomPick(run, eligibleUnseen);
+  const seenEligible = EVENTS.filter((eventDef) => !eventDef.speciesId && run.seenEventIds.includes(eventDef.id));
+  const pool = seenEligible.length > 0 ? seenEligible : EVENTS.filter((eventDef) => !eventDef.speciesId);
+  return randomPick(run, pool);
+}
+
+/** Upgrade matching cards for an event effect; grant fallback gold when nothing can be upgraded. */
+function applyCardUpgradeEffect(next: RunState, spec: NonNullable<MysteryEffect['upgradeCards']>): void {
+  const count = Math.max(1, Math.floor(spec.count ?? 1));
+  const speciesSignature =
+    spec.speciesId !== undefined ? new Set(MONSTERS[spec.speciesId]?.signatureCards ?? []) : null;
+  const candidates = next.deck.filter((card) => {
+    if (card.upgraded) return false;
+    const def = CARDS[card.cardId];
+    if (!def) return false;
+    if (spec.cardId !== undefined && card.cardId !== spec.cardId) return false;
+    if (spec.element !== undefined && def.element !== spec.element) return false;
+    if (spec.speciesId !== undefined && !(speciesSignature?.has(card.cardId) || def.monsterId === spec.speciesId)) {
+      return false;
+    }
+    return true;
+  });
+  const picks = randomUniquePick(next, candidates, count);
+  if (picks.length === 0) {
+    const fallback = Math.max(0, Math.floor(spec.fallbackGold ?? 0));
+    if (fallback > 0) {
+      next.gold += fallback;
+      next.goldEarned += fallback;
+    }
+    return;
+  }
+  const uids = new Set(picks.map((card) => card.uid));
+  for (const card of next.deck) {
+    if (uids.has(card.uid)) card.upgraded = true;
+  }
 }
 
 export function chooseEventOption(run: RunState, optionId: string): ActionResult {
@@ -554,7 +664,8 @@ export function chooseEventOption(run: RunState, optionId: string): ActionResult
   const eventDef = EVENTS.find((e) => e.id === run.eventVisit?.eventId);
   const option = eventDef?.options.find((o) => o.id === optionId);
   if (!eventDef || !option) return { run, events: [] };
-  if (!getEventOptionAvailable(run, option.requiresGold)) return { run, events: [] };
+  if (!getVisibleEventOptions(run, eventDef).some((visible) => visible.id === option.id)) return { run, events: [] };
+  if (!getEventOptionAvailable(run, option)) return { run, events: [] };
 
   const next = structuredClone(run);
   const eff = option.effects;
@@ -598,6 +709,10 @@ export function chooseEventOption(run: RunState, optionId: string): ActionResult
     }
   }
 
+  if (eff.upgradeCards) {
+    applyCardUpgradeEffect(next, eff.upgradeCards);
+  }
+
   if (eff.addRandomCard) {
     const pool = REWARD_CARD_IDS.filter((id) => CARDS[id]?.rarity === eff.addRandomCard);
     if (pool.length > 0) addCardToDeck(next, randomPick(next, pool), false);
@@ -615,6 +730,7 @@ export function chooseEventOption(run: RunState, optionId: string): ActionResult
     }
   }
 
+  next.eventChoices = { ...(next.eventChoices ?? {}), [eventDef.id]: option.id };
   next.eventVisit = {
     eventId: eventDef.id,
     resolved: true,
@@ -661,17 +777,38 @@ function applyRelicPickup(run: RunState, relicId: string): void {
 
 /* ------------------------- Score and meta ------------------------- */
 
+/** Summit legs completed before the current climb leg (0 = base Spire). */
+export function getSummitLeg(run: RunState): number {
+  const leg = run.summitLeg ?? 0;
+  return Number.isFinite(leg) ? Math.max(0, Math.min(MAX_SUMMIT_LEG, Math.floor(leg))) : 0;
+}
+
+/** Total fully cleared floors across the base Spire and any Summit legs. */
+export function getClearedFloors(run: RunState): number {
+  return getSummitLeg(run) * (ACT_ROWS + 1) + run.path.length;
+}
+
+/** Warden defeats counted for the score bonus: base Spire plus each cleared Summit leg. */
+export function getWardenDefeats(run: RunState): number {
+  return getSummitLeg(run) + (run.phase === 'won' ? 1 : 0);
+}
+
 /**
  * Floor reached when a run ends. A win completed every floor; a loss counts the
  * floor where the climb ended (the battle that was lost), not only cleared floors.
+ * Summit floors continue past 13: 14 is the first floor of the first Summit leg.
  */
 export function getResultFloor(run: RunState): number {
-  return run.phase === 'won' ? run.path.length : Math.min(ACT_ROWS + 1, run.path.length + 1);
+  const leg = getSummitLeg(run);
+  const climbFloors = ACT_ROWS + 1;
+  if (run.phase === 'won') return leg * climbFloors + run.path.length;
+  if (leg > 0) return leg * climbFloors + run.path.length + 1;
+  return Math.min(climbFloors, run.path.length + 1);
 }
 
 export function computeRunScore(run: RunState): number {
-  const floors = run.path.length;
-  const winBonus = run.phase === 'won' ? 300 : 0;
+  const floors = getClearedFloors(run);
+  const winBonus = 300 * getWardenDefeats(run);
   return floors * 30 + run.battlesWon * 10 + run.totalCaught * 25 + run.relics.length * 15 + winBonus + Math.floor(run.gold / 2);
 }
 
@@ -681,9 +818,30 @@ export interface FinalizeResult {
   newlyUnlocked: string[];
 }
 
+function isBetterSeedResult(candidate: SeedRecord, current: SeedRecord | undefined): boolean {
+  if (!current) return true;
+  if (candidate.score !== current.score) return candidate.score > current.score;
+  if (candidate.won !== current.won) return candidate.won;
+  if (candidate.floor !== current.floor) return candidate.floor > current.floor;
+  return candidate.at >= current.at;
+}
+
+function pruneSeedRecords(records: Record<string, SeedRecord>): Record<string, SeedRecord> {
+  const entries = Object.entries(records).sort((a, b) => b[1].at - a[1].at);
+  if (entries.length <= SEED_RECORD_LIMIT) return records;
+  return Object.fromEntries(entries.slice(0, SEED_RECORD_LIMIT));
+}
+
+function upsertRunHistory(meta: MetaState, entry: RunLogEntry): void {
+  const rest = meta.runHistory.filter((item) => item.id !== entry.id);
+  meta.runHistory = [entry, ...rest].sort((a, b) => b.finishedAt - a.finishedAt).slice(0, RUN_HISTORY_LIMIT);
+}
+
 /**
  * Record a finished run into meta progression exactly once.
  * Defeating the boss unlocks Voltfin as a playable starter.
+ * A Summit run updates the history entry and best records from its base run without
+ * counting as another run or win.
  */
 export function finalizeRun(run: RunState, meta: MetaState): FinalizeResult {
   if ((run.phase !== 'won' && run.phase !== 'lost') || run.resultRecorded) {
@@ -691,17 +849,27 @@ export function finalizeRun(run: RunState, meta: MetaState): FinalizeResult {
   }
   const nextRun = structuredClone(run);
   const nextMeta = structuredClone(meta);
+  const leg = getSummitLeg(nextRun);
+  const isSummit = leg > 0;
+
+  if (!nextMeta.oathRecords) nextMeta.oathRecords = {};
+  if (!nextMeta.seedRecords) nextMeta.seedRecords = {};
+  if (!Array.isArray(nextMeta.runHistory)) nextMeta.runHistory = [];
+  nextMeta.bestSummitFloor = Math.max(0, nextMeta.bestSummitFloor ?? 0);
 
   const score = computeRunScore(nextRun);
   const reachedFloor = getResultFloor(nextRun);
+  const beatWarden = nextRun.phase === 'won' || isSummit;
+  const finishedAt = nextRun.endedAt ?? Date.now();
   nextRun.score = score;
   nextRun.resultRecorded = true;
-  if (nextRun.endedAt === undefined) nextRun.endedAt = Date.now();
+  if (nextRun.endedAt === undefined) nextRun.endedAt = finishedAt;
+
+  const previousEntry = nextMeta.runHistory.find((item) => item.id === nextRun.id);
 
   nextMeta.bestScore = Math.max(nextMeta.bestScore, score);
-  nextMeta.runsPlayed += 1;
   nextMeta.highestFloor = Math.max(nextMeta.highestFloor, reachedFloor);
-  nextMeta.totalCaught += nextRun.totalCaught;
+  if (isSummit) nextMeta.bestSummitFloor = Math.max(nextMeta.bestSummitFloor, reachedFloor);
   nextMeta.lastStarterId = nextRun.starterId;
 
   /* ---- Field Guide discoveries ---- */
@@ -714,20 +882,69 @@ export function finalizeRun(run: RunState, meta: MetaState): FinalizeResult {
     if (!nextMeta.caughtSpecies.includes(id)) nextMeta.caughtSpecies.push(id);
   }
 
+  /* ---- Run counts and caught total ---- */
+  if (isSummit) {
+    // The base run and earlier Summit legs were already counted. Only add new catches.
+    // Fall back to the catches banked when the leg began if the climb-log row is missing.
+    const previousCaught = previousEntry
+      ? previousEntry.caught
+      : Math.min(nextRun.totalCaught, nextRun.summitBankedCaught ?? 0);
+    nextMeta.totalCaught += Math.max(0, nextRun.totalCaught - previousCaught);
+  } else {
+    nextMeta.runsPlayed += 1;
+    nextMeta.totalCaught += nextRun.totalCaught;
+  }
+
   /* ---- Per-starter records ---- */
   if (!nextMeta.starterRecords) nextMeta.starterRecords = {};
   const previousRecord = nextMeta.starterRecords[nextRun.starterId];
-  const record = {
+  const starterRecord = {
     runs: previousRecord?.runs ?? 0,
     wins: previousRecord?.wins ?? 0,
     bestScore: previousRecord?.bestScore ?? 0,
     bestFloor: previousRecord?.bestFloor ?? 0,
   };
-  record.runs += 1;
-  record.bestScore = Math.max(record.bestScore, score);
-  record.bestFloor = Math.max(record.bestFloor, reachedFloor);
-  if (nextRun.phase === 'won') record.wins += 1;
-  nextMeta.starterRecords[nextRun.starterId] = record;
+  if (!isSummit) {
+    starterRecord.runs += 1;
+    if (nextRun.phase === 'won') starterRecord.wins += 1;
+  }
+  starterRecord.bestScore = Math.max(starterRecord.bestScore, score);
+  starterRecord.bestFloor = Math.max(starterRecord.bestFloor, reachedFloor);
+  nextMeta.starterRecords[nextRun.starterId] = starterRecord;
+
+  /* ---- Per-Oath records (same counters as starter records, keyed by rank) ---- */
+  const oathRank = clampOath(nextRun.oath ?? 0);
+  const oathKey = String(oathRank);
+  const previousOath: OathRecord | undefined = nextMeta.oathRecords[oathKey];
+  const oathRecord: OathRecord = {
+    runs: previousOath?.runs ?? 0,
+    wins: previousOath?.wins ?? 0,
+    bestScore: previousOath?.bestScore ?? 0,
+    bestFloor: previousOath?.bestFloor ?? 0,
+  };
+  if (!isSummit) {
+    oathRecord.runs += 1;
+    if (nextRun.phase === 'won') oathRecord.wins += 1;
+  }
+  oathRecord.bestScore = Math.max(oathRecord.bestScore, score);
+  oathRecord.bestFloor = Math.max(oathRecord.bestFloor, reachedFloor);
+  nextMeta.oathRecords[oathKey] = oathRecord;
+
+  /* ---- Seed records (best result per seed code) ---- */
+  const seedKey = String(nextRun.seed);
+  const seedCandidate: SeedRecord = {
+    seed: nextRun.seed,
+    starterId: nextRun.starterId,
+    oath: oathRank,
+    score,
+    floor: reachedFloor,
+    won: beatWarden,
+    at: finishedAt,
+  };
+  if (isBetterSeedResult(seedCandidate, nextMeta.seedRecords[seedKey])) {
+    nextMeta.seedRecords[seedKey] = seedCandidate;
+  }
+  nextMeta.seedRecords = pruneSeedRecords(nextMeta.seedRecords);
 
   /* ---- Daily Spire record (best result for the UTC date) ---- */
   if (nextRun.isDaily && nextRun.dailyDate) {
@@ -738,7 +955,7 @@ export function finalizeRun(run: RunState, meta: MetaState): FinalizeResult {
       starterId: nextRun.starterId,
       score,
       floor: reachedFloor,
-      won: nextRun.phase === 'won',
+      won: beatWarden,
     };
     const isBetter =
       !previousDaily || entry.score > previousDaily.score || (entry.score === previousDaily.score && entry.won && !previousDaily.won);
@@ -750,22 +967,81 @@ export function finalizeRun(run: RunState, meta: MetaState): FinalizeResult {
     }
   }
 
+  /* ---- Unlocks: base Spire victory only ---- */
   const newlyUnlocked: string[] = [];
-  if (nextRun.phase === 'won') {
+  if (!isSummit && nextRun.phase === 'won') {
     nextMeta.runsWon += 1;
     if (!nextMeta.unlockedStarters.includes('voltfin')) {
       nextMeta.unlockedStarters.push('voltfin');
       newlyUnlocked.push('voltfin');
     }
-    const clearedOath = clampOath(nextRun.oath ?? 0);
-    const unlockedOath = Math.min(MAX_OATH, clearedOath + 1);
+    const unlockedOath = Math.min(MAX_OATH, oathRank + 1);
     if (unlockedOath > (nextMeta.oathUnlocked ?? 0)) {
       nextMeta.oathUnlocked = unlockedOath;
       nextRun.newOath = unlockedOath;
     }
   }
+  if (isSummit) delete nextRun.newOath;
   nextRun.unlocks = newlyUnlocked;
+
+  /* ---- Climb log ---- */
+  const historyEntry: RunLogEntry = {
+    id: nextRun.id,
+    finishedAt,
+    starterId: nextRun.starterId,
+    seed: nextRun.seed,
+    oath: oathRank,
+    isDaily: Boolean(nextRun.isDaily),
+    ...(nextRun.isDaily && nextRun.dailyDate ? { dailyDate: nextRun.dailyDate } : {}),
+    won: nextRun.phase === 'won',
+    floor: reachedFloor,
+    score,
+    caught: nextRun.totalCaught,
+    relics: [...nextRun.relics],
+    party: Array.from(new Set(nextRun.party.map((member) => member.speciesId))),
+    summitLeg: leg,
+  };
+  upsertRunHistory(nextMeta, historyEntry);
+
   return { run: nextRun, meta: nextMeta, newlyUnlocked };
+}
+
+/* --------------------------- Summit mode -------------------------- */
+
+/** Deterministic map seed for a Summit leg; the base seed always gives the same Summit. */
+export function summitMapSeed(seed: number, leg: number): number {
+  const safeLeg = Math.max(1, Math.floor(leg));
+  const mixed = ((Number(seed) >>> 0) ^ Math.imul(safeLeg, 0x7f4a7c15)) >>> 0;
+  return mixSeed(mixed);
+}
+
+/**
+ * After beating the Warden, keep the same party, deck, items and gold and climb a new,
+ * harder map. The run id stays the same, so the climb log entry is updated when the Summit ends.
+ */
+export function continueSummit(run: RunState): ActionResult {
+  if (run.phase !== 'won') return { run, events: [] };
+  const leg = getSummitLeg(run) + 1;
+  if (leg > MAX_SUMMIT_LEG) return { run, events: [] };
+  const next = structuredClone(run);
+  next.summitLeg = leg;
+  next.summitBankedCaught = run.totalCaught;
+  next.map = generateMap(summitMapSeed(next.seed, leg));
+  next.path = [];
+  next.currentNodeId = null;
+  next.phase = 'map';
+  next.battle = null;
+  next.reward = null;
+  next.shop = null;
+  next.eventVisit = null;
+  next.shops = {};
+  next.endedAt = undefined;
+  next.score = undefined;
+  next.resultRecorded = false;
+  next.unlocks = [];
+  delete next.newOath;
+  delete next.defeatReason;
+  return { run: next, events: [] };
 }
 
 /**

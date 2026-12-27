@@ -2,18 +2,24 @@
  * Wildkin balance simulator.
  *
  * Plays many seeded runs with simple policies through the real game engine and
- * prints balance data: win rates, average floors/scores, catches, and card data.
+ * prints balance data: win rates, average floors/scores, floor progression,
+ * economy and event data, card/relic coverage, and a baseline guard for CI.
  *
  * Usage:
  *   npx tsx scripts/simulate.ts [runs=200] [--oath=0..5] [--starters=base|all|a,b,c]
- *                               [--seed=base] [--verbose]
+ *                               [--profile=balanced|cautious|greedy] [--seed=base] [--verbose]
+ *   npx tsx scripts/simulate.ts --write-baseline
+ *   npx tsx scripts/simulate.ts --check-baseline
  *
  * The same arguments always produce the same results.
  */
 
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { EVENTS } from '../src/data/events';
 import { CARDS } from '../src/data/cards';
 import { MONSTERS, STARTER_IDS } from '../src/data/monsters';
+import { RELICS } from '../src/data/relics';
 import {
   canPlayCard,
   findCaptureCardIndex,
@@ -28,7 +34,9 @@ import {
   getEnemyIntent,
   getMonsterDef,
 } from '../src/game/rules';
+import * as runEngine from '../src/game/run';
 import {
+  buyCard,
   buyRelic,
   catchAction,
   chooseEventOption,
@@ -37,7 +45,10 @@ import {
   endTurnAction,
   finalizeRun,
   getEventOptionAvailable,
+  getResultFloor,
+  getShopCardPrice,
   getShopRelicPrice,
+  getShopRemovalPrice,
   leaveEvent,
   leaveReward,
   leaveShop,
@@ -46,9 +57,22 @@ import {
   restHeal,
   restUpgrade,
   selectNode,
+  shopRemoveCard,
   switchActiveAction,
 } from '../src/game/run';
-import type { MetaState, NodeType, RunState } from '../src/game/types';
+import { createDefaultMeta } from '../src/game/save';
+import type { Element, MysteryEventDef, MysteryOption, NodeType, RunState } from '../src/game/types';
+
+/* ----------------------------- Profiles --------------------------- */
+
+const PROFILE_NAMES = ['balanced', 'cautious', 'greedy'] as const;
+type ProfileName = (typeof PROFILE_NAMES)[number];
+
+const PROFILE_NOTES: Record<ProfileName, string> = {
+  balanced: 'rests below 65% HP, avoids elites at low HP, buys one relic with a 25-gold reserve',
+  cautious: 'rests below 80% HP, avoids elites more, keeps a 45-gold reserve, prefers healing and defensive picks',
+  greedy: 'rests below 45% HP, seeks elites/shops/events, spends gold freely, drafts and removes more aggressively',
+};
 
 /* ----------------------------- CLI options ------------------------ */
 
@@ -58,16 +82,37 @@ interface CliOptions {
   starters: string[];
   baseSeed: number;
   verbose: boolean;
+  profile: ProfileName;
+  writeBaseline: boolean;
+  checkBaseline: boolean;
 }
 
 const USAGE = `Usage: npx tsx scripts/simulate.ts [runs=200] [options]
+       npx tsx scripts/simulate.ts --write-baseline
+       npx tsx scripts/simulate.ts --check-baseline
 
 Options:
   --oath=N           Warden's Oath rank, 0..5 (default 0)
   --starters=LIST    base (default), all, or a comma list of starter ids
+  --profile=STYLE    balanced (default), cautious, or greedy
   --seed=N           Base seed, uint32 (default 1000)
   --verbose          Print one line per run
-  -h, --help         Show this help`;
+  -h, --help         Show this help
+
+Profiles:
+  balanced           ${PROFILE_NOTES.balanced}.
+  cautious           ${PROFILE_NOTES.cautious}.
+  greedy             ${PROFILE_NOTES.greedy}.
+
+Baseline guard:
+  --write-baseline   Run the fixed baseline matrix and write scripts/balance-baseline.json
+  --check-baseline   Re-run the fixed baseline matrix, compare with the JSON file, and
+                     exit non-zero if key metrics drift beyond their tolerances.
+
+Examples:
+  npm run simulate -- 200
+  npm run simulate -- 200 --oath=3 --seed=2000 --profile=cautious
+  npm run simulate:check`;
 
 function fail(message: string): never {
   console.error(`Error: ${message}`);
@@ -94,6 +139,12 @@ function parseStarterList(value: string): string[] {
   return unique;
 }
 
+function parseProfile(value: string): ProfileName {
+  const normalized = value.trim().toLowerCase();
+  if ((PROFILE_NAMES as readonly string[]).includes(normalized)) return normalized as ProfileName;
+  fail(`unknown profile "${value}". Use balanced, cautious, or greedy.`);
+}
+
 function parseUint32(value: string, flag: string): number {
   if (!/^\d+$/.test(value.trim())) fail(`${flag} must be a whole number.`);
   const parsed = Number(value.trim());
@@ -107,6 +158,10 @@ function parseArgs(argv: string[]): CliOptions {
   let starters = parseStarterList('base');
   let baseSeed = 1000;
   let verbose = false;
+  let profile: ProfileName = 'balanced';
+  let writeBaseline = false;
+  let checkBaseline = false;
+  const explicitOptions = new Set<string>();
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -116,6 +171,14 @@ function parseArgs(argv: string[]): CliOptions {
     }
     if (arg === '--verbose') {
       verbose = true;
+      continue;
+    }
+    if (arg === '--write-baseline') {
+      writeBaseline = true;
+      continue;
+    }
+    if (arg === '--check-baseline') {
+      checkBaseline = true;
       continue;
     }
     const eq = arg.indexOf('=');
@@ -132,10 +195,16 @@ function parseArgs(argv: string[]): CliOptions {
       const value = Number(takeValue());
       if (!Number.isInteger(value) || value < 0 || value > 5) fail('--oath must be a whole number from 0 to 5.');
       oath = value;
+      explicitOptions.add('oath');
     } else if (flag === '--starters' && (arg === '--starters' || arg.startsWith('--starters='))) {
       starters = parseStarterList(takeValue());
+      explicitOptions.add('starters');
     } else if (flag === '--seed' && (arg === '--seed' || arg.startsWith('--seed='))) {
       baseSeed = parseUint32(takeValue(), '--seed');
+      explicitOptions.add('seed');
+    } else if (flag === '--profile' && (arg === '--profile' || arg.startsWith('--profile='))) {
+      profile = parseProfile(takeValue());
+      explicitOptions.add('profile');
     } else if (arg.startsWith('-')) {
       fail(`unknown option "${arg}".`);
     } else {
@@ -143,30 +212,35 @@ function parseArgs(argv: string[]): CliOptions {
       const value = Number(arg);
       if (!Number.isInteger(value) || value < 1 || value > 5000) fail('runs must be between 1 and 5000.');
       runs = value;
+      explicitOptions.add('runs');
     }
   }
 
-  return { runs, oath, starters, baseSeed, verbose };
+  if (writeBaseline && checkBaseline) fail('use --write-baseline or --check-baseline, not both.');
+  if ((writeBaseline || checkBaseline) && explicitOptions.size > 0) {
+    fail('baseline modes use a fixed matrix; do not pass runs, --oath, --starters, --seed, or --profile.');
+  }
+
+  return { runs, oath, starters, baseSeed, verbose, profile, writeBaseline, checkBaseline };
 }
 
 /* ----------------------------- Helpers ---------------------------- */
 
-function emptyMeta(): MetaState {
-  return {
-    unlockedStarters: ['emberkit', 'tidepaw', 'mossling'],
-    bestScore: 0,
-    runsPlayed: 0,
-    runsWon: 0,
-    highestFloor: 0,
-    totalCaught: 0,
-    lastStarterId: 'emberkit',
-    muted: false,
-    seenSpecies: [],
-    caughtSpecies: [],
-    starterRecords: {},
-    oathUnlocked: 0,
-    dailyResults: {},
-  };
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+function formatSigned(value: number, digits = 2): string {
+  const fixed = Math.abs(value).toFixed(digits);
+  return value > 0 ? `+${fixed}` : value < 0 ? `-${fixed}` : fixed;
+}
+
+function emptyMeta() {
+  return createDefaultMeta();
 }
 
 function increment(map: Map<string, number>, key: string, amount = 1): void {
@@ -181,6 +255,68 @@ function cardName(cardId: string): string {
   return CARDS[cardId]?.name ?? cardId;
 }
 
+function listOrNone(names: string[]): string {
+  return names.length > 0 ? names.join(', ') : '(none)';
+}
+
+/* ------------------------ Event engine bridge --------------------- */
+
+/** Extra event-engine helpers added with conditional events; loaded at runtime when present. */
+interface ExtendedRunEngine {
+  getVisibleEventOptions?: (run: RunState, eventDef: MysteryEventDef) => MysteryOption[];
+  getEventOptionAvailable?: (run: RunState, option: MysteryOption) => boolean;
+}
+
+interface ConditionalOptionFields {
+  requiresSpecies?: string;
+  requiresElement?: Element;
+  requiresRelicId?: string;
+  requiresChoice?: { eventId: string; optionId: string };
+  minFloor?: number;
+  maxFloor?: number;
+}
+
+function eventFloor(run: RunState): number {
+  const node = run.currentNodeId ? run.map.nodes[run.currentNodeId] : null;
+  const local = node ? node.row + 1 : run.path.length + 1;
+  return Math.min(13, local) + ((run as RunState & { summitLeg?: number }).summitLeg ?? 0) * 13;
+}
+
+/** Fallback for an engine without conditional options; only used before the extended helpers load. */
+function legacyOptionVisible(run: RunState, option: MysteryOption): boolean {
+  const conditional = option as MysteryOption & ConditionalOptionFields;
+  const owned = [...run.party, ...run.reserve];
+  if (conditional.requiresSpecies && !owned.some((m) => m.speciesId === conditional.requiresSpecies)) return false;
+  if (conditional.requiresElement) {
+    if (!owned.some((m) => MONSTERS[m.speciesId]?.element === conditional.requiresElement)) return false;
+  }
+  if (conditional.requiresRelicId && !run.relics.includes(conditional.requiresRelicId)) return false;
+  if (conditional.requiresChoice) {
+    const choices = (run as RunState & { eventChoices?: Record<string, string> }).eventChoices;
+    if (choices?.[conditional.requiresChoice.eventId] !== conditional.requiresChoice.optionId) return false;
+  }
+  if (conditional.minFloor !== undefined || conditional.maxFloor !== undefined) {
+    const floor = eventFloor(run);
+    if (conditional.minFloor !== undefined && floor < conditional.minFloor) return false;
+    if (conditional.maxFloor !== undefined && floor > conditional.maxFloor) return false;
+  }
+  return true;
+}
+
+function visibleEventOptions(run: RunState, eventDef: MysteryEventDef): MysteryOption[] {
+  const engine = runEngine as unknown as ExtendedRunEngine;
+  if (typeof engine.getVisibleEventOptions === 'function') return engine.getVisibleEventOptions(run, eventDef);
+  return eventDef.options.filter((option) => legacyOptionVisible(run, option));
+}
+
+function eventOptionAvailable(run: RunState, option: MysteryOption): boolean {
+  const engine = runEngine as unknown as ExtendedRunEngine;
+  if (typeof engine.getVisibleEventOptions === 'function' && typeof engine.getEventOptionAvailable === 'function') {
+    return engine.getEventOptionAvailable(run, option);
+  }
+  return legacyOptionVisible(run, option) && getEventOptionAvailable(run, option.requiresGold);
+}
+
 /* ----------------------------- Policies --------------------------- */
 
 function averagePartyHp(run: RunState): number {
@@ -190,7 +326,7 @@ function averagePartyHp(run: RunState): number {
   return sum / run.party.length;
 }
 
-function nodeScore(type: NodeType, run: RunState, row: number): number {
+function baseNodeScore(type: NodeType, run: RunState, row: number): number {
   const ratio = averagePartyHp(run);
   const living = run.party.filter((m) => m.hp > 0).length;
   switch (type) {
@@ -231,13 +367,48 @@ function nodeScore(type: NodeType, run: RunState, row: number): number {
   }
 }
 
-function stepMap(run: RunState): RunState {
+function nodeScore(type: NodeType, run: RunState, row: number, profile: ProfileName): number {
+  const base = baseNodeScore(type, run, row);
+  const living = run.party.filter((m) => m.hp > 0).length;
+  switch (profile) {
+    case 'cautious':
+      switch (type) {
+        case 'rest':
+          return base + 18;
+        case 'elite':
+          return living < 2 ? base - 15 : base - 22;
+        case 'event':
+          return base - 6;
+        case 'shop':
+          return run.gold >= 80 ? base + 8 : base - 4;
+        default:
+          return base;
+      }
+    case 'greedy':
+      switch (type) {
+        case 'rest':
+          return Math.round(base * 0.45);
+        case 'elite':
+          return living < 2 ? base : base + 22;
+        case 'event':
+          return base + 10;
+        case 'shop':
+          return run.gold >= 35 ? base + 18 : base + 4;
+        default:
+          return base;
+      }
+    default:
+      return base;
+  }
+}
+
+function stepMap(run: RunState, ctx: SimContext): RunState {
   const available = getAvailableNodes(run);
   if (available.length === 0) return run;
   let best = available[0];
   let bestScore = -Infinity;
   for (const node of available) {
-    const score = nodeScore(node.type, run, node.row);
+    const score = nodeScore(node.type, run, node.row, ctx.profile);
     if (score > bestScore) {
       bestScore = score;
       best = node;
@@ -247,26 +418,49 @@ function stepMap(run: RunState): RunState {
 }
 
 /** Rough static value of a card per Energy, used only for draft choices. */
-function draftValue(cardId: string): number {
+function draftValue(cardId: string, profile: ProfileName): number {
   const def = CARDS[cardId];
   if (!def) return 0;
   const stats = getCardStats(def, false);
   const e = stats.effects;
+  let damageMult = 1.1;
+  let blockMult = 0.85;
+  let statusMult = 1;
+  let selfHarmMult = 1;
+  let loseHpMult = 0.45;
+  let healMult = 0.7;
+  if (profile === 'cautious') {
+    blockMult = 1.25;
+    statusMult = 1.35;
+    selfHarmMult = 1.6;
+    loseHpMult = 0.8;
+    healMult = 1.1;
+  } else if (profile === 'greedy') {
+    damageMult = 1.4;
+    blockMult = 0.65;
+    statusMult = 0.85;
+    selfHarmMult = 0.55;
+    loseHpMult = 0.2;
+  }
+
   let value = 0;
-  if (e.damage) value += e.damage * Math.max(1, e.hits ?? 1) * 1.1;
-  if (e.block) value += e.block * 0.85;
-  if (e.draw) value += e.draw * 3;
-  if (e.energy) value += e.energy * 5;
-  if (e.heal) value += e.heal * 0.7;
+  if (e.damage) value += e.damage * Math.max(1, e.hits ?? 1) * damageMult;
+  if (e.block) value += e.block * blockMult;
+  if (e.draw) value += e.draw * (profile === 'greedy' ? 3.5 : 3);
+  if (e.energy) value += e.energy * (profile === 'greedy' ? 6 : 5);
+  if (e.heal) value += e.heal * healMult;
   if (e.applyEnemy) {
-    value += (e.applyEnemy.burn ?? 0) * 2.5 + (e.applyEnemy.weak ?? 0) * 2.2 + (e.applyEnemy.vulnerable ?? 0) * 2.2;
+    const statusValue =
+      (e.applyEnemy.burn ?? 0) * 2.5 + (e.applyEnemy.weak ?? 0) * 2.2 + (e.applyEnemy.vulnerable ?? 0) * 2.2;
+    value += statusValue * statusMult;
   }
-  if (e.applySelf?.strength) value += e.applySelf.strength * 3;
+  if (e.applySelf?.strength) value += e.applySelf.strength * (profile === 'greedy' ? 3.8 : 3);
   if (e.applySelf) {
-    value -= ((e.applySelf.burn ?? 0) + (e.applySelf.weak ?? 0) + (e.applySelf.vulnerable ?? 0)) * 2.5;
+    value -=
+      ((e.applySelf.burn ?? 0) + (e.applySelf.weak ?? 0) + (e.applySelf.vulnerable ?? 0)) * 2.5 * selfHarmMult;
   }
-  if (e.loseHp) value -= e.loseHp * 0.45;
-  if (e.capture) value = 3;
+  if (e.loseHp) value -= e.loseHp * loseHpMult;
+  if (e.capture) value = profile === 'cautious' ? 2.5 : 3;
   if (def.exhaust) value *= 0.85;
   value -= stats.cost * 1.2;
   return value / Math.max(1, stats.cost);
@@ -277,64 +471,188 @@ function stepReward(run: RunState, ctx: SimContext): RunState {
   if (!reward) return run;
   if (!reward.cardChoiceMade) {
     for (const cardId of reward.cardChoices) increment(ctx.offered, cardId);
+    if (reward.relicId) increment(ctx.relicsOffered, reward.relicId);
+    const deckCap = ctx.profile === 'cautious' ? 24 : ctx.profile === 'greedy' ? 36 : 28;
     let choice: string | null = null;
-    if (run.deck.length < 28 && reward.cardChoices.length > 0) {
-      // Draft policy: take the offered card with the best simple value score.
+    if (run.deck.length < deckCap && reward.cardChoices.length > 0) {
+      // Draft policy: take the offered card with the best profile-weighted value score.
       let best = reward.cardChoices[0];
       let bestValue = -Infinity;
       for (const cardId of reward.cardChoices) {
-        const value = draftValue(cardId);
+        const value = draftValue(cardId, ctx.profile);
         if (value > bestValue) {
           bestValue = value;
           best = cardId;
         }
       }
-      choice = best;
-      increment(ctx.picked, choice);
+      if (ctx.profile !== 'cautious' || bestValue > 0) choice = best;
     }
+    if (choice) increment(ctx.picked, choice);
     return chooseRewardCard(run, choice).run;
   }
   return leaveReward(run).run;
 }
 
-function stepRest(run: RunState): RunState {
-  const hurt = run.party.some((m) => m.hp < m.maxHp * 0.65);
-  if (hurt) return restHeal(run).run;
+function stepRest(run: RunState, ctx: SimContext): RunState {
+  const threshold = ctx.profile === 'cautious' ? 0.8 : ctx.profile === 'greedy' ? 0.45 : 0.65;
+  const hurt = run.party.some((m) => m.hp < m.maxHp * threshold);
+  if (hurt) {
+    const healed = restHeal(run).run;
+    if (healed !== run) {
+      ctx.restHeals += 1;
+      return healed;
+    }
+  }
   const upgradeable = run.deck.find((c) => !c.upgraded);
   if (upgradeable) {
     const upgraded = restUpgrade(run, upgradeable.uid).run;
-    if (upgraded !== run) return upgraded;
+    if (upgraded !== run) {
+      ctx.restUpgrades += 1;
+      increment(ctx.cardsUpgraded, upgradeable.cardId);
+      return upgraded;
+    }
   }
-  return restHeal(run).run;
+  const healed = restHeal(run).run;
+  if (healed !== run) {
+    ctx.restHeals += 1;
+    return healed;
+  }
+  return run;
 }
 
 function stepShop(run: RunState, ctx: SimContext): RunState {
   const shop = run.shop;
   if (!shop) return run;
+
   if (!ctx.shopVisited.has(shop.nodeId)) {
     ctx.shopVisited.add(shop.nodeId);
-    const candidates = shop.relicIds
-      .filter((id) => !shop.soldRelics.includes(id) && !run.relics.includes(id))
-      .map((id) => ({ id, price: getShopRelicPrice(run, id) }))
-      .sort((a, b) => a.price - b.price);
-    const affordable = candidates.find((c) => run.gold >= c.price + 25);
-    if (affordable) {
-      const bought = buyRelic(run, affordable.id).run;
-      if (bought !== run) return bought;
+    ctx.shopVisits += 1;
+    for (const id of shop.relicIds) increment(ctx.relicsOffered, id);
+    for (const id of shop.cardIds) increment(ctx.offered, id);
+  }
+
+  const reserve = ctx.profile === 'cautious' ? 45 : ctx.profile === 'balanced' ? 25 : 0;
+  const singleBuyOnly = ctx.profile !== 'greedy' && ctx.shopBought.has(shop.nodeId);
+  const relicCandidates = shop.relicIds
+    .filter((id) => !shop.soldRelics.includes(id) && !run.relics.includes(id))
+    .map((id) => ({ id, price: getShopRelicPrice(run, id) }))
+    .sort((a, b) => a.price - b.price || a.id.localeCompare(b.id));
+  const relic = singleBuyOnly ? undefined : relicCandidates.find((c) => run.gold >= c.price + reserve);
+  if (relic) {
+    const bought = buyRelic(run, relic.id).run;
+    if (bought !== run) {
+      ctx.shopRelicsBought += 1;
+      ctx.shopBought.add(shop.nodeId);
+      ctx.shopGoldSpent += run.gold - bought.gold;
+      return bought;
     }
   }
+
+  if (ctx.profile === 'greedy') {
+    const cardCandidates = shop.cardIds
+      .filter((id) => !shop.soldCards.includes(id))
+      .map((id) => ({ id, price: getShopCardPrice(run, id) }))
+      .sort((a, b) => a.price - b.price || a.id.localeCompare(b.id));
+    const card = cardCandidates.find((c) => run.gold >= c.price);
+    if (card) {
+      const bought = buyCard(run, card.id).run;
+      if (bought !== run) {
+        ctx.shopCardsBought += 1;
+        increment(ctx.picked, card.id);
+        ctx.shopGoldSpent += run.gold - bought.gold;
+        return bought;
+      }
+    }
+
+    const removePrice = getShopRemovalPrice(run);
+    if (!shop.removeUsed && run.deck.length > 8 && run.gold >= removePrice) {
+      const target = [...run.deck].sort((a, b) => {
+        const upgradedOrder = Number(a.upgraded) - Number(b.upgraded);
+        if (upgradedOrder !== 0) return upgradedOrder;
+        const valueOrder = draftValue(a.cardId, ctx.profile) - draftValue(b.cardId, ctx.profile);
+        if (valueOrder !== 0) return valueOrder;
+        return a.uid.localeCompare(b.uid);
+      })[0];
+      if (target) {
+        const removed = shopRemoveCard(run, target.uid).run;
+        if (removed !== run) {
+          ctx.shopRemovals += 1;
+          ctx.shopGoldSpent += run.gold - removed.gold;
+          return removed;
+        }
+      }
+    }
+  }
+
   return leaveShop(run).run;
 }
 
-function stepEvent(run: RunState): RunState {
+function scoreEventOption(option: MysteryOption, profile: ProfileName): number {
+  if (profile === 'balanced') return 0;
+  const e = option.effects;
+  const spend = option.requiresGold ?? 0;
+  let score = 0;
+
+  if (profile === 'cautious') {
+    if (e.fullHealParty) score += 6;
+    if (e.healPartyPercent) score += e.healPartyPercent * 0.12;
+    if (e.healPartyFlat) score += e.healPartyFlat * 0.08;
+    if (e.maxHpGain) score += e.maxHpGain * 0.15;
+    if (e.hurtActivePercent) score -= e.hurtActivePercent * 0.35;
+    if (e.addRandomCard) score += 1.2;
+    if (e.upgradeRandomCards || e.upgradeCards) score += 1.8;
+    if (e.grantRelicId) score += 2.2;
+    if (e.gold !== undefined) score += e.gold > 0 ? e.gold * 0.02 : e.gold * 0.05;
+    if (spend > 0) score -= 1.5;
+    return score;
+  }
+
+  // greedy
+  if (e.fullHealParty) score += 0.8;
+  if (e.healPartyPercent) score += e.healPartyPercent * 0.04;
+  if (e.healPartyFlat) score += e.healPartyFlat * 0.03;
+  if (e.maxHpGain) score += e.maxHpGain * 0.1;
+  if (e.hurtActivePercent) score += 0.4;
+  if (e.addRandomCard) score += 2.5;
+  if (e.upgradeRandomCards || e.upgradeCards) score += 3;
+  if (e.grantRelicId) score += 3.5;
+  if (e.gold !== undefined) score += e.gold > 0 ? e.gold * 0.06 : e.gold * 0.02;
+  return score;
+}
+
+function stepEvent(run: RunState, ctx: SimContext): RunState {
   const visit = run.eventVisit;
   if (!visit) return run;
   if (visit.resolved) return leaveEvent(run).run;
   const def = EVENTS.find((e) => e.id === visit.eventId);
   if (!def) return run;
-  const option = def.options.find((o) => getEventOptionAvailable(run, o.requiresGold));
-  if (!option) return run;
-  return chooseEventOption(run, option.id).run;
+
+  increment(ctx.eventVisits, def.id);
+  const visible = visibleEventOptions(run, def);
+  for (const option of visible) {
+    if (option.effects.grantRelicId) increment(ctx.relicsOffered, option.effects.grantRelicId);
+  }
+  const available = visible.filter((option) => eventOptionAvailable(run, option));
+  if (available.length === 0) {
+    ctx.stalled = `no available event option (${def.id})`;
+    return run;
+  }
+
+  let option = available[0];
+  if (ctx.profile !== 'balanced') {
+    let bestScore = -Infinity;
+    for (const candidate of available) {
+      const score = scoreEventOption(candidate, ctx.profile);
+      if (score > bestScore) {
+        bestScore = score;
+        option = candidate;
+      }
+    }
+  }
+
+  const next = chooseEventOption(run, option.id).run;
+  if (next !== run) increment(ctx.eventChoices, `${def.id}:${option.id}`);
+  return next;
 }
 
 const MAX_BATTLE_TURNS = 40;
@@ -348,12 +666,51 @@ interface BattleTracker {
 }
 
 interface SimContext {
+  profile: ProfileName;
   offered: Map<string, number>;
   picked: Map<string, number>;
   played: Map<string, number>;
   shopVisited: Set<string>;
+  shopBought: Set<string>;
   battle: BattleTracker;
   stalled: string | null;
+  relicsOffered: Map<string, number>;
+  relicsAcquired: Map<string, number>;
+  eventVisits: Map<string, number>;
+  eventChoices: Map<string, number>;
+  shopVisits: number;
+  shopRelicsBought: number;
+  shopCardsBought: number;
+  shopRemovals: number;
+  shopGoldSpent: number;
+  restHeals: number;
+  restUpgrades: number;
+  cardsUpgraded: Map<string, number>;
+}
+
+function createSimContext(profile: ProfileName): SimContext {
+  return {
+    profile,
+    offered: new Map(),
+    picked: new Map(),
+    played: new Map(),
+    shopVisited: new Set(),
+    shopBought: new Set(),
+    battle: { nodeId: '', lastTurn: 0, playsThisTurn: 0, switchedThisTurn: false },
+    stalled: null,
+    relicsOffered: new Map(),
+    relicsAcquired: new Map(),
+    eventVisits: new Map(),
+    eventChoices: new Map(),
+    shopVisits: 0,
+    shopRelicsBought: 0,
+    shopCardsBought: 0,
+    shopRemovals: 0,
+    shopGoldSpent: 0,
+    restHeals: 0,
+    restUpgrades: 0,
+    cardsUpgraded: new Map(),
+  };
 }
 
 /** Pick the best playable card for the current hand, or -1 to end the turn. */
@@ -493,9 +850,10 @@ function stepBattle(run: RunState, ctx: SimContext): RunState {
   }
 
   // Swap out a badly hurt active wildkin when a healthy ally waits on the bench.
+  const switchBelow = ctx.profile === 'cautious' ? 0.4 : ctx.profile === 'greedy' ? 0.2 : 0.25;
   if (!ctx.battle.switchedThisTurn && battle.energy >= 2) {
     const active = getActiveMonster(run);
-    if (active && active.hp < active.maxHp * 0.25) {
+    if (active && active.hp < active.maxHp * switchBelow) {
       const bench = run.party
         .filter((m) => m.uid !== battle.activeUid && m.hp > m.maxHp * 0.5)
         .sort((a, b) => b.hp / b.maxHp - a.hp / a.maxHp);
@@ -531,7 +889,10 @@ interface RunOutcome {
   starter: string;
   seed: number;
   won: boolean;
+  /** Floors cleared (path length), matching the summary table. */
   floor: number;
+  /** Floor reached, counting the floor where a lost run ended (1..13). */
+  reachedFloor: number;
   score: number;
   caught: number;
   goldEarned: number;
@@ -541,15 +902,13 @@ interface RunOutcome {
 
 const MAX_STEPS_PER_RUN = 3000;
 
-function simulateRun(starterId: string, seed: number, oath: number): { outcome: RunOutcome; ctx: SimContext } {
-  const ctx: SimContext = {
-    offered: new Map(),
-    picked: new Map(),
-    played: new Map(),
-    shopVisited: new Set(),
-    battle: { nodeId: '', lastTurn: 0, playsThisTurn: 0, switchedThisTurn: false },
-    stalled: null,
-  };
+function simulateRun(
+  starterId: string,
+  seed: number,
+  oath: number,
+  profile: ProfileName,
+): { outcome: RunOutcome; ctx: SimContext } {
+  const ctx = createSimContext(profile);
 
   let run = createRun(starterId, { seed, oath });
   let aborted = false;
@@ -568,7 +927,7 @@ function simulateRun(starterId: string, seed: number, oath: number): { outcome: 
       let next = run;
       switch (phase) {
         case 'map':
-          next = stepMap(run);
+          next = stepMap(run, ctx);
           break;
         case 'battle':
           next = stepBattle(run, ctx);
@@ -577,13 +936,13 @@ function simulateRun(starterId: string, seed: number, oath: number): { outcome: 
           next = stepReward(run, ctx);
           break;
         case 'rest':
-          next = stepRest(run);
+          next = stepRest(run, ctx);
           break;
         case 'shop':
           next = stepShop(run, ctx);
           break;
         case 'event':
-          next = stepEvent(run);
+          next = stepEvent(run, ctx);
           break;
         default:
           break;
@@ -597,6 +956,9 @@ function simulateRun(starterId: string, seed: number, oath: number): { outcome: 
         aborted = true;
         abortReason = `no progress in phase "${phase}"`;
         break;
+      }
+      for (const relicId of next.relics) {
+        if (!run.relics.includes(relicId)) increment(ctx.relicsAcquired, relicId);
       }
       run = next;
     }
@@ -623,6 +985,7 @@ function simulateRun(starterId: string, seed: number, oath: number): { outcome: 
       seed,
       won: !aborted && run.phase === 'won',
       floor: run.path.length,
+      reachedFloor: getResultFloor(run),
       score,
       caught: run.totalCaught,
       goldEarned: run.goldEarned,
@@ -633,7 +996,7 @@ function simulateRun(starterId: string, seed: number, oath: number): { outcome: 
   };
 }
 
-/* ----------------------------- Reporting -------------------------- */
+/* --------------------------- Aggregation -------------------------- */
 
 interface Aggregate {
   runs: number;
@@ -659,6 +1022,206 @@ function addOutcome(agg: Aggregate, outcome: RunOutcome): void {
   agg.goldEarned += outcome.goldEarned;
 }
 
+interface FloorRow {
+  floor: number;
+  reached: number;
+  losses: number;
+  lossRatePct: number;
+}
+
+interface BaselineMetrics {
+  runs: number;
+  wins: number;
+  winRatePct: number;
+  avgFloor: number;
+  avgScore: number;
+  avgCaught: number;
+  avgGold: number;
+  bossReached: number;
+  bossWins: number;
+  bossReachRatePct: number;
+  bossWinRatePct: number;
+  aborted: number;
+  lossRateByFloorPct: number[];
+}
+
+interface SimReport {
+  config: {
+    profile: ProfileName;
+    oath: number;
+    runs: number;
+    baseSeed: number;
+    starters: string[];
+  };
+  outcomes: RunOutcome[];
+  perStarter: Map<string, Aggregate>;
+  overall: Aggregate;
+  floorRows: FloorRow[];
+  bossReached: number;
+  bossWins: number;
+  bossWinRatePct: number;
+  offered: Map<string, number>;
+  picked: Map<string, number>;
+  played: Map<string, number>;
+  relicsOffered: Map<string, number>;
+  relicsAcquired: Map<string, number>;
+  eventVisits: Map<string, number>;
+  eventChoices: Map<string, number>;
+  shopVisits: number;
+  shopRelicsBought: number;
+  shopCardsBought: number;
+  shopRemovals: number;
+  shopGoldSpent: number;
+  restHeals: number;
+  restUpgrades: number;
+  cardsUpgraded: Map<string, number>;
+  abortReasons: Map<string, number>;
+  metrics: BaselineMetrics;
+}
+
+interface SimulationOptions {
+  runs: number;
+  oath: number;
+  starters: string[];
+  baseSeed: number;
+  profile: ProfileName;
+  verbose: boolean;
+}
+
+const FLOORS_PER_CLIMB = 13;
+
+function runSimulation(options: SimulationOptions): SimReport {
+  const { runs, oath, starters, baseSeed, profile, verbose } = options;
+
+  const perStarter = new Map<string, Aggregate>();
+  for (const id of starters) perStarter.set(id, newAggregate());
+  const overall = newAggregate();
+  const offered = new Map<string, number>();
+  const picked = new Map<string, number>();
+  const played = new Map<string, number>();
+  const relicsOffered = new Map<string, number>();
+  const relicsAcquired = new Map<string, number>();
+  const eventVisits = new Map<string, number>();
+  const eventChoices = new Map<string, number>();
+  const cardsUpgraded = new Map<string, number>();
+  const abortReasons = new Map<string, number>();
+  const outcomes: RunOutcome[] = [];
+
+  let shopVisits = 0;
+  let shopRelicsBought = 0;
+  let shopCardsBought = 0;
+  let shopRemovals = 0;
+  let shopGoldSpent = 0;
+  let restHeals = 0;
+  let restUpgrades = 0;
+
+  for (let i = 0; i < runs; i += 1) {
+    const starterId = starters[i % starters.length];
+    const seed = (baseSeed + Math.imul(i, 2654435761)) >>> 0;
+    const { outcome, ctx } = simulateRun(starterId, seed, oath, profile);
+
+    outcomes.push(outcome);
+    addOutcome(overall, outcome);
+    const starterAgg = perStarter.get(starterId);
+    if (starterAgg) addOutcome(starterAgg, outcome);
+
+    for (const [key, count] of ctx.offered) increment(offered, key, count);
+    for (const [key, count] of ctx.picked) increment(picked, key, count);
+    for (const [key, count] of ctx.played) increment(played, key, count);
+    for (const [key, count] of ctx.relicsOffered) increment(relicsOffered, key, count);
+    for (const [key, count] of ctx.relicsAcquired) increment(relicsAcquired, key, count);
+    for (const [key, count] of ctx.eventVisits) increment(eventVisits, key, count);
+    for (const [key, count] of ctx.eventChoices) increment(eventChoices, key, count);
+    for (const [key, count] of ctx.cardsUpgraded) increment(cardsUpgraded, key, count);
+    shopVisits += ctx.shopVisits;
+    shopRelicsBought += ctx.shopRelicsBought;
+    shopCardsBought += ctx.shopCardsBought;
+    shopRemovals += ctx.shopRemovals;
+    shopGoldSpent += ctx.shopGoldSpent;
+    restHeals += ctx.restHeals;
+    restUpgrades += ctx.restUpgrades;
+
+    if (outcome.aborted) increment(abortReasons, outcome.abortReason || 'unknown');
+
+    if (verbose) {
+      const status = outcome.aborted
+        ? `ABORTED (${outcome.abortReason})`
+        : outcome.won
+          ? 'WON'
+          : 'lost';
+      console.log(
+        `#${padLeft(i + 1, 3)}  ${padRight(outcome.starter, 9)} seed=${padLeft(outcome.seed, 10)}  ` +
+          `${padRight(status, 12)} floor=${padLeft(outcome.floor, 2)} reached=${padLeft(outcome.reachedFloor, 2)} ` +
+          `score=${padLeft(outcome.score, 5)} caught=${outcome.caught}`,
+      );
+    }
+  }
+
+  const finished = outcomes.filter((outcome) => !outcome.aborted);
+  const bossWins = finished.filter((outcome) => outcome.won).length;
+  const bossReached = finished.filter((outcome) => outcome.reachedFloor >= FLOORS_PER_CLIMB).length;
+  const bossWinRatePct = bossReached > 0 ? round2((bossWins / bossReached) * 100) : 0;
+
+  const floorRows: FloorRow[] = [];
+  for (let floor = 1; floor <= FLOORS_PER_CLIMB; floor += 1) {
+    const reached = finished.filter((outcome) => outcome.reachedFloor >= floor).length;
+    const losses = finished.filter((outcome) => !outcome.won && outcome.reachedFloor === floor).length;
+    floorRows.push({
+      floor,
+      reached,
+      losses,
+      lossRatePct: reached > 0 ? round2((losses / reached) * 100) : 0,
+    });
+  }
+
+  const avg = (total: number): number => (overall.runs > 0 ? total / overall.runs : 0);
+  const metrics: BaselineMetrics = {
+    runs: overall.runs,
+    wins: overall.wins,
+    winRatePct: overall.runs > 0 ? round2((overall.wins / overall.runs) * 100) : 0,
+    avgFloor: round2(avg(overall.floors)),
+    avgScore: round2(avg(overall.score)),
+    avgCaught: round2(avg(overall.caught)),
+    avgGold: round2(avg(overall.goldEarned)),
+    bossReached,
+    bossWins,
+    bossReachRatePct: overall.runs > 0 ? round2((bossReached / overall.runs) * 100) : 0,
+    bossWinRatePct,
+    aborted: overall.aborted,
+    lossRateByFloorPct: floorRows.map((row) => row.lossRatePct),
+  };
+
+  return {
+    config: { profile, oath, runs, baseSeed, starters },
+    outcomes,
+    perStarter,
+    overall,
+    floorRows,
+    bossReached,
+    bossWins,
+    bossWinRatePct,
+    offered,
+    picked,
+    played,
+    relicsOffered,
+    relicsAcquired,
+    eventVisits,
+    eventChoices,
+    shopVisits,
+    shopRelicsBought,
+    shopCardsBought,
+    shopRemovals,
+    shopGoldSpent,
+    restHeals,
+    restUpgrades,
+    cardsUpgraded,
+    abortReasons,
+    metrics,
+  };
+}
+
+/* ----------------------------- Reporting -------------------------- */
+
 function padRight(text: string, width: number): string {
   return text.length >= width ? text : text + ' '.repeat(width - text.length);
 }
@@ -683,18 +1246,12 @@ function formatAggregateRow(label: string, agg: Aggregate): string {
   ].join('  ');
 }
 
-function printCardReport(
-  title: string,
-  offered: Map<string, number>,
-  picked: Map<string, number>,
-  played: Map<string, number>,
-  runs: number,
-): void {
-  const minOffers = runs >= 30 ? 5 : 1;
-  const rows = [...offered.entries()]
+function printCardReport(report: SimReport): void {
+  const minOffers = report.overall.runs >= 30 ? 5 : 1;
+  const rows = [...report.offered.entries()]
     .filter(([, count]) => count >= minOffers)
     .map(([cardId, offerCount]) => {
-      const pickCount = picked.get(cardId) ?? 0;
+      const pickCount = report.picked.get(cardId) ?? 0;
       return { cardId, offerCount, pickCount, rate: pickCount / offerCount };
     });
 
@@ -706,7 +1263,7 @@ function printCardReport(
   );
 
   console.log('');
-  console.log(title);
+  console.log('Card report (offers from reward drafts and shop stock)');
   if (rows.length === 0) {
     console.log('  (no card offers recorded)');
   } else {
@@ -725,7 +1282,9 @@ function printCardReport(
     }
   }
 
-  const playedRows = [...played.entries()].sort((a, b) => b[1] - a[1] || cardName(a[0]).localeCompare(cardName(b[0])));
+  const playedRows = [...report.played.entries()].sort(
+    (a, b) => b[1] - a[1] || cardName(a[0]).localeCompare(cardName(b[0])),
+  );
   if (playedRows.length > 0) {
     console.log('  Most played cards:');
     const nameWidth = Math.min(26, Math.max(12, ...playedRows.slice(0, 8).map(([id]) => cardName(id).length)));
@@ -735,44 +1294,147 @@ function printCardReport(
   }
 }
 
-function main(): void {
-  const options = parseArgs(process.argv.slice(2));
-  const { runs, oath, starters, baseSeed, verbose } = options;
-
-  const perStarter = new Map<string, Aggregate>();
-  for (const id of starters) perStarter.set(id, newAggregate());
-  const overall = newAggregate();
-  const offered = new Map<string, number>();
-  const picked = new Map<string, number>();
-  const played = new Map<string, number>();
-  const abortReasons = new Map<string, number>();
-
-  for (let i = 0; i < runs; i += 1) {
-    const starterId = starters[i % starters.length];
-    const seed = (baseSeed + Math.imul(i, 2654435761)) >>> 0;
-    const { outcome, ctx } = simulateRun(starterId, seed, oath);
-
-    addOutcome(overall, outcome);
-    const starterAgg = perStarter.get(starterId);
-    if (starterAgg) addOutcome(starterAgg, outcome);
-    for (const [cardId, count] of ctx.offered) increment(offered, cardId, count);
-    for (const [cardId, count] of ctx.picked) increment(picked, cardId, count);
-    for (const [cardId, count] of ctx.played) increment(played, cardId, count);
-    if (outcome.aborted) increment(abortReasons, outcome.abortReason || 'unknown');
-
-    if (verbose) {
-      const status = outcome.aborted
-        ? `ABORTED (${outcome.abortReason})`
-        : outcome.won
-          ? 'WON'
-          : 'lost';
-      console.log(
-        `#${padLeft(i + 1, 3)}  ${padRight(outcome.starter, 9)} seed=${padLeft(outcome.seed, 10)}  ` +
-          `${padRight(status, 12)} floor=${padLeft(outcome.floor, 2)} score=${padLeft(outcome.score, 5)} caught=${outcome.caught}`,
-      );
-    }
+function printFloorReport(report: SimReport): void {
+  console.log('');
+  console.log('Floor progression (base climb)');
+  const header = [
+    padRight('Floor', 12),
+    padLeft('Reached', 8),
+    padLeft('Reached %', 10),
+    padLeft('Losses', 7),
+    padLeft('Loss rate', 10),
+  ].join('  ');
+  console.log(header);
+  console.log('-'.repeat(header.length));
+  for (const row of report.floorRows) {
+    const reachedPct =
+      report.overall.runs > 0 ? `${((row.reached / report.overall.runs) * 100).toFixed(1)}%` : '-';
+    const lossRate = row.reached > 0 ? `${row.lossRatePct.toFixed(1)}%` : '-';
+    console.log(
+      [
+        padRight(row.floor === FLOORS_PER_CLIMB ? '13 (Warden)' : String(row.floor), 12),
+        padLeft(row.reached, 8),
+        padLeft(reachedPct, 10),
+        padLeft(row.losses, 7),
+        padLeft(lossRate, 10),
+      ].join('  '),
+    );
   }
+  console.log(
+    `Boss: reached floor 13 in ${report.bossReached}/${report.overall.runs} runs | ` +
+      `won ${report.bossWins} | win rate after reaching floor 13: ${report.bossReached > 0 ? `${report.bossWinRatePct.toFixed(1)}%` : '-'}`,
+  );
+}
 
+function printRelicReport(report: SimReport): void {
+  console.log('');
+  console.log('Relic report (offered / acquired)');
+  const rows = Object.values(RELICS)
+    .map((relic) => ({
+      name: relic.name,
+      offered: report.relicsOffered.get(relic.id) ?? 0,
+      acquired: report.relicsAcquired.get(relic.id) ?? 0,
+    }))
+    .sort((a, b) => b.acquired - a.acquired || b.offered - a.offered || a.name.localeCompare(b.name));
+  const nameWidth = Math.max(14, ...rows.map((row) => row.name.length));
+  for (const row of rows) {
+    console.log(`  ${padRight(row.name, nameWidth)}  offered ${padLeft(row.offered, 4)}  acquired ${padLeft(row.acquired, 4)}`);
+  }
+}
+
+function printEconomyReport(report: SimReport): void {
+  console.log('');
+  console.log('Shop report');
+  console.log(
+    `  Visits: ${report.shopVisits} | Relic buys: ${report.shopRelicsBought} | Card buys: ${report.shopCardsBought} | ` +
+      `Removals: ${report.shopRemovals} | Gold spent: ${report.shopGoldSpent}`,
+  );
+
+  console.log('');
+  console.log('Rest report');
+  const resolved = report.restHeals + report.restUpgrades;
+  console.log(`  Resolved: ${resolved} | Heal: ${report.restHeals} | Upgrade: ${report.restUpgrades}`);
+  const upgraded = [...report.cardsUpgraded.entries()].sort(
+    (a, b) => b[1] - a[1] || cardName(a[0]).localeCompare(cardName(b[0])),
+  );
+  console.log(
+    `  Cards upgraded: ${upgraded.length > 0 ? upgraded.map(([id, count]) => `${cardName(id)} x${count}`).join(', ') : '(none)'}`,
+  );
+}
+
+function printEventReport(report: SimReport): void {
+  console.log('');
+  console.log('Event report');
+  const visitedEvents = EVENTS.filter((event) => (report.eventVisits.get(event.id) ?? 0) > 0).sort(
+    (a, b) =>
+      (report.eventVisits.get(b.id) ?? 0) - (report.eventVisits.get(a.id) ?? 0) || a.title.localeCompare(b.title),
+  );
+  if (visitedEvents.length === 0) {
+    console.log('  (no events visited)');
+    return;
+  }
+  const titleWidth = Math.max(12, ...visitedEvents.map((event) => event.title.length));
+  for (const event of visitedEvents) {
+    const visits = report.eventVisits.get(event.id) ?? 0;
+    const prefix = `${event.id}:`;
+    const picks = [...report.eventChoices.entries()]
+      .filter(([key]) => key.startsWith(prefix))
+      .map(([key, count]) => ({ optionId: key.slice(prefix.length), count }))
+      .sort((a, b) => b.count - a.count || a.optionId.localeCompare(b.optionId));
+    const pickText = picks.length > 0 ? picks.map((pick) => `${pick.optionId} x${pick.count}`).join(', ') : '(none)';
+    console.log(`  ${padRight(event.title, titleWidth)}  visits ${padLeft(visits, 4)}  choices: ${pickText}`);
+  }
+}
+
+function printCoverage(report: SimReport): void {
+  console.log('');
+  console.log('Content coverage');
+  const cards = Object.values(CARDS);
+  const neverOfferedCards = cards
+    .filter((card) => !(report.offered.get(card.id) ?? 0))
+    .map((card) => card.name)
+    .sort((a, b) => a.localeCompare(b));
+  const offeredNeverPickedCards = cards
+    .filter((card) => (report.offered.get(card.id) ?? 0) > 0 && !(report.picked.get(card.id) ?? 0))
+    .map((card) => card.name)
+    .sort((a, b) => a.localeCompare(b));
+  const neverPlayedCards = cards
+    .filter((card) => !(report.played.get(card.id) ?? 0))
+    .map((card) => card.name)
+    .sort((a, b) => a.localeCompare(b));
+
+  const relics = Object.values(RELICS);
+  const neverOfferedRelics = relics
+    .filter((relic) => !(report.relicsOffered.get(relic.id) ?? 0))
+    .map((relic) => relic.name)
+    .sort((a, b) => a.localeCompare(b));
+  const offeredNeverAcquiredRelics = relics
+    .filter((relic) => (report.relicsOffered.get(relic.id) ?? 0) > 0 && !(report.relicsAcquired.get(relic.id) ?? 0))
+    .map((relic) => relic.name)
+    .sort((a, b) => a.localeCompare(b));
+
+  const neverSeenEvents = EVENTS.filter((event) => !(report.eventVisits.get(event.id) ?? 0))
+    .map((event) => event.title)
+    .sort((a, b) => a.localeCompare(b));
+  const seenNoChoiceEvents = EVENTS.filter((event) => {
+    if (!(report.eventVisits.get(event.id) ?? 0)) return false;
+    const prefix = `${event.id}:`;
+    return ![...report.eventChoices.keys()].some((key) => key.startsWith(prefix));
+  })
+    .map((event) => event.title)
+    .sort((a, b) => a.localeCompare(b));
+
+  console.log(`  Cards never offered: ${listOrNone(neverOfferedCards)}`);
+  console.log(`  Cards offered but never picked: ${listOrNone(offeredNeverPickedCards)}`);
+  console.log(`  Cards never played: ${listOrNone(neverPlayedCards)}`);
+  console.log(`  Relics never offered: ${listOrNone(neverOfferedRelics)}`);
+  console.log(`  Relics offered but never acquired: ${listOrNone(offeredNeverAcquiredRelics)}`);
+  console.log(`  Events never seen: ${listOrNone(neverSeenEvents)}`);
+  console.log(`  Events seen but no choice recorded: ${listOrNone(seenNoChoiceEvents)}`);
+}
+
+function printReport(report: SimReport): void {
+  const { runs, oath, profile, baseSeed, starters } = report.config;
   const header = [
     padRight('Starter', 10),
     padLeft('Runs', 5),
@@ -787,24 +1449,25 @@ function main(): void {
 
   console.log('Wildkin balance simulator');
   console.log(
-    `Runs: ${runs} | Oath: ${oath} (${oathLabel(oath)}) | Base seed: ${baseSeed} | Starters: ${starters
+    `Runs: ${runs} | Oath: ${oath} (${oathLabel(oath)}) | Profile: ${profile} | Base seed: ${baseSeed} | Starters: ${starters
       .map(starterName)
       .join(', ')}`,
   );
+  console.log(`Policy (${profile}): ${PROFILE_NOTES[profile]}.`);
   console.log('');
   console.log(header);
   console.log(divider);
   for (const id of starters) {
-    const agg = perStarter.get(id);
+    const agg = report.perStarter.get(id);
     if (agg) console.log(formatAggregateRow(starterName(id), agg));
   }
   console.log(divider);
-  console.log(formatAggregateRow('Overall', overall));
+  console.log(formatAggregateRow('Overall', report.overall));
 
-  if (overall.aborted > 0) {
+  if (report.overall.aborted > 0) {
     console.log('');
-    console.log(`Aborted / stalled runs: ${overall.aborted}`);
-    for (const [reason, count] of [...abortReasons.entries()].sort((a, b) => b[1] - a[1])) {
+    console.log(`Aborted / stalled runs: ${report.overall.aborted}`);
+    for (const [reason, count] of [...report.abortReasons.entries()].sort((a, b) => b[1] - a[1])) {
       console.log(`  ${count} x ${reason}`);
     }
   } else {
@@ -812,7 +1475,461 @@ function main(): void {
     console.log('Aborted / stalled runs: 0');
   }
 
-  printCardReport('Card report (reward drafts)', offered, picked, played, runs);
+  printFloorReport(report);
+  printCardReport(report);
+  printRelicReport(report);
+  printEconomyReport(report);
+  printEventReport(report);
+  printCoverage(report);
+}
+
+/* -------------------------- Baseline guard ------------------------ */
+
+const BASELINE_FORMAT = 'wildkin-balance-baseline';
+const BASELINE_VERSION = 1;
+const BASELINE_PATH = fileURLToPath(new URL('./balance-baseline.json', import.meta.url));
+const BASELINE_DISPLAY_PATH = 'scripts/balance-baseline.json';
+
+interface BaselineConfigSpec {
+  name: string;
+  profile: ProfileName;
+  oath: number;
+  runs: number;
+  baseSeed: number;
+  starters: 'base';
+}
+
+const BASELINE_CONFIGS: BaselineConfigSpec[] = [
+  { name: 'balanced-oath0', profile: 'balanced', oath: 0, runs: 200, baseSeed: 1000, starters: 'base' },
+  { name: 'cautious-oath0', profile: 'cautious', oath: 0, runs: 200, baseSeed: 1000, starters: 'base' },
+  { name: 'greedy-oath0', profile: 'greedy', oath: 0, runs: 200, baseSeed: 1000, starters: 'base' },
+  { name: 'balanced-oath3', profile: 'balanced', oath: 3, runs: 150, baseSeed: 2000, starters: 'base' },
+];
+
+const BASELINE_TOLERANCES = {
+  winRatePct: 4.0,
+  avgFloor: 0.4,
+  avgScorePct: 5.0,
+  avgCaught: 0.35,
+  avgGoldPct: 8.0,
+  bossReachRatePct: 5.0,
+  bossWinRatePct: 5.0,
+  maxFloorLossRatePct: 6.0,
+  aborted: 0,
+};
+
+type BaselineTolerances = typeof BASELINE_TOLERANCES;
+const TOLERANCE_KEYS = Object.keys(BASELINE_TOLERANCES) as Array<keyof BaselineTolerances>;
+
+interface BaselineConfigEntry extends BaselineConfigSpec {
+  metrics: BaselineMetrics;
+}
+
+interface BaselineFile {
+  format: string;
+  version: number;
+  tolerances: BaselineTolerances;
+  configs: BaselineConfigEntry[];
+}
+
+function cloneMetrics(metrics: BaselineMetrics): BaselineMetrics {
+  return { ...metrics, lossRateByFloorPct: [...metrics.lossRateByFloorPct] };
+}
+
+function runBaselineConfig(config: BaselineConfigSpec): BaselineConfigEntry {
+  console.log(`[baseline] ${config.name}: ${config.runs} runs, profile=${config.profile}, Oath=${config.oath}, seed=${config.baseSeed}`);
+  const report = runSimulation({
+    runs: config.runs,
+    oath: config.oath,
+    starters: parseStarterList(config.starters),
+    baseSeed: config.baseSeed,
+    profile: config.profile,
+    verbose: false,
+  });
+  return { ...config, metrics: cloneMetrics(report.metrics) };
+}
+
+function runBaselineConfigs(): BaselineConfigEntry[] {
+  return BASELINE_CONFIGS.map((config) => runBaselineConfig(config));
+}
+
+function writeBaseline(): void {
+  console.log('Writing Wildkin balance baseline');
+  console.log('');
+  const entries = runBaselineConfigs();
+  const file: BaselineFile = {
+    format: BASELINE_FORMAT,
+    version: BASELINE_VERSION,
+    tolerances: { ...BASELINE_TOLERANCES },
+    configs: entries,
+  };
+  writeFileSync(BASELINE_PATH, `${JSON.stringify(file, null, 2)}\n`, 'utf8');
+  console.log('');
+  console.log(`Wrote ${BASELINE_DISPLAY_PATH}`);
+  for (const entry of entries) {
+    const m = entry.metrics;
+    console.log(
+      `  ${padRight(entry.name, 16)} win ${padLeft(m.winRatePct.toFixed(2), 6)}%  avg floor ${padLeft(m.avgFloor.toFixed(2), 5)}  ` +
+        `avg score ${padLeft(m.avgScore.toFixed(2), 7)}  boss ${padLeft(m.bossWinRatePct.toFixed(2), 6)}%`,
+    );
+  }
+}
+
+function isProfileName(value: unknown): value is ProfileName {
+  return typeof value === 'string' && (PROFILE_NAMES as readonly string[]).includes(value);
+}
+
+function validateBaselineMetrics(raw: unknown, context: string): BaselineMetrics {
+  if (!isRecord(raw)) throw new Error(`${context}: metrics missing.`);
+  const numberField = (key: string): number => {
+    const value = raw[key];
+    if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(`${context}: metric "${key}" is not a number.`);
+    return value;
+  };
+  const rates = raw.lossRateByFloorPct;
+  if (!Array.isArray(rates) || rates.length !== FLOORS_PER_CLIMB || !rates.every((value) => typeof value === 'number' && Number.isFinite(value))) {
+    throw new Error(`${context}: metric "lossRateByFloorPct" must have ${FLOORS_PER_CLIMB} numbers.`);
+  }
+  return {
+    runs: numberField('runs'),
+    wins: numberField('wins'),
+    winRatePct: numberField('winRatePct'),
+    avgFloor: numberField('avgFloor'),
+    avgScore: numberField('avgScore'),
+    avgCaught: numberField('avgCaught'),
+    avgGold: numberField('avgGold'),
+    bossReached: numberField('bossReached'),
+    bossWins: numberField('bossWins'),
+    bossReachRatePct: numberField('bossReachRatePct'),
+    bossWinRatePct: numberField('bossWinRatePct'),
+    aborted: numberField('aborted'),
+    lossRateByFloorPct: rates.map((value) => value as number),
+  };
+}
+
+function parseBaselineFile(raw: string): BaselineFile {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error(`${BASELINE_DISPLAY_PATH} is not valid JSON.`);
+  }
+  if (!isRecord(parsed) || parsed.format !== BASELINE_FORMAT) {
+    throw new Error(`${BASELINE_DISPLAY_PATH} is not a Wildkin balance baseline file.`);
+  }
+  if (parsed.version !== BASELINE_VERSION) {
+    throw new Error(`${BASELINE_DISPLAY_PATH} has version ${String(parsed.version)}; expected ${BASELINE_VERSION}.`);
+  }
+  const tolerances: BaselineTolerances = { ...BASELINE_TOLERANCES };
+  if (isRecord(parsed.tolerances)) {
+    for (const key of TOLERANCE_KEYS) {
+      const value = parsed.tolerances[key];
+      if (value === undefined) continue;
+      if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+        throw new Error(`${BASELINE_DISPLAY_PATH}: tolerance "${key}" must be a non-negative number.`);
+      }
+      tolerances[key] = value;
+    }
+  }
+  if (!Array.isArray(parsed.configs) || parsed.configs.length === 0) {
+    throw new Error(`${BASELINE_DISPLAY_PATH} has no baseline configs.`);
+  }
+  const configs: BaselineConfigEntry[] = parsed.configs.map((entry, index) => {
+    const context = `${BASELINE_DISPLAY_PATH} config #${index + 1}`;
+    if (!isRecord(entry)) throw new Error(`${context} is not an object.`);
+    if (typeof entry.name !== 'string' || entry.name.length === 0) throw new Error(`${context} has no name.`);
+    if (!isProfileName(entry.profile)) throw new Error(`${context} has an unknown profile.`);
+    if (typeof entry.oath !== 'number' || !Number.isInteger(entry.oath) || entry.oath < 0 || entry.oath > 5) {
+      throw new Error(`${context} has an invalid Oath rank.`);
+    }
+    if (typeof entry.runs !== 'number' || !Number.isInteger(entry.runs) || entry.runs < 1) {
+      throw new Error(`${context} has an invalid run count.`);
+    }
+    if (typeof entry.baseSeed !== 'number' || !Number.isInteger(entry.baseSeed) || entry.baseSeed < 0 || entry.baseSeed > 0xffffffff) {
+      throw new Error(`${context} has an invalid base seed.`);
+    }
+    if (entry.starters !== 'base') throw new Error(`${context} must use starters="base".`);
+    return {
+      name: entry.name,
+      profile: entry.profile,
+      oath: entry.oath,
+      runs: entry.runs,
+      baseSeed: entry.baseSeed,
+      starters: 'base',
+      metrics: validateBaselineMetrics(entry.metrics, context),
+    };
+  });
+  return { format: BASELINE_FORMAT, version: BASELINE_VERSION, tolerances, configs };
+}
+
+function relativeDeltaPct(current: number, baseline: number): number | null {
+  if (baseline === 0) return current === 0 ? 0 : null;
+  return ((current - baseline) / Math.abs(baseline)) * 100;
+}
+
+function formatRelativeDelta(current: number, baseline: number): string {
+  const delta = relativeDeltaPct(current, baseline);
+  if (delta === null) return 'new vs 0';
+  return `${formatSigned(delta, 1)}%`;
+}
+
+interface BaselineCheckRow {
+  config: string;
+  metric: string;
+  baseline: string;
+  current: string;
+  delta: string;
+  tolerance: string;
+  pass: boolean;
+}
+
+function buildBaselineChecks(entries: BaselineConfigEntry[], baseline: BaselineFile, toleranceSource: BaselineTolerances): BaselineCheckRow[] {
+  const rows: BaselineCheckRow[] = [];
+  const baselineByName = new Map(baseline.configs.map((config) => [config.name, config]));
+  const tol = toleranceSource;
+
+  for (const currentEntry of entries) {
+    const baselineEntry = baselineByName.get(currentEntry.name);
+    if (!baselineEntry) throw new Error(`Baseline file is missing config "${currentEntry.name}". Run npm run simulate:baseline.`);
+    const b = baselineEntry.metrics;
+    const c = currentEntry.metrics;
+    const configName = currentEntry.name;
+    const eps = 1e-9;
+
+    const add = (
+      metric: string,
+      baselineText: string,
+      currentText: string,
+      deltaText: string,
+      toleranceText: string,
+      pass: boolean,
+    ): void => {
+      rows.push({ config: configName, metric, baseline: baselineText, current: currentText, delta: deltaText, tolerance: toleranceText, pass });
+    };
+
+    const winDelta = round2(c.winRatePct - b.winRatePct);
+    add(
+      'Win rate %',
+      b.winRatePct.toFixed(2),
+      c.winRatePct.toFixed(2),
+      `${formatSigned(winDelta)}pp`,
+      `±${tol.winRatePct.toFixed(2)}pp`,
+      Math.abs(winDelta) <= tol.winRatePct + eps,
+    );
+
+    const floorDelta = round2(c.avgFloor - b.avgFloor);
+    add(
+      'Avg floor',
+      b.avgFloor.toFixed(2),
+      c.avgFloor.toFixed(2),
+      formatSigned(floorDelta),
+      `±${tol.avgFloor.toFixed(2)}`,
+      Math.abs(floorDelta) <= tol.avgFloor + eps,
+    );
+
+    const scoreDeltaPct = relativeDeltaPct(c.avgScore, b.avgScore);
+    add(
+      'Avg score',
+      b.avgScore.toFixed(2),
+      c.avgScore.toFixed(2),
+      formatRelativeDelta(c.avgScore, b.avgScore),
+      `±${tol.avgScorePct.toFixed(1)}%`,
+      scoreDeltaPct !== null && Math.abs(scoreDeltaPct) <= tol.avgScorePct + eps,
+    );
+
+    const caughtDelta = round2(c.avgCaught - b.avgCaught);
+    add(
+      'Avg caught',
+      b.avgCaught.toFixed(2),
+      c.avgCaught.toFixed(2),
+      formatSigned(caughtDelta),
+      `±${tol.avgCaught.toFixed(2)}`,
+      Math.abs(caughtDelta) <= tol.avgCaught + eps,
+    );
+
+    const goldDeltaPct = relativeDeltaPct(c.avgGold, b.avgGold);
+    add(
+      'Avg gold',
+      b.avgGold.toFixed(2),
+      c.avgGold.toFixed(2),
+      formatRelativeDelta(c.avgGold, b.avgGold),
+      `±${tol.avgGoldPct.toFixed(1)}%`,
+      goldDeltaPct !== null && Math.abs(goldDeltaPct) <= tol.avgGoldPct + eps,
+    );
+
+    const bossReachDelta = round2(c.bossReachRatePct - b.bossReachRatePct);
+    add(
+      'Boss reach rate %',
+      b.bossReachRatePct.toFixed(2),
+      c.bossReachRatePct.toFixed(2),
+      `${formatSigned(bossReachDelta)}pp`,
+      `±${tol.bossReachRatePct.toFixed(2)}pp`,
+      Math.abs(bossReachDelta) <= tol.bossReachRatePct + eps,
+    );
+
+    const bossWinDelta = round2(c.bossWinRatePct - b.bossWinRatePct);
+    add(
+      'Boss win rate %',
+      b.bossWinRatePct.toFixed(2),
+      c.bossWinRatePct.toFixed(2),
+      `${formatSigned(bossWinDelta)}pp`,
+      `±${tol.bossWinRatePct.toFixed(2)}pp`,
+      Math.abs(bossWinDelta) <= tol.bossWinRatePct + eps,
+    );
+
+    let worstDelta = 0;
+    let worstFloor = 1;
+    for (let index = 0; index < FLOORS_PER_CLIMB; index += 1) {
+      const delta = Math.abs((c.lossRateByFloorPct[index] ?? 0) - (b.lossRateByFloorPct[index] ?? 0));
+      if (delta > worstDelta) {
+        worstDelta = delta;
+        worstFloor = index + 1;
+      }
+    }
+    worstDelta = round2(worstDelta);
+    const maxBaselineLoss = b.lossRateByFloorPct.length > 0 ? Math.max(...b.lossRateByFloorPct) : 0;
+    const maxCurrentLoss = c.lossRateByFloorPct.length > 0 ? Math.max(...c.lossRateByFloorPct) : 0;
+    add(
+      'Max floor loss rate %',
+      maxBaselineLoss.toFixed(2),
+      maxCurrentLoss.toFixed(2),
+      worstDelta > 0 ? `F${worstFloor} ${formatSigned(worstDelta)}pp` : '0.00pp',
+      `±${tol.maxFloorLossRatePct.toFixed(2)}pp`,
+      worstDelta <= tol.maxFloorLossRatePct + eps,
+    );
+
+    add(
+      'Aborted runs',
+      String(b.aborted),
+      String(c.aborted),
+      formatSigned(c.aborted - b.aborted, 0),
+      String(tol.aborted),
+      c.aborted === 0 && c.aborted === b.aborted,
+    );
+  }
+
+  return rows;
+}
+
+function formatBaselineChecks(rows: BaselineCheckRow[]): void {
+  const configWidth = Math.max(6, ...rows.map((row) => row.config.length));
+  const metricWidth = Math.max(6, ...rows.map((row) => row.metric.length));
+  const header = [
+    padRight('Config', configWidth),
+    padRight('Metric', metricWidth),
+    padLeft('Baseline', 10),
+    padLeft('Current', 10),
+    padLeft('Delta', 24),
+    padLeft('Tolerance', 13),
+    padLeft('Result', 6),
+  ].join('  ');
+  console.log(header);
+  console.log('-'.repeat(header.length));
+  for (const row of rows) {
+    console.log(
+      [
+        padRight(row.config, configWidth),
+        padRight(row.metric, metricWidth),
+        padLeft(row.baseline, 10),
+        padLeft(row.current, 10),
+        padLeft(row.delta, 24),
+        padLeft(row.tolerance, 13),
+        padLeft(row.pass ? 'PASS' : 'FAIL', 6),
+      ].join('  '),
+    );
+  }
+}
+
+function checkBaseline(): boolean {
+  let baseline: BaselineFile;
+  try {
+    if (!existsSync(BASELINE_PATH)) {
+      throw new Error(`${BASELINE_DISPLAY_PATH} was not found. Run npm run simulate:baseline first.`);
+    }
+    baseline = parseBaselineFile(readFileSync(BASELINE_PATH, 'utf8'));
+  } catch (error) {
+    console.error(`Error: ${error instanceof Error ? error.message : String(error)}`);
+    return false;
+  }
+
+  // The code's matrix and the file's matrix must match.
+  const baselineByName = new Map(baseline.configs.map((config) => [config.name, config]));
+  for (const spec of BASELINE_CONFIGS) {
+    const stored = baselineByName.get(spec.name);
+    if (!stored) {
+      console.error(`Error: ${BASELINE_DISPLAY_PATH} is missing config "${spec.name}". Run npm run simulate:baseline to refresh it.`);
+      return false;
+    }
+    if (
+      stored.profile !== spec.profile ||
+      stored.oath !== spec.oath ||
+      stored.runs !== spec.runs ||
+      stored.baseSeed !== spec.baseSeed ||
+      stored.starters !== spec.starters
+    ) {
+      console.error(
+        `Error: ${BASELINE_DISPLAY_PATH} config "${spec.name}" does not match the simulator matrix. ` +
+          'Run npm run simulate:baseline to refresh it.',
+      );
+      return false;
+    }
+  }
+  if (baseline.configs.length !== BASELINE_CONFIGS.length) {
+    console.error(
+      `Error: ${BASELINE_DISPLAY_PATH} has ${baseline.configs.length} configs; the simulator matrix has ${BASELINE_CONFIGS.length}. ` +
+        'Run npm run simulate:baseline to refresh it.',
+    );
+    return false;
+  }
+
+  console.log('Wildkin balance baseline check');
+  console.log(`Baseline: ${BASELINE_DISPLAY_PATH}`);
+  console.log('');
+  const entries = runBaselineConfigs();
+  console.log('');
+
+  let rows: BaselineCheckRow[];
+  try {
+    rows = buildBaselineChecks(entries, baseline, baseline.tolerances);
+  } catch (error) {
+    console.error(`Error: ${error instanceof Error ? error.message : String(error)}`);
+    return false;
+  }
+  formatBaselineChecks(rows);
+
+  const passed = rows.filter((row) => row.pass).length;
+  const failed = rows.length - passed;
+  console.log('');
+  console.log(
+    `Summary: ${rows.length} checks, ${passed} passed, ${failed} failed — ${failed === 0 ? 'PASS' : 'FAIL'}. ` +
+      `To accept an intended balance change, run npm run simulate:baseline.`,
+  );
+  return failed === 0;
+}
+
+/* ------------------------------- Main ----------------------------- */
+
+function main(): void {
+  const options = parseArgs(process.argv.slice(2));
+
+  if (options.writeBaseline) {
+    writeBaseline();
+    return;
+  }
+  if (options.checkBaseline) {
+    if (!checkBaseline()) process.exitCode = 1;
+    return;
+  }
+
+  const report = runSimulation({
+    runs: options.runs,
+    oath: options.oath,
+    starters: options.starters,
+    baseSeed: options.baseSeed,
+    profile: options.profile,
+    verbose: options.verbose,
+  });
+  printReport(report);
 }
 
 main();

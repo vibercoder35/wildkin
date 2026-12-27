@@ -1,23 +1,28 @@
 import { ArrowRight, Check, Coins, Heart, Sparkles } from 'lucide-react';
 import { sfx } from '../audio/sound';
+import { MonsterArt } from '../art/MonsterArt';
 import { EVENTS } from '../data/events';
 import { getMonsterDef } from '../game/rules';
-import { getEventOptionAvailable } from '../game/run';
+import { getEventOptionAvailable, getVisibleEventOptions } from '../game/run';
 import type { RunScreenProps } from './ScreenProps';
 import { HpBar } from './HpBar';
 import { RunHud } from './RunHud';
 
-/** Mystery Event: read the omen, pick a choice, then continue up the Spire. */
+/** Mystery Event or Wildkin Encounter: read the omen, pick a choice, then continue up the Spire. */
 export function EventScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu }: RunScreenProps) {
   const visit = run.eventVisit;
   const eventDef = visit ? EVENTS.find((e) => e.id === visit.eventId) : undefined;
   if (!visit || !eventDef) return null;
 
+  // Signature encounters show the species that owns the event; standard events have no speciesId.
+  const encounterDef = eventDef.speciesId ? getMonsterDef(eventDef.speciesId) : null;
+  // Options with unmet species, element, relic, earlier-choice or floor conditions stay hidden.
+  const visibleOptions = getVisibleEventOptions(run, eventDef);
   const chosenOption = visit.chosenOptionId ? eventDef.options.find((o) => o.id === visit.chosenOptionId) : null;
 
   const choose = (optionId: string) => {
-    const option = eventDef.options.find((o) => o.id === optionId);
-    if (!option || !getEventOptionAvailable(run, option.requiresGold)) {
+    const option = visibleOptions.find((o) => o.id === optionId);
+    if (!option || !getEventOptionAvailable(run, option)) {
       sfx.play('error');
       return;
     }
@@ -33,17 +38,39 @@ export function EventScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu
   return (
     <div className="sub-screen event-screen">
       <div className="sub-glow sub-glow--violet" aria-hidden="true" />
-      <RunHud run={run} subtitle="Mystery Event" onDeck={onDeck} onBag={onBag} onMenu={onMenu} muted={muted} onMute={onMute} />
+      <RunHud
+        run={run}
+        subtitle={encounterDef ? 'Wildkin Encounter' : 'Mystery Event'}
+        onDeck={onDeck}
+        onBag={onBag}
+        onMenu={onMenu}
+        muted={muted}
+        onMute={onMute}
+      />
 
       <main className="sub-content event-content">
-        <article className="paper event-card anim-rise">
+        <article className={`paper event-card anim-rise ${encounterDef ? 'event-card--encounter' : ''}`}>
           <div className="event-card__deco" aria-hidden="true">
             <Sparkles size={18} />
           </div>
           <header className="event-card__head">
-            <span className="event-kicker">Mystery Event</span>
+            <span className="event-kicker">{encounterDef ? 'Wildkin Encounter' : 'Mystery Event'}</span>
             <h1>{eventDef.title}</h1>
             <div className="event-pills">
+              {encounterDef ? (
+                <span
+                  className="event-pill event-encounter-pill"
+                  aria-label={`${encounterDef.name}, ${encounterDef.title}`}
+                >
+                  <span className="event-encounter-pill__art" aria-hidden="true">
+                    <MonsterArt monsterId={encounterDef.id} />
+                  </span>
+                  <span className="event-encounter-pill__text" aria-hidden="true">
+                    <strong>{encounterDef.name}</strong>
+                    <span>{encounterDef.title}</span>
+                  </span>
+                </span>
+              ) : null}
               <span className="event-pill">
                 <Coins size={14} aria-hidden="true" /> {run.gold} gold
               </span>
@@ -57,8 +84,8 @@ export function EventScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu
 
           {!visit.resolved ? (
             <div className="event-options" role="group" aria-label="Choose how to respond">
-              {eventDef.options.map((option) => {
-                const affordable = getEventOptionAvailable(run, option.requiresGold);
+              {visibleOptions.map((option) => {
+                const affordable = getEventOptionAvailable(run, option);
                 const cost = option.requiresGold;
                 return (
                   <button

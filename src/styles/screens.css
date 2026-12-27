@@ -1834,6 +1834,18 @@
   color: rgba(24, 41, 31, 0.6);
   white-space: nowrap;
 }
+.result-score__meta--oath {
+  color: #8a5a18;
+  font-weight: 900;
+}
+.result-summit {
+  white-space: nowrap;
+}
+@media (max-width: 420px) {
+  .result-summit {
+    white-space: normal;
+  }
+}
 
 .result-grid {
   display: grid;

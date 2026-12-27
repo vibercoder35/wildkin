@@ -18,7 +18,7 @@ import {
   saveRun,
 } from '../src/game/save';
 import type { MetaState, RunState } from '../src/game/types';
-import { MAX_OATH, META_KEY, RUN_KEY, SAVE_VERSION } from '../src/game/types';
+import { MAX_OATH, MAX_SUMMIT_LEG, META_KEY, RUN_KEY, SAVE_VERSION } from '../src/game/types';
 
 /* ----------------------------- Helpers ---------------------------- */
 
@@ -66,6 +66,32 @@ function sampleMeta(): MetaState {
   meta.dailyResults = {
     '2026-12-27': { date: '2026-12-27', starterId: 'emberkit', score: 500, floor: 8, won: false },
   };
+  meta.oathRecords = {
+    '0': { runs: 4, wins: 1, bestScore: 1234, bestFloor: 13 },
+    '2': { runs: 1, wins: 1, bestScore: 900, bestFloor: 14 },
+  };
+  meta.seedRecords = {
+    '12345': { seed: 12345, starterId: 'emberkit', oath: 0, score: 1234, floor: 13, won: true, at: 1700000000000 },
+  };
+  meta.bestSummitFloor = 14;
+  meta.runHistory = [
+    {
+      id: 'run-sample',
+      finishedAt: 1700000000000,
+      starterId: 'emberkit',
+      seed: 12345,
+      oath: 0,
+      isDaily: true,
+      dailyDate: '2026-12-27',
+      won: true,
+      floor: 13,
+      score: 1234,
+      caught: 2,
+      relics: ['ember_charm'],
+      party: ['emberkit', 'cindercub'],
+      summitLeg: 0,
+    },
+  ];
   return meta;
 }
 
@@ -85,6 +111,8 @@ function makeV1Run(): Record<string, unknown> {
   delete v1.rngState;
   delete v1.seenSpecies;
   delete v1.caughtSpecies;
+  delete v1.summitLeg;
+  delete v1.eventChoices;
   return v1;
 }
 
@@ -111,6 +139,10 @@ describe('meta defaults and normalization', () => {
       starterRecords: {},
       oathUnlocked: 0,
       dailyResults: {},
+      oathRecords: {},
+      seedRecords: {},
+      runHistory: [],
+      bestSummitFloor: 0,
     });
   });
 
@@ -139,6 +171,10 @@ describe('meta defaults and normalization', () => {
     expect(meta.starterRecords).toEqual({});
     expect(meta.oathUnlocked).toBe(0);
     expect(meta.dailyResults).toEqual({});
+    expect(meta.oathRecords).toEqual({});
+    expect(meta.seedRecords).toEqual({});
+    expect(meta.runHistory).toEqual([]);
+    expect(meta.bestSummitFloor).toBe(0);
   });
 
   it('returns defaults for non-object input', () => {
@@ -216,7 +252,7 @@ describe('meta defaults and normalization', () => {
 /* --------------------------- migrateRun --------------------------- */
 
 describe('migrateRun and isValidRun', () => {
-  it('round-trips a current v2 run unchanged', () => {
+  it('round-trips a current v3 run unchanged', () => {
     const run = createRun('emberkit', { seed: 98765, oath: 3 });
     const migrated = migrateRun(structuredCloneRecord(run));
     expect(migrated).not.toBeNull();
@@ -225,13 +261,16 @@ describe('migrateRun and isValidRun', () => {
     expect(isValidRun(run)).toBe(true);
   });
 
-  it('upgrades a v1 run to v2 with Oath/day defaults, RNG state, and Field Guide discoveries', () => {
+  it('upgrades a v1 run to v3 with Oath/day defaults, RNG state, and Field Guide discoveries', () => {
     const v1 = makeV1Run();
     const migrated = migrateRun(v1);
 
     expect(migrated).not.toBeNull();
     if (!migrated) return;
-    expect(migrated.version).toBe(2);
+    expect(migrated.version).toBe(SAVE_VERSION);
+    expect(migrated.version).toBe(3);
+    expect(migrated.summitLeg).toBe(0);
+    expect(migrated.eventChoices).toEqual({});
     expect(migrated.oath).toBe(0);
     expect(migrated.isDaily).toBe(false);
     expect(migrated.dailyDate).toBeUndefined();
@@ -429,6 +468,143 @@ describe('run validation hardening', () => {
   });
 });
 
+describe('records and Summit save validation', () => {
+  it('migrates a v2 run to v3 with Summit and event-choice defaults', () => {
+    const v2 = structuredCloneRecord(createRun('emberkit', { seed: 99 })) as unknown as Record<string, unknown>;
+    v2.version = 2;
+    delete v2.summitLeg;
+    delete v2.eventChoices;
+    const migrated = migrateRun(v2);
+    expect(migrated).not.toBeNull();
+    expect(migrated?.version).toBe(SAVE_VERSION);
+    expect(migrated?.summitLeg).toBe(0);
+    expect(migrated?.eventChoices).toEqual({});
+  });
+
+  it('accepts valid Summit and event-choice state, and rejects bad values', () => {
+    const base = createRun('emberkit', { seed: 42 });
+    const summit = structuredCloneRecord(base);
+    summit.summitLeg = 2;
+    summit.summitBankedCaught = 0;
+    summit.eventChoices = { whispering_spring: 'drink', ember_campfire: 'rest' };
+    expect(migrateRun(structuredCloneRecord(summit))).not.toBeNull();
+
+    const eventRun = {
+      ...structuredCloneRecord(summit),
+      phase: 'event',
+      eventVisit: { eventId: 'whispering_spring', resolved: true, chosenOptionId: 'drink' },
+    };
+    expect(migrateRun(eventRun)).not.toBeNull();
+
+    for (const bad of [
+      { ...structuredCloneRecord(summit), eventChoices: { whispering_spring: 'not-an-option' } },
+      { ...structuredCloneRecord(summit), eventChoices: { fake_event: 'drink' } },
+      { ...structuredCloneRecord(summit), eventChoices: [] },
+      { ...structuredCloneRecord(summit), summitLeg: -1 },
+      { ...structuredCloneRecord(summit), summitLeg: MAX_SUMMIT_LEG + 1 },
+      { ...structuredCloneRecord(summit), summitLeg: 'two' },
+      { ...structuredCloneRecord(summit), summitBankedCaught: 1 },
+      { ...structuredCloneRecord(summit), summitBankedCaught: -1 },
+      { ...structuredCloneRecord(summit), summitBankedCaught: 'one' },
+    ]) {
+      expect(migrateRun(bad), `expected invalid: ${JSON.stringify(bad.eventChoices ?? bad.summitLeg)}`).toBeNull();
+    }
+
+    // Battle floor rows may continue past row 12 in the Summit, up to the safety cap.
+    const battle = structuredCloneRecord(selectNode(base, 'n-0-0').run);
+    battle.summitLeg = 1;
+    if (!battle.battle) throw new Error('Expected a battle');
+    battle.battle.floorRow = 25;
+    battle.battle.enemy.floorRow = 25;
+    expect(migrateRun(structuredCloneRecord(battle))).not.toBeNull();
+
+    const badBattleRow = structuredCloneRecord(battle);
+    badBattleRow.battle!.floorRow = 2000;
+    expect(migrateRun(badBattleRow)).toBeNull();
+    const badEnemyRow = structuredCloneRecord(battle);
+    badEnemyRow.battle!.enemy.floorRow = 2000;
+    expect(migrateRun(badEnemyRow)).toBeNull();
+  });
+
+  it('normalizes climb history, per-Oath records, seed records, and the best Summit floor', () => {
+    const history = Array.from({ length: 32 }, (_, index) => ({
+      id: `run-${index}`,
+      finishedAt: 1_700_000_000_000 + index * 1000,
+      starterId: index % 2 === 0 ? 'emberkit' : 'tidepaw',
+      seed: 100 + index,
+      oath: index % 6,
+      isDaily: index === 31,
+      dailyDate: '2026-12-27',
+      won: index % 3 === 0,
+      floor: 5 + (index % 10),
+      score: 300 + index,
+      caught: index % 4,
+      relics: index === 0 ? ['ember_charm', 'fake_relic', 'ember_charm'] : [],
+      party: index === 0 ? ['emberkit', 'cindercub', 'not-a-species', 'emberkit'] : ['emberkit'],
+      summitLeg: 0,
+    }));
+    const originalRunZero = history[0];
+    const duplicateNewer = { ...originalRunZero, finishedAt: 1_700_000_050_000 };
+    history.push(duplicateNewer);
+    history.push({ ...originalRunZero, id: 'run-newer-duplicate', finishedAt: 1_700_000_000_500 });
+    history.push({ ...originalRunZero, id: 'run-bad-party', party: ['not-a-species'], finishedAt: 1_800_000_000_000 });
+    history.push({ ...originalRunZero, id: 'run-bad-seed', seed: -2, finishedAt: 1_800_000_000_000 });
+    history.push({ ...originalRunZero, id: 'run-bad-date', isDaily: true, dailyDate: 'bad-date', finishedAt: 1_800_000_000_000 });
+
+    const meta = normalizeMeta({
+      oathRecords: {
+        '0': { runs: 2, wins: 1, bestScore: 500, bestFloor: 13 },
+        '2': { runs: -1, wins: 1.8, bestScore: 'many', bestFloor: null },
+        '9': { runs: 9, wins: 9, bestScore: 9, bestFloor: 9 },
+        emberkit: { runs: 1, wins: 1, bestScore: 1, bestFloor: 1 },
+      },
+      seedRecords: {
+        '123': { starterId: 'emberkit', oath: 2, score: 500, floor: 13, won: true, at: 1000 },
+        '888': { starterId: 'tidepaw', oath: 99, score: -5, floor: 5000, won: 1, at: -3 },
+        bad: { starterId: 'emberkit', oath: 0, score: 1, floor: 1, won: false, at: 1 },
+        '777': { starterId: 'fake-starter', oath: 0, score: 1, floor: 1, won: false, at: 1 },
+        '999999999999': { starterId: 'emberkit', oath: 0, score: 1, floor: 1, won: false, at: 1 },
+      },
+      runHistory: history,
+      bestSummitFloor: 16.9,
+    });
+
+    expect(Object.keys(meta.oathRecords).sort()).toEqual(['0', '2']);
+    expect(meta.oathRecords['0']).toEqual({ runs: 2, wins: 1, bestScore: 500, bestFloor: 13 });
+    expect(meta.oathRecords['2']).toEqual({ runs: 0, wins: 1, bestScore: 0, bestFloor: 0 });
+
+    expect(Object.keys(meta.seedRecords).sort()).toEqual(['123', '888']);
+    expect(meta.seedRecords['123']).toMatchObject({ seed: 123, won: true, score: 500, at: 1000 });
+    expect(meta.seedRecords['888']).toEqual({
+      seed: 888,
+      starterId: 'tidepaw',
+      oath: MAX_OATH,
+      score: 0,
+      floor: 13 * (MAX_SUMMIT_LEG + 1),
+      won: true,
+      at: 0,
+    });
+
+    // Sorted newest first, deduped by id (newest duplicate kept), capped at 30.
+    expect(meta.runHistory).toHaveLength(30);
+    expect(new Set(meta.runHistory.map((entry) => entry.id)).size).toBe(30);
+    // An invalid daily date is dropped from the entry; the entry itself stays.
+    expect(meta.runHistory[0]).toMatchObject({ id: 'run-bad-date', isDaily: true, finishedAt: 1_800_000_000_000 });
+    expect(meta.runHistory[0].dailyDate).toBeUndefined();
+    // The newest duplicate id is kept with sanitized relics and party.
+    const runZero = meta.runHistory.find((entry) => entry.id === 'run-0');
+    expect(runZero).toMatchObject({
+      finishedAt: 1_700_000_050_000,
+      relics: ['ember_charm'],
+      party: ['emberkit', 'cindercub'],
+    });
+    expect(meta.runHistory.some((entry) => entry.id === 'run-1')).toBe(false);
+    expect(meta.runHistory.some((entry) => entry.id === 'run-bad-party')).toBe(false);
+    expect(meta.runHistory.some((entry) => entry.id === 'run-bad-seed')).toBe(false);
+    expect(meta.bestSummitFloor).toBe(16);
+  });
+});
+
 /* -------------------------- Export/import ------------------------- */
 
 describe('exportSaveText and parseImportedSave', () => {
@@ -482,7 +658,9 @@ describe('exportSaveText and parseImportedSave', () => {
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
     expect(parsed.run).not.toBeNull();
-    expect(parsed.run?.version).toBe(2);
+    expect(parsed.run?.version).toBe(SAVE_VERSION);
+    expect(parsed.run?.summitLeg).toBe(0);
+    expect(parsed.run?.eventChoices).toEqual({});
     expect(parsed.run?.oath).toBe(0);
     expect(parsed.run?.seenSpecies).toContain('sparkit');
     expect(parsed.run?.caughtSpecies).toEqual(['cindercub']);
@@ -577,7 +755,9 @@ describe('localStorage save helpers', () => {
     storage.setItem(RUN_KEY, JSON.stringify(makeV1Run()));
     const loaded = loadRun();
     expect(loaded).not.toBeNull();
-    expect(loaded?.version).toBe(2);
+    expect(loaded?.version).toBe(SAVE_VERSION);
+    expect(loaded?.summitLeg).toBe(0);
+    expect(loaded?.eventChoices).toEqual({});
     expect(loaded?.oath).toBe(0);
     expect(loaded?.caughtSpecies).toEqual(['cindercub']);
     expect(loaded?.seenSpecies).toContain('sparkit');

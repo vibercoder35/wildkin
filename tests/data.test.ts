@@ -139,24 +139,130 @@ describe('card, relic, and event data', () => {
     expect(restRelics.map((relic) => relic.id)).toEqual(['hearth_tea']);
   });
 
-  it('has 5 events whose options are complete', () => {
-    expect(EVENTS).toHaveLength(5);
+  it('has 13 events: 5 standard events and 8 species encounters, with complete reactive options', () => {
+    const elements = new Set(['fire', 'water', 'grass', 'electric']);
+    const wildIds = [...EARLY_WILD_IDS, ...LATE_WILD_IDS];
+    const standard = EVENTS.filter((event) => !event.speciesId);
+    const encounters = EVENTS.filter((event) => event.speciesId);
+
+    expect(EVENTS).toHaveLength(13);
     expect(new Set(EVENTS.map((event) => event.id)).size).toBe(EVENTS.length);
+    expect(standard.map((event) => event.id).sort()).toEqual(
+      ['whispering_spring', 'lost_satchel', 'mossy_shrine', 'wandering_merchant', 'ember_campfire'].sort(),
+    );
+    expect(encounters).toHaveLength(wildIds.length);
+    expect(encounters.map((event) => event.speciesId).sort()).toEqual([...wildIds].sort());
+
     for (const event of EVENTS) {
       expect(event.title.length).toBeGreaterThan(0);
       expect(event.description.length).toBeGreaterThan(10);
       expect(event.options.length).toBeGreaterThanOrEqual(2);
       const optionIds = new Set(event.options.map((option) => option.id));
-      expect(optionIds.size).toBe(event.options.length);
+      expect(optionIds.size, `event ${event.id} has duplicate option ids`).toBe(event.options.length);
+
+      // Every event keeps at least two options that are never hidden (gold costs may still lock them).
+      const alwaysVisible = event.options.filter(
+        (option) =>
+          !option.requiresSpecies &&
+          !option.requiresElement &&
+          !option.requiresRelicId &&
+          !option.requiresChoice &&
+          option.minFloor === undefined &&
+          option.maxFloor === undefined,
+      );
+      expect(alwaysVisible.length, `event ${event.id} needs at least 2 unconditional options`).toBeGreaterThanOrEqual(2);
+
+      if (event.speciesId) {
+        expect(MONSTERS[event.speciesId], `event ${event.id} has unknown species ${event.speciesId}`).toBeDefined();
+        expect(MONSTERS[event.speciesId]?.role).toBe('wild');
+        expect(MONSTERS[event.speciesId]?.recruitable).toBe(true);
+        expect(event.minFloor, `event ${event.id} needs a home floor window`).toBeGreaterThanOrEqual(2);
+        expect(event.maxFloor, `event ${event.id} needs a home floor window`).toBeLessThanOrEqual(11);
+        expect(event.maxFloor!).toBeGreaterThanOrEqual(event.minFloor!);
+        if (EARLY_WILD_IDS.includes(event.speciesId)) {
+          expect(event.minFloor).toBe(2);
+          expect(event.maxFloor).toBe(6);
+        } else {
+          expect(event.minFloor).toBe(6);
+          expect(event.maxFloor).toBe(11);
+        }
+        // Every encounter can train one of its own species' signature cards.
+        const ownUpgrade = event.options.find((option) => option.effects.upgradeCards?.speciesId === event.speciesId);
+        expect(ownUpgrade, `event ${event.id} needs an upgrade option for ${event.speciesId}`).toBeDefined();
+        expect(ownUpgrade?.effects.upgradeCards?.fallbackGold).toBeGreaterThan(0);
+      } else {
+        expect(event.minFloor, `standard event ${event.id} should not set an event floor window`).toBeUndefined();
+        expect(event.maxFloor, `standard event ${event.id} should not set an event floor window`).toBeUndefined();
+      }
+
       for (const option of event.options) {
         expect(option.id.length).toBeGreaterThan(0);
         expect(option.label.length).toBeGreaterThan(0);
         expect(option.resultText.length).toBeGreaterThan(0);
         if (option.requiresGold !== undefined) expect(option.requiresGold).toBeGreaterThan(0);
         expect(Object.keys(option.effects).length).toBeGreaterThan(0);
-        for (const relicId of option.effects.grantRelicId ? [option.effects.grantRelicId] : []) {
-          expect(RELICS[relicId], `event ${event.id} grants unknown relic ${relicId}`).toBeDefined();
+
+        if (option.requiresSpecies !== undefined) {
+          expect(MONSTERS[option.requiresSpecies], `event ${event.id}/${option.id} unknown species`).toBeDefined();
         }
+        if (option.requiresElement !== undefined) {
+          expect(elements.has(option.requiresElement), `event ${event.id}/${option.id} unknown element`).toBe(true);
+        }
+        if (option.requiresRelicId !== undefined) {
+          expect(RELICS[option.requiresRelicId], `event ${event.id}/${option.id} unknown relic`).toBeDefined();
+        }
+        if (option.requiresChoice !== undefined) {
+          const source = EVENTS.find((candidate) => candidate.id === option.requiresChoice?.eventId);
+          expect(source, `event ${event.id}/${option.id} references unknown event`).toBeDefined();
+          expect(
+            source?.options.some((candidate) => candidate.id === option.requiresChoice?.optionId),
+            `event ${event.id}/${option.id} references unknown option`,
+          ).toBe(true);
+        }
+        if (option.minFloor !== undefined) expect(option.minFloor).toBeGreaterThanOrEqual(1);
+        if (option.maxFloor !== undefined) expect(option.maxFloor).toBeLessThanOrEqual(13);
+        if (option.minFloor !== undefined && option.maxFloor !== undefined) {
+          expect(option.maxFloor).toBeGreaterThanOrEqual(option.minFloor);
+        }
+
+        if (option.effects.grantRelicId) {
+          expect(RELICS[option.effects.grantRelicId], `event ${event.id} grants unknown relic`).toBeDefined();
+        }
+
+        const upgrade = option.effects.upgradeCards;
+        if (upgrade) {
+          const targets = [upgrade.cardId, upgrade.element, upgrade.speciesId].filter((value) => value !== undefined);
+          expect(targets.length, `event ${event.id}/${option.id} upgradeCards needs a target`).toBeGreaterThan(0);
+          if (upgrade.cardId !== undefined) {
+            expect(CARDS[upgrade.cardId], `event ${event.id}/${option.id} unknown card ${upgrade.cardId}`).toBeDefined();
+          }
+          if (upgrade.element !== undefined) {
+            expect(elements.has(upgrade.element), `event ${event.id}/${option.id} unknown element ${upgrade.element}`).toBe(true);
+          }
+          if (upgrade.speciesId !== undefined) {
+            expect(MONSTERS[upgrade.speciesId], `event ${event.id}/${option.id} unknown species ${upgrade.speciesId}`).toBeDefined();
+          }
+          expect(upgrade.fallbackGold, `event ${event.id}/${option.id} upgradeCards needs fallback gold`).toBeGreaterThan(0);
+          if (upgrade.count !== undefined) {
+            expect(Number.isInteger(upgrade.count) && upgrade.count >= 1).toBe(true);
+          }
+        }
+      }
+    }
+
+    // The standard events react to more than gold: party, relics, floor, and earlier choices.
+    const standardOptions = standard.flatMap((event) => event.options);
+    expect(standardOptions.some((option) => option.requiresSpecies)).toBe(true);
+    expect(standardOptions.some((option) => option.requiresElement)).toBe(true);
+    expect(standardOptions.some((option) => option.requiresRelicId)).toBe(true);
+    expect(standardOptions.some((option) => option.requiresChoice)).toBe(true);
+    expect(standardOptions.some((option) => option.minFloor !== undefined)).toBe(true);
+    expect(standardOptions.some((option) => option.effects.upgradeCards)).toBe(true);
+    for (const option of standardOptions) {
+      if (option.requiresChoice) {
+        expect(option.requiresChoice.eventId, `event option ${option.id} should react to a different event`).not.toBe(
+          standard.find((event) => event.options.includes(option))?.id,
+        );
       }
     }
   });

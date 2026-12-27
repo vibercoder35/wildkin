@@ -22,7 +22,8 @@ export function HelpContent() {
         <p>
           Guide your party up the <strong>Verdant Spire</strong>, a branching path of 13 floors, to face{' '}
           <strong>Gloomstag</strong>, Warden of the Verdant Crown. Pick a path at each fork: wild battles,
-          trainer elites, rest sites, wandering shops and mystery events all wait along the way.
+          trainer elites, rest sites, wandering shops and events all wait along the way. Defeat the Warden to
+          complete the base climb, then keep climbing into the Summit.
         </p>
         <p>
           Your run saves itself after every action. Close the app and continue from the title screen at any time,
@@ -129,10 +130,25 @@ export function HelpContent() {
             <p>Tough single foes. Victory awards extra gold, a held item, and a rarer card choice.</p>
           </div>
           <div className="help-card">
-            <strong>Mystery events</strong>
-            <p>Each choice has a real cost or reward. Read the hint before you commit.</p>
+            <strong>Events</strong>
+            <p>Each choice has a real cost or reward. Some options open only for the right party, held item, floor, or earlier choice.</p>
           </div>
         </div>
+      </section>
+
+      <section className="help-section">
+        <h3>Events &amp; wildkin encounters</h3>
+        <p>
+          Standard mystery events react to your run. Alongside the usual choices, extra options can appear when you
+          own a wildkin of a certain species or element, hold a specific item, reach a later floor, or made a
+          particular choice at an earlier event. Gold costs stay visible but locked until you can pay them.
+        </p>
+        <p>
+          Each recruitable wild species also has a signature encounter tied to its home floors: floors 2–6 for the
+          early species and floors 6–11 for the late species. An encounter appears only while that wildkin is in
+          your party or reserve. Its training option upgrades one of the species’ signature cards; if every
+          signature card is already upgraded, you gain 25 gold instead.
+        </p>
       </section>
 
       <section className="help-section">
@@ -148,11 +164,11 @@ export function HelpContent() {
           </div>
           <div className="help-card">
             <strong>Daily Spire</strong>
-            <p>Press Daily seed to fill in today’s shared code. Every player gets the same Daily Spire seed on the same UTC day.</p>
+            <p>Press Daily seed to fill in today’s shared code. Every player gets the same Daily Spire seed on the same UTC day. Your current Daily streak shows on the Daily button.</p>
           </div>
           <div className="help-card">
             <strong>Replay &amp; share</strong>
-            <p>The result screen shows the seed and has Copy result and Replay this seed buttons. Copy result copies a short summary with a play link. Today’s best Daily Spire score shows on the title screen.</p>
+            <p>The result screen shows the seed and has Copy result and Replay this seed buttons. Copy result copies a short summary with a play link; Summit runs show “Summit 1 · Floor 16” or “Summit 1 WIN”. Today’s best Daily Spire score shows on the title screen.</p>
           </div>
         </div>
       </section>
@@ -176,7 +192,44 @@ export function HelpContent() {
         </ol>
         <p className="help-note">
           Each win at an Oath rank unlocks the next rank, up to Oath V. Your current Oath rank shows on the result screen
-          and in the result text you copy.
+          and in the result text you copy. Each rank keeps its own runs, wins, best score and best floor in the Field
+          Guide, and the result screen shows your best score at that Oath rank.
+        </p>
+      </section>
+
+      <section className="help-section">
+        <h3>Endless Summit</h3>
+        <p>
+          After you defeat Gloomstag, the result screen offers <strong>Keep climbing</strong>. Your party, deck, held
+          items, gold and current HP carry into a new, harder map, and floors continue past 13: floor 14 is the first
+          floor of Summit 1. Enemies keep growing stronger, and Oath rules stay in effect.
+        </p>
+        <p>
+          Every cleared Summit leg adds another Warden to your score (+300 each, including the base Warden). Floors,
+          battles, catches, held items and gold all count for the whole run. The climb ends at your first defeat.
+          After clearing a Summit leg, Keep climbing starts the next one; returning to title keeps the cleared leg’s
+          record.
+        </p>
+        <p className="help-note">
+          A Summit result updates your original climb-log entry instead of adding a new run or win, and the Field
+          Guide records your best Summit floor. A base victory stays counted in runs won and in seed and Daily records
+          if you later fall in the Summit; those rows show “Warden down” with the floor reached, while the Climb log
+          shows the Summit loss. Voltfin and the next Oath rank still unlock only on a base Spire win. If you abandon in
+          the Summit, your base victory stays saved, but the unfinished Summit leg is not scored.
+        </p>
+      </section>
+
+      <section className="help-section">
+        <h3>Scoring</h3>
+        <p>
+          You score <strong>30</strong> points per fully cleared floor, <strong>10</strong> per battle won,{' '}
+          <strong>25</strong> per wildkin caught, <strong>15</strong> per held item, and <strong>1</strong> point per 2
+          gold carried. Each <strong>Warden defeated</strong> adds <strong>300</strong>: once for the base Spire and
+          once for every cleared Summit leg.
+        </p>
+        <p className="help-note">
+          Only fully cleared floors score, while a loss still records the floor where the climb ended. Abandoned runs
+          are not scored.
         </p>
       </section>
 
@@ -188,15 +241,23 @@ export function HelpContent() {
           you recruit it. Faced trainer elites and the Warden are recorded too.
         </p>
         <p>
-          The guide is for tracking only and does not change the rules. Its <strong>Records</strong> tab shows the best
-          score, deepest floor and win count for each starter, plus your recent Daily Spire results.
+          The guide is for tracking only and does not change the rules. Its <strong>Records</strong> tab shows overall
+          records (including best Summit floor and Daily streak), a record table for every Oath rank, starter records,
+          your best result for each seed, and the <strong>Climb log</strong>.
+        </p>
+        <p>
+          The Climb log keeps your last 30 finished runs. Each row shows the outcome, score, seed, Oath rank and Daily
+          date when they apply. <strong>Replay</strong> starts the same starter, seed and Oath rank as a normal seeded
+          climb (Daily rows do not change Daily results; the game asks first if a climb is in progress), and{' '}
+          <strong>Copy</strong> copies the result and play link. Below the log,
+          Daily Spire shows current and best streaks, days played and won, a 14-day UTC calendar, and recent results.
         </p>
       </section>
 
       <section className="help-section">
         <h3>Back up &amp; restore</h3>
         <p>
-          Records, unlocks, Field Guide progress and the active run stay in this browser only. Open{' '}
+          Records, unlocks, Field Guide progress, the climb log and the active run stay in this browser only. Open{' '}
           <strong>Back up &amp; restore</strong> from the title screen or the in-run menu to copy a save code or download
           a save file. Paste a code or load a file on another browser or device to restore it.
         </p>

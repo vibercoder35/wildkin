@@ -22,23 +22,27 @@ import { ElementIcon } from '../art/ElementIcon';
 import { MonsterArt } from '../art/MonsterArt';
 import { OATH_RULES, oathLabel, oathRoman } from '../game/oath';
 import { getCardDef, getMonsterDef, ELEMENT_INFO } from '../game/rules';
-import { getResultFloor } from '../game/run';
+import { getClearedFloors, getResultFloor, getWardenDefeats } from '../game/run';
 import { formatSeed, formatShareText } from '../game/seed';
-import type { MetaState, RunState, StartRunOptions } from '../game/types';
+import { MAX_SUMMIT_LEG, type MetaState, type RunState, type StartRunOptions } from '../game/types';
 
 export interface ResultScreenProps {
   run: RunState;
   meta: MetaState;
   onTitle: () => void;
   onNewRun: (starterId: string, options?: StartRunOptions) => void;
+  onSummit: () => void;
 }
 
 /** End-of-run summary: victory or defeat, score breakdown and unlocks. */
-export function ResultScreen({ run, meta, onTitle, onNewRun }: ResultScreenProps) {
+export function ResultScreen({ run, meta, onTitle, onNewRun, onSummit }: ResultScreenProps) {
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'error'>('idle');
   const copyTimerRef = useRef<number | null>(null);
 
   const won = run.phase === 'won';
+  const summitLeg = run.summitLeg ?? 0;
+  const isSummit = summitLeg > 0;
+  const summitCapped = summitLeg >= MAX_SUMMIT_LEG;
   const starterDef = getMonsterDef(run.starterId);
   const starterInfo = ELEMENT_INFO[starterDef.element];
   const scorer = run.party[0]?.speciesId ?? run.starterId;
@@ -48,17 +52,44 @@ export function ResultScreen({ run, meta, onTitle, onNewRun }: ResultScreenProps
   const voltfin = getMonsterDef('voltfin');
   const voltfinInfo = ELEMENT_INFO[voltfin.element];
   const oathRank = run.oath ?? 0;
+  const oathRecord = meta.oathRecords?.[String(oathRank)];
   const newOathRule = run.newOath ? OATH_RULES.find((rule) => rule.rank === run.newOath) : undefined;
+  const clearedFloors = getClearedFloors(run);
+  const wardenDefeats = getWardenDefeats(run);
+  const reachedFloor = getResultFloor(run);
   const shareText = formatShareText({
     starterName: starterDef.name,
     seed: run.seed,
     score,
-    floor: getResultFloor(run),
+    floor: reachedFloor,
     won,
     oath: oathRank,
     isDaily: run.isDaily,
     dailyDate: run.dailyDate,
+    summitLeg,
   });
+
+  const heroKicker = won
+    ? isSummit
+      ? `Summit ${summitLeg} cleared`
+      : 'Run complete'
+    : isSummit
+      ? `Summit ${summitLeg} ended`
+      : 'Run ended';
+  const heroTitle = won
+    ? isSummit
+      ? 'The Summit Blooms Again'
+      : 'The Spire Blooms for You'
+    : isSummit
+      ? 'The Summit Claims You'
+      : 'The Climb Ends Here';
+  const heroBody = won
+    ? isSummit
+      ? `${starterDef.name} and the party topple the Warden of Summit ${summitLeg}. The air grows thinner above the crown, and a higher path unfolds.`
+      : `${starterDef.name} and the party stand at the crown of the Verdant Spire as the old Warden rests. The forest will remember this climb.`
+    : isSummit
+      ? `${starterDef.name} and the party fall on floor ${reachedFloor} of Summit ${summitLeg}. They beat the Warden below, and the Summit waits for another try.`
+      : `${starterDef.name} and the party retreat to mend their hurts. The Verdant Spire waits, patient as ever, for the next climb.`;
 
   useEffect(() => {
     return () => {
@@ -75,8 +106,7 @@ export function ResultScreen({ run, meta, onTitle, onNewRun }: ResultScreenProps
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [run.id]);
 
-  const floors = run.path.length;
-  const winBonus = won ? 300 : 0;
+  const floors = clearedFloors;
   const goldBonus = Math.floor(run.gold / 2);
   const breakdown = [
     { icon: Footprints, label: 'Floors climbed', detail: `${floors} × 30`, points: floors * 30 },
@@ -85,8 +115,13 @@ export function ResultScreen({ run, meta, onTitle, onNewRun }: ResultScreenProps
     { icon: Layers, label: 'Held items', detail: `${run.relics.length} × 15`, points: run.relics.length * 15 },
     { icon: Coins, label: 'Gold carried', detail: `${run.gold} ÷ 2`, points: goldBonus },
   ];
-  if (won) {
-    breakdown.push({ icon: Crown, label: 'Warden defeated', detail: 'Victory bonus', points: winBonus });
+  if (wardenDefeats > 0) {
+    breakdown.push({
+      icon: Crown,
+      label: wardenDefeats > 1 ? 'Wardens defeated' : 'Warden defeated',
+      detail: wardenDefeats > 1 ? `${wardenDefeats} × 300` : 'Victory bonus',
+      points: wardenDefeats * 300,
+    });
   }
 
   const copyShareText = async (): Promise<void> => {
@@ -139,13 +174,9 @@ export function ResultScreen({ run, meta, onTitle, onNewRun }: ResultScreenProps
             </div>
             <span className="result-orb__badge">{won ? <Crown size={20} /> : <HeartCrack size={20} />}</span>
           </div>
-          <span className="sub-kicker">{won ? 'Run complete' : 'Run ended'}</span>
-          <h1>{won ? 'The Spire Blooms for You' : 'The Climb Ends Here'}</h1>
-          <p>
-            {won
-              ? `${starterDef.name} and the party stand at the crown of the Verdant Spire as the old Warden rests. The forest will remember this climb.`
-              : `${starterDef.name} and the party retreat to mend their hurts. The Verdant Spire waits, patient as ever, for the next climb.`}
-          </p>
+          <span className="sub-kicker">{heroKicker}</span>
+          <h1>{heroTitle}</h1>
+          <p>{heroBody}</p>
         </header>
 
         <section className="result-score paper anim-rise" aria-label="Run score">
@@ -170,10 +201,16 @@ export function ResultScreen({ run, meta, onTitle, onNewRun }: ResultScreenProps
               {starterDef.name} · Seed {formatSeed(run.seed)}
               {oathRank > 0 ? ` · ${oathLabel(oathRank)}` : ''}
               {run.isDaily && run.dailyDate ? ` · Daily ${run.dailyDate}` : ''}
+              {isSummit ? ` · Summit ${summitLeg}` : ''}
             </span>
             <span className="result-score__meta">
               {meta.runsWon} win{meta.runsWon === 1 ? '' : 's'} in {meta.runsPlayed} run{meta.runsPlayed === 1 ? '' : 's'}
             </span>
+            {oathRecord && oathRecord.runs > 0 ? (
+              <span className="result-score__meta result-score__meta--oath">
+                Best at {oathLabel(oathRank)}: {oathRecord.bestScore.toLocaleString()}
+              </span>
+            ) : null}
           </div>
         </section>
 
@@ -367,18 +404,39 @@ export function ResultScreen({ run, meta, onTitle, onNewRun }: ResultScreenProps
           </button>
           <button
             type="button"
-            className="btn btn-primary btn-lg"
+            className={won ? 'btn btn-ghost' : 'btn btn-primary btn-lg'}
             onClick={() => {
               sfx.play('click');
               onNewRun(run.starterId);
             }}
           >
-            {won ? <Sparkles size={19} aria-hidden="true" /> : <RotateCcw size={19} aria-hidden="true" />}
+            {won ? <Sparkles size={17} aria-hidden="true" /> : <RotateCcw size={19} aria-hidden="true" />}
             {won ? 'Start a new climb' : `Try again with ${starterDef.name}`}
-            <ArrowRight size={18} aria-hidden="true" />
+            {won ? null : <ArrowRight size={18} aria-hidden="true" />}
           </button>
+          {won && !summitCapped ? (
+            <button
+              type="button"
+              className="btn btn-primary btn-lg result-summit"
+              onClick={() => {
+                sfx.play('click');
+                onSummit();
+              }}
+              aria-label={`Keep climbing into Summit ${summitLeg + 1}`}
+            >
+              <Crown size={19} aria-hidden="true" />
+              Keep climbing · Summit {summitLeg + 1}
+              <ArrowRight size={18} aria-hidden="true" />
+            </button>
+          ) : null}
         </div>
-        <p className="result-footnote">Your score and unlocks are saved on this device. The Spire is always here for another climb.</p>
+        <p className="result-footnote">
+          {isSummit
+            ? summitCapped
+              ? `Summit ${MAX_SUMMIT_LEG} cleared — the true top of the Spire.`
+              : 'Your Summit record is saved on this device. The climb always has one more floor.'
+            : 'Your score and unlocks are saved on this device. The Spire is always here for another climb.'}
+        </p>
       </main>
     </div>
   );

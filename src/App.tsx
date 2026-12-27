@@ -17,9 +17,17 @@ import { RewardScreen } from './components/RewardScreen';
 import { ShopScreen } from './components/ShopScreen';
 import { TitleScreen } from './components/TitleScreen';
 
+import { formatSeed } from './game/seed';
+import { oathLabel } from './game/oath';
+import { MONSTERS } from './data/monsters';
 import type { StartRunOptions } from './game/types';
 
 type View = 'title' | 'game';
+
+interface PendingReplay {
+  starterId: string;
+  options?: StartRunOptions;
+}
 
 export default function App() {
   const { state, actions } = useGame();
@@ -33,6 +41,7 @@ export default function App() {
   const [confirmAbandon, setConfirmAbandon] = useState(false);
   const [fieldGuideOpen, setFieldGuideOpen] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
+  const [pendingReplay, setPendingReplay] = useState<PendingReplay | null>(null);
 
   /* Unlock Web Audio on the first user gesture (browser autoplay policy). */
   useEffect(() => {
@@ -129,7 +138,31 @@ export default function App() {
   };
 
   const activeRun = run && run.phase !== 'won' && run.phase !== 'lost' ? run : null;
-  const modalOpen = helpOpen || deckOpen || bagOpen || menuOpen || confirmAbandon || fieldGuideOpen || backupOpen;
+  const modalOpen =
+    helpOpen || deckOpen || bagOpen || menuOpen || confirmAbandon || fieldGuideOpen || backupOpen || pendingReplay !== null;
+
+  const handleReplayFromGuide = (starterId: string, options?: StartRunOptions) => {
+    setFieldGuideOpen(false);
+    if (activeRun) {
+      setPendingReplay({ starterId, options });
+      return;
+    }
+    actions.newRun(starterId, options);
+    setView('game');
+  };
+
+  const handleConfirmReplay = () => {
+    if (!pendingReplay) return;
+    sfx.play('click');
+    const next = pendingReplay;
+    setPendingReplay(null);
+    actions.newRun(next.starterId, next.options);
+    setView('game');
+  };
+
+  const handleSummitFromResult = () => {
+    actions.continueSummit();
+  };
 
   let content: React.ReactNode;
   if (view === 'title' || !run) {
@@ -230,7 +263,13 @@ export default function App() {
       case 'won':
       case 'lost':
         content = (
-          <ResultScreen run={run} meta={meta} onTitle={handleTitleFromResult} onNewRun={handleNewRunFromResult} />
+          <ResultScreen
+            run={run}
+            meta={meta}
+            onTitle={handleTitleFromResult}
+            onNewRun={handleNewRunFromResult}
+            onSummit={handleSummitFromResult}
+          />
         );
         break;
       default:
@@ -251,7 +290,13 @@ export default function App() {
         </Modal>
       ) : null}
 
-      {fieldGuideOpen ? <FieldGuideModal meta={meta} onClose={() => setFieldGuideOpen(false)} /> : null}
+      {fieldGuideOpen ? (
+        <FieldGuideModal
+          meta={meta}
+          onClose={() => setFieldGuideOpen(false)}
+          onReplay={handleReplayFromGuide}
+        />
+      ) : null}
       {backupOpen ? (
         <BackupModal meta={meta} run={run} onClose={() => setBackupOpen(false)} onImport={actions.importSave} />
       ) : null}
@@ -331,7 +376,11 @@ export default function App() {
               </span>
               <span>
                 <strong>Abandon run</strong>
-                <small>End this climb now. It will not be scored.</small>
+                <small>
+                  {activeRun.summitLeg > 0
+                    ? 'End this climb now. Cleared legs stay scored.'
+                    : 'End this climb now. It will not be scored.'}
+                </small>
               </span>
             </button>
           </div>
@@ -365,8 +414,65 @@ export default function App() {
           }
         >
           <p className="confirm-copy">
-            Your current climb will be lost and <strong>will not be scored</strong>. Your unlocked starters, best score and
-            other records stay safe.
+            {activeRun.summitLeg > 0 ? (
+              <>
+                This ends your Summit leg. Your base victory and any cleared Summit legs stay recorded;{' '}
+                <strong>the unfinished leg will not be scored</strong>.
+              </>
+            ) : (
+              <>
+                Your current climb will be lost and <strong>will not be scored</strong>. Your unlocked starters, best
+                score and other records stay safe.
+              </>
+            )}
+          </p>
+        </Modal>
+      ) : null}
+
+      {pendingReplay && activeRun ? (
+        <Modal
+          title="Replace your climb with this replay?"
+          onClose={() => {
+            sfx.play('click');
+            setPendingReplay(null);
+          }}
+          narrow
+          footer={
+            <>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => {
+                  sfx.play('click');
+                  setPendingReplay(null);
+                }}
+              >
+                Keep my climb
+              </button>
+              <button type="button" className="btn btn-primary" onClick={handleConfirmReplay}>
+                Replace &amp; replay
+              </button>
+            </>
+          }
+        >
+          <p className="confirm-copy">
+            Your active climb with <strong>{MONSTERS[activeRun.starterId]?.name ?? activeRun.starterId}</strong> will be
+            replaced by this replay. Your records, starters and caught wildkin stay saved.
+          </p>
+          <p className="confirm-copy confirm-copy__options">
+            Replay: <strong>{MONSTERS[pendingReplay.starterId]?.name ?? pendingReplay.starterId}</strong>, seed{' '}
+            <strong>
+              {pendingReplay.options?.seed !== undefined && pendingReplay.options?.seed !== null
+                ? formatSeed(pendingReplay.options.seed)
+                : 'random'}
+            </strong>
+            {pendingReplay.options?.oath ? (
+              <>
+                {' '}
+                at <strong>{oathLabel(pendingReplay.options.oath)}</strong>
+              </>
+            ) : null}
+            .
           </p>
         </Modal>
       ) : null}

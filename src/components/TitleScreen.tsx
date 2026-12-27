@@ -25,7 +25,8 @@ import { MonsterArt } from '../art/MonsterArt';
 import { STARTER_IDS, MONSTERS } from '../data/monsters';
 import { CARDS as CARD_DEFS } from '../data/cards';
 import { ELEMENT_INFO, getMonsterDef } from '../game/rules';
-import { getFloorNumber } from '../game/map';
+import { getFloorNumber, getTotalFloorNumber } from '../game/map';
+import { getDailyStreak } from '../game/records';
 import { clampOath, getActiveOathRules, oathLabel, oathRoman } from '../game/oath';
 import { formatSeed, getDailySeed, parseSeed } from '../game/seed';
 import type { MetaState, RunState, StartRunOptions } from '../game/types';
@@ -96,7 +97,14 @@ export function TitleScreen({
   const seedError = trimmedSeed.length > 0 && parsedSeed === null;
   const dailyActive = dailyDate !== null && dailyDate === today.dateKey;
   const todayDailyResult = meta.dailyResults?.[today.dateKey] ?? null;
+  const dailyStreak = getDailyStreak(meta.dailyResults, today.dateKey);
   const savedOath = savedRun ? clampOath(savedRun.oath ?? 0) : 0;
+  const savedSummitLeg = savedRun?.summitLeg ?? 0;
+  const savedPlaceLabel = savedRun
+    ? savedSummitLeg > 0
+      ? `Summit ${savedSummitLeg}, floor ${getTotalFloorNumber(savedRun)}`
+      : `floor ${getFloorNumber(savedRun)}`
+    : '';
 
   const buildStartOptions = (): StartRunOptions => ({
     seed: parsedSeed ?? undefined,
@@ -308,7 +316,10 @@ export function TitleScreen({
                   Expedition in progress
                 </span>
                 <h2>
-                  {savedDef.name} · Floor {getFloorNumber(savedRun)} of {ACT_ROWS + 1}
+                  {savedDef.name} ·{' '}
+                  {savedSummitLeg > 0
+                    ? `Summit ${savedSummitLeg} · Floor ${getTotalFloorNumber(savedRun)}`
+                    : `Floor ${getFloorNumber(savedRun)} of ${ACT_ROWS + 1}`}
                 </h2>
                 <div className="title-continue__stats">
                   <span>
@@ -456,10 +467,23 @@ export function TitleScreen({
                   className={`btn btn-ghost btn-sm title-daily-btn ${dailyActive ? 'is-active' : ''}`}
                   onClick={toggleDaily}
                   aria-pressed={dailyActive}
-                  title={dailyActive ? 'Leave the Daily Spire seed' : `Use today's Daily Spire seed (${formatSeed(today.seed)})`}
+                  title={
+                    dailyActive
+                      ? 'Leave the Daily Spire seed'
+                      : `Use today's Daily Spire seed (${formatSeed(today.seed)})${dailyStreak.current > 0 ? ` · Current streak: ${dailyStreak.current} day${dailyStreak.current === 1 ? '' : 's'}` : ''}`
+                  }
                 >
                   <CalendarDays size={15} aria-hidden="true" />
                   {dailyActive ? 'Daily on' : 'Daily'}
+                  {dailyStreak.current > 0 ? (
+                    <>
+                      <span className="title-daily-streak" aria-hidden="true">
+                        <Flame size={11} strokeWidth={2.8} />
+                        {dailyStreak.current}
+                      </span>
+                      <span className="sr-only">, {dailyStreak.current} day Daily streak</span>
+                    </>
+                  ) : null}
                 </button>
               </div>
               {seedError ? (
@@ -470,7 +494,12 @@ export function TitleScreen({
                 </p>
               ) : dailyActive ? (
                 <p className="seed-box__hint">
-                  <span className="seed-note">Daily Spire — the same seed for every player today (UTC).</span>
+                  <span className="seed-note">
+                    Daily Spire — the same seed for every player today (UTC).
+                    {dailyStreak.current > 0
+                      ? ` · Streak ${dailyStreak.current} day${dailyStreak.current === 1 ? '' : 's'}`
+                      : ''}
+                  </span>
                 </p>
               ) : parsedSeed !== null ? (
                 <p className="seed-box__hint">
@@ -485,7 +514,14 @@ export function TitleScreen({
                   <span>
                     Today's Daily: <strong>{(Number(todayDailyResult.score) || 0).toLocaleString('en-US')} pts</strong>{' '}
                     with {MONSTERS[todayDailyResult.starterId]?.name ?? todayDailyResult.starterId} (
-                    {todayDailyResult.won ? 'Won' : `Floor ${Number(todayDailyResult.floor) || 0}`})
+                    {todayDailyResult.won
+                      ? Number(todayDailyResult.floor) > 13
+                        ? `Warden down · Floor ${Number(todayDailyResult.floor) || 0}`
+                        : 'Won'
+                      : `Floor ${Number(todayDailyResult.floor) || 0}`})
+                    {dailyStreak.current > 0
+                      ? ` · Streak ${dailyStreak.current} day${dailyStreak.current === 1 ? '' : 's'}`
+                      : ''}
                   </span>
                 </p>
               ) : null}
@@ -628,9 +664,8 @@ export function TitleScreen({
           }
         >
           <p className="confirm-copy">
-            Your active run with <strong>{savedDef.name}</strong> on floor {getFloorNumber(savedRun)} will be replaced by
-            a fresh run with <strong>{selectedDef.name}</strong>. Your best scores, unlocked starters and caught count
-            stay saved.
+            Your active run with <strong>{savedDef.name}</strong> on {savedPlaceLabel} will be replaced by a fresh run
+            with <strong>{selectedDef.name}</strong>. Your best scores, unlocked starters and caught count stay saved.
           </p>
           <p className="confirm-copy confirm-copy__options">
             New climb: <strong>{seedSummary}</strong>
