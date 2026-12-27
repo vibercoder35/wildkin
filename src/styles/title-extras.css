@@ -1,0 +1,405 @@
+/* ================================================================== *
+ *  WILDKIN — Title screen extras: seed, Daily Spire, Warden's Oath
+ *  Loaded after title-map.css.
+ * ================================================================== */
+
+/* Let the title page scroll when the expedition panel grows taller than the viewport. */
+.title-screen {
+  overflow-x: hidden;
+  overflow-y: visible;
+}
+
+.title-panel {
+  gap: 10px;
+}
+
+/* Keep the standard title (no Oath ranks yet) inside an 800px-tall laptop viewport. */
+.title-hero {
+  padding-top: clamp(8px, 1.6vh, 24px);
+  padding-bottom: 4px;
+}
+
+.title-meta {
+  padding-bottom: max(8px, var(--safe-bottom));
+}
+
+.title-copy {
+  padding-top: clamp(4px, 1vh, 16px);
+  padding-bottom: clamp(4px, 1vh, 16px);
+}
+
+/* --------------------------- Topbar extras ------------------------- */
+
+.title-backup {
+  width: 38px;
+  height: 38px;
+}
+
+.title-field-guide,
+.title-help {
+  flex: none;
+}
+
+.title-topbar__label {
+  display: inline;
+}
+
+@media (max-width: 640px) {
+  .title-topbar {
+    gap: 6px;
+  }
+  .title-topbar__actions {
+    gap: 5px;
+  }
+  .title-topbar__label {
+    display: none;
+  }
+  .title-topbar .btn-sm,
+  .title-topbar .icon-btn {
+    width: 40px;
+    height: 40px;
+    min-height: 40px;
+    padding: 0;
+  }
+  .title-topbar .btn-sm svg {
+    width: 18px;
+    height: 18px;
+  }
+}
+
+/* ------------------------------ Seed box --------------------------- */
+
+.seed-box {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 10px;
+  border-radius: 14px;
+  border: 1.5px solid rgba(19, 37, 31, 0.16);
+  background: rgba(255, 250, 238, 0.5);
+}
+
+.seed-box__row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.seed-box__label {
+  flex: none;
+  font-size: 0.63rem;
+  font-weight: 900;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: rgba(23, 42, 33, 0.58);
+}
+
+.seed-field {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 38px;
+  padding: 0 9px;
+  border-radius: 11px;
+  border: 1.5px solid rgba(19, 37, 31, 0.24);
+  background: #fffaf0;
+  color: rgba(23, 42, 33, 0.55);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+.seed-field > svg {
+  flex: none;
+  color: rgba(23, 42, 33, 0.48);
+}
+.seed-field:focus-within {
+  border-color: #13251f;
+  box-shadow: 0 0 0 3px rgba(19, 37, 31, 0.12);
+}
+.seed-field.is-daily {
+  border-color: #b07a22;
+  background: #fff5d8;
+}
+.seed-field.is-daily > svg {
+  color: #8d5a1a;
+}
+.seed-field.is-invalid {
+  border-color: #a83424;
+  background: #fff1ec;
+  box-shadow: 0 0 0 3px rgba(168, 52, 36, 0.13);
+}
+
+.title-seed-input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: #14261e;
+  font-family: var(--font-display);
+  font-weight: 750;
+  font-size: 0.98rem;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+.title-seed-input::placeholder {
+  color: rgba(23, 42, 33, 0.42);
+  font-family: var(--font-sans);
+  font-weight: 800;
+  font-size: 0.78rem;
+  letter-spacing: 0.01em;
+  text-transform: none;
+}
+
+.seed-box .title-daily-btn {
+  flex: none;
+  min-height: 38px;
+  padding: 0.3rem 0.66rem;
+  gap: 0.3rem;
+  border: 1.5px solid rgba(19, 37, 31, 0.28);
+  background: rgba(255, 250, 238, 0.78);
+  color: #1b3026;
+  font-family: var(--font-sans);
+  font-weight: 850;
+  font-size: 0.74rem;
+  box-shadow: 0 2px 0 rgba(19, 37, 31, 0.22);
+}
+.seed-box .title-daily-btn:hover:not(:disabled) {
+  background: #fffaf0;
+  border-color: #13251f;
+  box-shadow: 0 3px 0 rgba(19, 37, 31, 0.22);
+  transform: translateY(-1px);
+}
+.seed-box .title-daily-btn:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 rgba(19, 37, 31, 0.22);
+}
+.seed-box .title-daily-btn svg {
+  color: #8d5a1a;
+}
+.seed-box .title-daily-btn.is-active {
+  background: linear-gradient(180deg, #ffe7a6, #f3c463);
+  border-color: #7a5316;
+  color: #2c1e08;
+  box-shadow: 0 2px 0 #96671b;
+}
+.seed-box .title-daily-btn.is-active svg {
+  color: #6d4510;
+}
+
+.seed-box__hint {
+  margin: 0;
+  font-size: 0.69rem;
+  font-weight: 750;
+  line-height: 1.35;
+  color: rgba(23, 42, 33, 0.66);
+}
+.seed-note strong {
+  color: #14261e;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+.title-seed-error {
+  color: #9c2f1f;
+  font-weight: 850;
+}
+
+.seed-daily-result {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  margin: 0;
+  font-size: 0.7rem;
+  font-weight: 800;
+  line-height: 1.35;
+  color: #3c5a2c;
+}
+.seed-daily-result svg {
+  flex: none;
+  margin-top: 2px;
+  color: #b07a22;
+}
+.seed-daily-result strong {
+  color: #14261e;
+  font-weight: 900;
+}
+
+/* ---------------------------- Oath picker -------------------------- */
+
+.oath-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px 9px;
+  border-radius: 14px;
+  border: 1.5px solid rgba(19, 37, 31, 0.16);
+  background: rgba(255, 250, 238, 0.5);
+}
+
+.oath-box__head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+.oath-box__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-display);
+  font-weight: 750;
+  font-size: 0.88rem;
+  color: #14261e;
+  white-space: nowrap;
+}
+.oath-box__title svg {
+  color: #8d5a1a;
+}
+.oath-box__hint {
+  font-size: 0.67rem;
+  font-weight: 750;
+  line-height: 1.25;
+  color: rgba(23, 42, 33, 0.62);
+}
+
+.oath-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.oath-pick {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 32px;
+  min-height: 30px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(19, 37, 31, 0.26);
+  background: #fffaf0;
+  color: #1b3026;
+  font-family: var(--font-sans);
+  font-weight: 900;
+  font-size: 0.68rem;
+  letter-spacing: 0.03em;
+  line-height: 1;
+  white-space: nowrap;
+  touch-action: manipulation;
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+}
+.oath-pick svg {
+  width: 11px;
+  height: 11px;
+}
+.oath-pick:hover:not(:disabled) {
+  border-color: #13251f;
+  background: #fff;
+  transform: translateY(-1px);
+}
+.oath-pick:active:not(:disabled) {
+  transform: translateY(1px);
+}
+.oath-pick.is-selected {
+  background: linear-gradient(180deg, #22493a, #132e24);
+  border-color: #0b1c16;
+  color: #ffe4a3;
+  box-shadow: 0 2px 0 rgba(7, 17, 14, 0.45);
+}
+.oath-pick:disabled,
+.oath-pick.is-locked {
+  opacity: 0.52;
+  filter: grayscale(0.45);
+  cursor: not-allowed;
+}
+
+.oath-summary {
+  min-height: 0;
+}
+.oath-rules {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.69rem;
+  font-weight: 700;
+  line-height: 1.35;
+  color: rgba(23, 42, 33, 0.8);
+}
+.oath-rules li {
+  position: relative;
+  padding-left: 10px;
+}
+.oath-rules li::before {
+  content: "";
+  position: absolute;
+  left: 1px;
+  top: 0.52em;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #b07a22;
+}
+.oath-rules strong {
+  color: #14261e;
+  font-weight: 900;
+}
+.oath-rules--none {
+  padding-left: 0;
+  font-style: italic;
+  color: rgba(23, 42, 33, 0.64);
+}
+
+.oath-locked-note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  margin: 0;
+  font-size: 0.7rem;
+  font-weight: 800;
+  line-height: 1.3;
+  text-align: center;
+  color: rgba(23, 42, 33, 0.62);
+}
+.oath-locked-note svg {
+  flex: none;
+  color: #8d5a1a;
+}
+
+/* --------------------------- Confirm modal ------------------------- */
+
+.confirm-copy__options {
+  margin-top: 8px;
+  font-size: 0.88rem;
+  color: rgba(245, 234, 208, 0.72);
+}
+
+/* --------------------------- Small phones -------------------------- */
+
+@media (max-width: 420px) {
+  .seed-box,
+  .oath-box {
+    padding: 7px 8px;
+  }
+  .seed-box__row {
+    gap: 5px;
+  }
+  .seed-box .title-daily-btn {
+    padding: 0.3rem 0.52rem;
+    font-size: 0.7rem;
+  }
+  .oath-pick {
+    min-width: 30px;
+    min-height: 30px;
+    padding: 2px 5px;
+  }
+  .oath-box__hint {
+    font-size: 0.64rem;
+  }
+}

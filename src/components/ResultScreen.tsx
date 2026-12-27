@@ -1,6 +1,7 @@
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
+  Check,
   Coins,
   Crown,
   Footprints,
@@ -10,6 +11,7 @@ import {
   Lock,
   PawPrint,
   RotateCcw,
+  Share2,
   Sparkles,
   Star,
   Swords,
@@ -18,18 +20,23 @@ import {
 import { sfx } from '../audio/sound';
 import { ElementIcon } from '../art/ElementIcon';
 import { MonsterArt } from '../art/MonsterArt';
+import { OATH_RULES, oathLabel, oathRoman } from '../game/oath';
 import { getCardDef, getMonsterDef, ELEMENT_INFO } from '../game/rules';
-import type { MetaState, RunState } from '../game/types';
+import { formatSeed, formatShareText } from '../game/seed';
+import type { MetaState, RunState, StartRunOptions } from '../game/types';
 
 export interface ResultScreenProps {
   run: RunState;
   meta: MetaState;
   onTitle: () => void;
-  onNewRun: (starterId: string) => void;
+  onNewRun: (starterId: string, options?: StartRunOptions) => void;
 }
 
 /** End-of-run summary: victory or defeat, score breakdown and unlocks. */
 export function ResultScreen({ run, meta, onTitle, onNewRun }: ResultScreenProps) {
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'error'>('idle');
+  const copyTimerRef = useRef<number | null>(null);
+
   const won = run.phase === 'won';
   const starterDef = getMonsterDef(run.starterId);
   const starterInfo = ELEMENT_INFO[starterDef.element];
@@ -39,6 +46,24 @@ export function ResultScreen({ run, meta, onTitle, onNewRun }: ResultScreenProps
   const unlockedVoltfin = run.unlocks?.includes('voltfin') ?? false;
   const voltfin = getMonsterDef('voltfin');
   const voltfinInfo = ELEMENT_INFO[voltfin.element];
+  const oathRank = run.oath ?? 0;
+  const newOathRule = run.newOath ? OATH_RULES.find((rule) => rule.rank === run.newOath) : undefined;
+  const shareText = formatShareText({
+    starterName: starterDef.name,
+    seed: run.seed,
+    score,
+    floor: run.path.length,
+    won,
+    oath: oathRank,
+    isDaily: run.isDaily,
+    dailyDate: run.dailyDate,
+  });
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -62,6 +87,40 @@ export function ResultScreen({ run, meta, onTitle, onNewRun }: ResultScreenProps
   if (won) {
     breakdown.push({ icon: Crown, label: 'Warden defeated', detail: 'Victory bonus', points: winBonus });
   }
+
+  const copyShareText = async (): Promise<void> => {
+    let ok = false;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(shareText);
+        ok = true;
+      }
+    } catch {
+      ok = false;
+    }
+    if (!ok) {
+      try {
+        const area = document.createElement('textarea');
+        area.value = shareText;
+        area.setAttribute('readonly', '');
+        area.style.position = 'fixed';
+        area.style.top = '0';
+        area.style.left = '0';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        area.focus();
+        area.select();
+        ok = document.execCommand('copy');
+        document.body.removeChild(area);
+      } catch {
+        ok = false;
+      }
+    }
+    sfx.play(ok ? 'click' : 'error');
+    setCopyState(ok ? 'copied' : 'error');
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => setCopyState('idle'), 2000);
+  };
 
   return (
     <div className={`sub-screen result-screen ${won ? 'result-screen--won' : 'result-screen--lost'}`}>
@@ -107,12 +166,37 @@ export function ResultScreen({ run, meta, onTitle, onNewRun }: ResultScreenProps
           <div className="result-score__side">
             {won ? <span className="result-stamp result-stamp--win">Victory</span> : <span className="result-stamp result-stamp--loss">Defeat</span>}
             <span className="result-score__meta">
-              {starterDef.name} · Seed {run.seed.toString(36).toUpperCase()}
+              {starterDef.name} · Seed {formatSeed(run.seed)}
+              {oathRank > 0 ? ` · ${oathLabel(oathRank)}` : ''}
+              {run.isDaily && run.dailyDate ? ` · Daily ${run.dailyDate}` : ''}
             </span>
             <span className="result-score__meta">
               {meta.runsWon} win{meta.runsWon === 1 ? '' : 's'} in {meta.runsPlayed} run{meta.runsPlayed === 1 ? '' : 's'}
             </span>
           </div>
+        </section>
+
+        <section className="result-share" aria-label="Share result">
+          <div className="result-share__text">
+            <span className="label">Share this climb</span>
+            <code className="result-share__preview">{shareText}</code>
+          </div>
+          <button
+            type="button"
+            className={`btn btn-ghost result-copy ${copyState === 'copied' ? 'is-copied' : ''}`}
+            onClick={() => {
+              void copyShareText();
+            }}
+            aria-live="polite"
+          >
+            {copyState === 'copied' ? <Check size={17} aria-hidden="true" /> : <Share2 size={17} aria-hidden="true" />}
+            {copyState === 'copied' ? 'Copied!' : 'Copy result'}
+          </button>
+          {copyState === 'error' ? (
+            <span className="result-share__error" role="alert">
+              Copy did not work. Select the text above and copy it by hand.
+            </span>
+          ) : null}
         </section>
 
         <div className="result-grid">
@@ -231,6 +315,33 @@ export function ResultScreen({ run, meta, onTitle, onNewRun }: ResultScreenProps
           </section>
         ) : null}
 
+        {run.newOath && newOathRule ? (
+          <section
+            className="result-unlock result-oath-unlock paper anim-pop"
+            aria-label={`New challenge unlocked: Warden's Oath ${oathRoman(run.newOath)}`}
+          >
+            <div
+              className="result-unlock__art result-oath-unlock__art"
+              aria-hidden="true"
+              style={{ background: 'radial-gradient(circle at 50% 42%, #fff0c9, #f0a23f66 66%, transparent 90%)' }}
+            >
+              <Crown />
+            </div>
+            <div className="result-unlock__body">
+              <span className="label" style={{ color: 'rgba(24,41,31,.58)' }}>
+                New challenge unlocked
+              </span>
+              <h2>
+                Warden’s Oath {oathRoman(run.newOath)} <span>{newOathRule.name}</span>
+              </h2>
+              <p>
+                {newOathRule.description} Oath rules stack, and you can pick any unlocked Oath rank on the title screen
+                before your next climb.
+              </p>
+            </div>
+          </section>
+        ) : null}
+
         <div className="result-actions">
           <button
             type="button"
@@ -241,6 +352,17 @@ export function ResultScreen({ run, meta, onTitle, onNewRun }: ResultScreenProps
             }}
           >
             Return to title
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost result-replay"
+            onClick={() => {
+              sfx.play('click');
+              onNewRun(run.starterId, { seed: run.seed, oath: oathRank });
+            }}
+          >
+            <RotateCcw size={17} aria-hidden="true" />
+            Replay this seed
           </button>
           <button
             type="button"

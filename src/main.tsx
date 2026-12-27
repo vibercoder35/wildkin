@@ -5,6 +5,9 @@ import './index.css';
 import './styles/title-map.css';
 import './styles/battle.css';
 import './styles/screens.css';
+import './styles/title-extras.css';
+import './styles/field-guide.css';
+import './styles/backup.css';
 import App from './App';
 import { registerServiceWorker } from './pwa';
 

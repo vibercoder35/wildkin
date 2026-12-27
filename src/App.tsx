@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, BookOpen, Play, Trash2, Volume2, VolumeX } from 'lucide-react';
+import { ArrowLeft, BookOpen, DatabaseBackup, Play, Trash2, Volume2, VolumeX } from 'lucide-react';
 import { sfx } from './audio/sound';
 import { useGame } from './game/useGame';
 import { BattleScreen } from './components/BattleScreen';
 import { BagModal } from './components/BagModal';
+import { BackupModal } from './components/BackupModal';
 import { DeckModal } from './components/DeckModal';
 import { EventScreen } from './components/EventScreen';
+import { FieldGuideModal } from './components/FieldGuideModal';
 import { HelpContent } from './components/HelpContent';
 import { MapScreen } from './components/MapScreen';
 import { Modal } from './components/Modal';
@@ -14,6 +16,8 @@ import { ResultScreen } from './components/ResultScreen';
 import { RewardScreen } from './components/RewardScreen';
 import { ShopScreen } from './components/ShopScreen';
 import { TitleScreen } from './components/TitleScreen';
+
+import type { StartRunOptions } from './game/types';
 
 type View = 'title' | 'game';
 
@@ -27,6 +31,8 @@ export default function App() {
   const [bagOpen, setBagOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmAbandon, setConfirmAbandon] = useState(false);
+  const [fieldGuideOpen, setFieldGuideOpen] = useState(false);
+  const [backupOpen, setBackupOpen] = useState(false);
 
   /* Unlock Web Audio on the first user gesture (browser autoplay policy). */
   useEffect(() => {
@@ -73,9 +79,18 @@ export default function App() {
     setMenuOpen(false);
     setHelpOpen(true);
   }, []);
+  const openFieldGuide = useCallback(() => {
+    sfx.play('click');
+    setFieldGuideOpen(true);
+  }, []);
+  const openBackup = useCallback(() => {
+    sfx.play('click');
+    setMenuOpen(false);
+    setBackupOpen(true);
+  }, []);
 
-  const handleStart = (starterId: string) => {
-    actions.newRun(starterId);
+  const handleStart = (starterId: string, options?: StartRunOptions) => {
+    actions.newRun(starterId, options);
     setView('game');
   };
 
@@ -108,13 +123,13 @@ export default function App() {
     setView('title');
   };
 
-  const handleNewRunFromResult = (starterId: string) => {
-    actions.newRun(starterId);
+  const handleNewRunFromResult = (starterId: string, options?: StartRunOptions) => {
+    actions.newRun(starterId, options);
     setView('game');
   };
 
   const activeRun = run && run.phase !== 'won' && run.phase !== 'lost' ? run : null;
-  const modalOpen = helpOpen || deckOpen || bagOpen || menuOpen || confirmAbandon;
+  const modalOpen = helpOpen || deckOpen || bagOpen || menuOpen || confirmAbandon || fieldGuideOpen || backupOpen;
 
   let content: React.ReactNode;
   if (view === 'title' || !run) {
@@ -127,6 +142,8 @@ export default function App() {
         muted={meta.muted}
         onMute={actions.toggleMute}
         onHelp={openHelp}
+        onFieldGuide={openFieldGuide}
+        onBackup={openBackup}
       />
     );
   } else {
@@ -234,6 +251,11 @@ export default function App() {
         </Modal>
       ) : null}
 
+      {fieldGuideOpen ? <FieldGuideModal meta={meta} onClose={() => setFieldGuideOpen(false)} /> : null}
+      {backupOpen ? (
+        <BackupModal meta={meta} run={run} onClose={() => setBackupOpen(false)} onImport={actions.importSave} />
+      ) : null}
+
       {run && menuOpen && activeRun ? (
         <Modal title="Menu" onClose={() => setMenuOpen(false)} narrow>
           <div className="menu-run">
@@ -283,6 +305,15 @@ export default function App() {
               <span>
                 <strong>Sound: {meta.muted ? 'Off' : 'On'}</strong>
                 <small>Tap to {meta.muted ? 'unmute' : 'mute'} synthesized sound effects</small>
+              </span>
+            </button>
+            <button type="button" className="menu-item" onClick={openBackup}>
+              <span className="menu-item__icon">
+                <DatabaseBackup size={18} aria-hidden="true" />
+              </span>
+              <span>
+                <strong>Back up &amp; restore</strong>
+                <small>Copy a save code or restore one from another device</small>
               </span>
             </button>
             <button type="button" className="menu-item" onClick={handleExitToTitle}>

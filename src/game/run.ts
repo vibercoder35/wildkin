@@ -28,6 +28,15 @@ import {
   getAvailableNodes,
 } from './map';
 import {
+  mixSeed,
+  nextRandom,
+  randomPick,
+  randomRange,
+  randomUniquePick,
+} from './rng';
+import { clampOath, oathGoldMultiplier, oathRestHealBase } from './oath';
+import { getUtcDateKey, randomSeed } from './seed';
+import {
   buildEnemy,
   cardRarityWeight,
   getCardDef,
@@ -40,6 +49,7 @@ import type {
   CardDef,
   CardInstance,
   CombatEvent,
+  DailyResult,
   MetaState,
   MonsterInstance,
   NodeType,
@@ -47,28 +57,11 @@ import type {
   RewardState,
   RunState,
   ShopStock,
+  StartRunOptions,
 } from './types';
-import { SAVE_VERSION, STARTING_GOLD } from './types';
+import { MAX_OATH, SAVE_VERSION, STARTING_GOLD } from './types';
 
 /* ----------------------------- Helpers ---------------------------- */
-
-function randPick<T>(list: T[]): T {
-  return list[Math.floor(Math.random() * list.length)];
-}
-
-function randIntInclusive(min: number, max: number): number {
-  return min + Math.floor(Math.random() * (max - min + 1));
-}
-
-function uniquePick<T>(list: T[], count: number): T[] {
-  const pool = [...list];
-  const out: T[] = [];
-  while (pool.length > 0 && out.length < count) {
-    const idx = Math.floor(Math.random() * pool.length);
-    out.push(pool.splice(idx, 1)[0]);
-  }
-  return out;
-}
 
 function addCardToDeck(run: RunState, cardId: string, upgraded = false): CardInstance {
   const instance: CardInstance = { uid: `c${run.nextUid}`, cardId, upgraded };
@@ -88,16 +81,25 @@ function addMonster(run: RunState, speciesId: string, hpRatio = 1): MonsterInsta
 
 /* ----------------------------- New run ---------------------------- */
 
-export function createRun(starterId: string): RunState {
+export function createRun(starterId: string, options: StartRunOptions = {}): RunState {
   const safeStarter = STARTER_IDS.includes(starterId) ? starterId : 'emberkit';
   const def = getMonsterDef(safeStarter);
-  const seed = Math.floor(Math.random() * 0xffffffff);
+  const seed = options.seed !== undefined && options.seed !== null ? options.seed >>> 0 : randomSeed();
+  const oath = clampOath(options.oath ?? 0);
+  const isDaily = Boolean(options.isDaily);
+  const dailyDate = isDaily ? options.dailyDate ?? getUtcDateKey() : undefined;
   const map = generateMap(seed);
 
   const run: RunState = {
     version: SAVE_VERSION,
-    id: `run-${Date.now().toString(36)}-${Math.floor(Math.random() * 0xffffff).toString(36)}`,
+    id: `run-${Date.now().toString(36)}-${seed.toString(36)}-${oath}`,
     seed,
+    oath,
+    isDaily,
+    ...(dailyDate ? { dailyDate } : {}),
+    rngState: mixSeed((seed ^ 0xa5a5a5a5) >>> 0),
+    seenSpecies: [],
+    caughtSpecies: [],
     starterId: safeStarter,
     party: [],
     reserve: [],
@@ -136,22 +138,19 @@ export function createRun(starterId: string): RunState {
 
 /* --------------------------- Node entrance ------------------------ */
 
-function pickWildSpecies(row: number): string {
-  let pool: string[];
-  if (row <= 4) {
-    pool = EARLY_WILD_IDS;
-  } else if (row <= 6) {
-    pool = Math.random() < 0.5 ? EARLY_WILD_IDS : LATE_WILD_IDS;
-  } else {
-    pool = LATE_WILD_IDS;
-  }
-  return randPick(pool);
+function markSeenSpecies(run: RunState, speciesId: string): void {
+  if (!run.seenSpecies.includes(speciesId)) run.seenSpecies.push(speciesId);
+}
+
+/** Early wilds roam floors 1–5; late wilds roam floors 6–12. */
+function pickWildSpecies(run: RunState, row: number): string {
+  return randomPick(run, row <= 4 ? EARLY_WILD_IDS : LATE_WILD_IDS);
 }
 
 function createShopStock(run: RunState, nodeId: string): ShopStock {
   const unownedRelics = RELIC_IDS.filter((id) => !run.relics.includes(id));
-  const relicIds = uniquePick(unownedRelics, 3);
-  const others = uniquePick(REWARD_CARD_IDS, 2);
+  const relicIds = randomUniquePick(run, unownedRelics, 3);
+  const others = randomUniquePick(run, REWARD_CARD_IDS, 2);
   return {
     nodeId,
     relicIds,
@@ -175,20 +174,23 @@ export function selectNode(run: RunState, nodeId: string): ActionResult {
 
   switch (node.type) {
     case 'wild': {
-      const speciesId = pickWildSpecies(node.row);
-      next.battle = createBattle(next, buildEnemy('wild', node.row, speciesId), nodeId);
+      const speciesId = pickWildSpecies(next, node.row);
+      markSeenSpecies(next, speciesId);
+      next.battle = createBattle(next, buildEnemy('wild', node.row, speciesId, undefined, next.oath), nodeId);
       next.phase = 'battle';
       break;
     }
     case 'elite': {
-      const speciesId = randPick(ELITE_IDS);
-      const trainerName = randPick(TRAINER_NAMES);
-      next.battle = createBattle(next, buildEnemy('elite', node.row, speciesId, trainerName), nodeId);
+      const speciesId = randomPick(next, ELITE_IDS);
+      const trainerName = randomPick(next, TRAINER_NAMES);
+      markSeenSpecies(next, speciesId);
+      next.battle = createBattle(next, buildEnemy('elite', node.row, speciesId, trainerName, next.oath), nodeId);
       next.phase = 'battle';
       break;
     }
     case 'boss': {
-      next.battle = createBattle(next, buildEnemy('boss', node.row, BOSS_ID), nodeId);
+      markSeenSpecies(next, BOSS_ID);
+      next.battle = createBattle(next, buildEnemy('boss', node.row, BOSS_ID, undefined, next.oath), nodeId);
       next.phase = 'battle';
       break;
     }
@@ -198,7 +200,7 @@ export function selectNode(run: RunState, nodeId: string): ActionResult {
     }
     case 'event': {
       const unseen = EVENTS.filter((e) => !next.seenEventIds.includes(e.id));
-      const chosen = randPick(unseen.length > 0 ? unseen : EVENTS);
+      const chosen = randomPick(next, unseen.length > 0 ? unseen : EVENTS);
       if (!next.seenEventIds.includes(chosen.id)) next.seenEventIds.push(chosen.id);
       next.eventVisit = { eventId: chosen.id, resolved: false };
       next.phase = 'event';
@@ -237,7 +239,7 @@ function finalizeBattleIfNeeded(run: RunState, events: CombatEvent[]): void {
   }
 }
 
-function rollRewardCardChoices(kind: 'wild' | 'elite' | 'boss', count: number, biasSpeciesId?: string): string[] {
+function rollRewardCardChoices(run: RunState, kind: 'wild' | 'elite' | 'boss', count: number, biasSpeciesId?: string): string[] {
   const picks: string[] = [];
   const chosen = new Set<string>();
 
@@ -246,7 +248,7 @@ function rollRewardCardChoices(kind: 'wild' | 'elite' | 'boss', count: number, b
     const species = MONSTERS[biasSpeciesId];
     const candidates = (species?.signatureCards ?? []).filter((id) => REWARD_CARD_IDS.includes(id));
     if (candidates.length > 0) {
-      const pick = randPick(candidates);
+      const pick = randomPick(run, candidates);
       picks.push(pick);
       chosen.add(pick);
     }
@@ -258,7 +260,7 @@ function rollRewardCardChoices(kind: 'wild' | 'elite' | 'boss', count: number, b
     const weights = pool.map((id) => cardRarityWeight(CARDS[id].rarity, kind));
     const total = weights.reduce((a, b) => a + b, 0);
     if (total <= 0) break;
-    let roll = Math.random() * total;
+    let roll = nextRandom(run) * total;
     let selected = pool[pool.length - 1];
     for (let i = 0; i < pool.length; i += 1) {
       roll -= weights[i];
@@ -283,11 +285,11 @@ function grantBattleRewards(run: RunState, events: CombatEvent[]): void {
 
   /* ---- Gold ---- */
   let baseGold: number;
-  if (kind === 'wild') baseGold = 14 + row * 2 + randIntInclusive(0, 6);
-  else if (kind === 'elite') baseGold = 34 + row * 3 + randIntInclusive(0, 8);
+  if (kind === 'wild') baseGold = 14 + row * 2 + randomRange(run, 0, 6);
+  else if (kind === 'elite') baseGold = 34 + row * 3 + randomRange(run, 0, 8);
   else baseGold = 60;
   const goldBonus = relicAmount(run, 'goldBonusPercent');
-  const gold = Math.round(baseGold * (1 + goldBonus / 100));
+  const gold = Math.round(baseGold * (1 + goldBonus / 100) * oathGoldMultiplier(run.oath ?? 0));
   run.gold += gold;
   run.goldEarned += gold;
 
@@ -304,19 +306,20 @@ function grantBattleRewards(run: RunState, events: CombatEvent[]): void {
         if (CARDS[cardId]) addCardToDeck(run, cardId, false);
       }
       run.totalCaught += 1;
+      if (!run.caughtSpecies.includes(species.id)) run.caughtSpecies.push(species.id);
       caught = { speciesId: species.id, name: species.name, joinedParty };
     }
   }
 
   /* ---- Card choices ---- */
-  const cardChoices = rollRewardCardChoices(kind, 3, caught?.speciesId);
+  const cardChoices = rollRewardCardChoices(run, kind, 3, caught?.speciesId);
 
   /* ---- Elite relic reward ---- */
   let relicId: string | undefined;
   if (kind === 'elite') {
     const unowned = RELIC_IDS.filter((id) => !run.relics.includes(id));
     if (unowned.length > 0) {
-      relicId = randPick(unowned);
+      relicId = randomPick(run, unowned);
       run.relics.push(relicId);
       applyRelicPickup(run, relicId);
       events.push({ type: 'relic', relicId, text: `Found ${getRelicDef(relicId).name}` });
@@ -420,7 +423,7 @@ export function leaveReward(run: RunState): ActionResult {
 /* ------------------------------ Rest ------------------------------ */
 
 export function getRestHealPercent(run: RunState): number {
-  return 0.3 + relicAmount(run, 'restHealBonusPercent') / 100;
+  return Math.min(1, oathRestHealBase(run.oath ?? 0) + relicAmount(run, 'restHealBonusPercent') / 100);
 }
 
 export function restHeal(run: RunState): ActionResult {
@@ -588,7 +591,7 @@ export function chooseEventOption(run: RunState, optionId: string): ActionResult
 
   if (eff.upgradeRandomCards && eff.upgradeRandomCards > 0) {
     const candidates = next.deck.filter((c) => !c.upgraded);
-    const picks = uniquePick(candidates, eff.upgradeRandomCards);
+    const picks = randomUniquePick(next, candidates, eff.upgradeRandomCards);
     const uids = new Set(picks.map((c) => c.uid));
     for (const c of next.deck) {
       if (uids.has(c.uid)) c.upgraded = true;
@@ -597,7 +600,7 @@ export function chooseEventOption(run: RunState, optionId: string): ActionResult
 
   if (eff.addRandomCard) {
     const pool = REWARD_CARD_IDS.filter((id) => CARDS[id]?.rarity === eff.addRandomCard);
-    if (pool.length > 0) addCardToDeck(next, randPick(pool), false);
+    if (pool.length > 0) addCardToDeck(next, randomPick(next, pool), false);
   }
 
   if (eff.grantRelicId) {
@@ -692,6 +695,52 @@ export function finalizeRun(run: RunState, meta: MetaState): FinalizeResult {
   nextMeta.totalCaught += nextRun.totalCaught;
   nextMeta.lastStarterId = nextRun.starterId;
 
+  /* ---- Field Guide discoveries ---- */
+  if (!Array.isArray(nextMeta.seenSpecies)) nextMeta.seenSpecies = [];
+  if (!Array.isArray(nextMeta.caughtSpecies)) nextMeta.caughtSpecies = [];
+  for (const id of nextRun.seenSpecies ?? []) {
+    if (!nextMeta.seenSpecies.includes(id)) nextMeta.seenSpecies.push(id);
+  }
+  for (const id of nextRun.caughtSpecies ?? []) {
+    if (!nextMeta.caughtSpecies.includes(id)) nextMeta.caughtSpecies.push(id);
+  }
+
+  /* ---- Per-starter records ---- */
+  if (!nextMeta.starterRecords) nextMeta.starterRecords = {};
+  const previousRecord = nextMeta.starterRecords[nextRun.starterId];
+  const record = {
+    runs: previousRecord?.runs ?? 0,
+    wins: previousRecord?.wins ?? 0,
+    bestScore: previousRecord?.bestScore ?? 0,
+    bestFloor: previousRecord?.bestFloor ?? 0,
+  };
+  record.runs += 1;
+  record.bestScore = Math.max(record.bestScore, score);
+  record.bestFloor = Math.max(record.bestFloor, nextRun.path.length);
+  if (nextRun.phase === 'won') record.wins += 1;
+  nextMeta.starterRecords[nextRun.starterId] = record;
+
+  /* ---- Daily Spire record (best result for the UTC date) ---- */
+  if (nextRun.isDaily && nextRun.dailyDate) {
+    if (!nextMeta.dailyResults) nextMeta.dailyResults = {};
+    const previousDaily = nextMeta.dailyResults[nextRun.dailyDate];
+    const entry: DailyResult = {
+      date: nextRun.dailyDate,
+      starterId: nextRun.starterId,
+      score,
+      floor: nextRun.path.length,
+      won: nextRun.phase === 'won',
+    };
+    const isBetter =
+      !previousDaily || entry.score > previousDaily.score || (entry.score === previousDaily.score && entry.won && !previousDaily.won);
+    if (isBetter) nextMeta.dailyResults[nextRun.dailyDate] = entry;
+    const dateKeys = Object.keys(nextMeta.dailyResults).sort();
+    while (dateKeys.length > 60) {
+      const oldest = dateKeys.shift();
+      if (oldest) delete nextMeta.dailyResults[oldest];
+    }
+  }
+
   const newlyUnlocked: string[] = [];
   if (nextRun.phase === 'won') {
     nextMeta.runsWon += 1;
@@ -699,9 +748,33 @@ export function finalizeRun(run: RunState, meta: MetaState): FinalizeResult {
       nextMeta.unlockedStarters.push('voltfin');
       newlyUnlocked.push('voltfin');
     }
+    const clearedOath = clampOath(nextRun.oath ?? 0);
+    const unlockedOath = Math.min(MAX_OATH, clearedOath + 1);
+    if (unlockedOath > (nextMeta.oathUnlocked ?? 0)) {
+      nextMeta.oathUnlocked = unlockedOath;
+      nextRun.newOath = unlockedOath;
+    }
   }
   nextRun.unlocks = newlyUnlocked;
   return { run: nextRun, meta: nextMeta, newlyUnlocked };
+}
+
+/**
+ * Copy species seen or caught during an active run into meta right away so the
+ * Field Guide updates during play (and keeps catches from abandoned runs).
+ * Returns the same meta object when there is nothing new.
+ */
+export function mergeDiscoveries(meta: MetaState, run: RunState): MetaState {
+  const seen = run.seenSpecies ?? [];
+  const caught = run.caughtSpecies ?? [];
+  const newSeen = seen.filter((id) => !meta.seenSpecies.includes(id));
+  const newCaught = caught.filter((id) => !meta.caughtSpecies.includes(id));
+  if (newSeen.length === 0 && newCaught.length === 0) return meta;
+  return {
+    ...meta,
+    seenSpecies: newSeen.length > 0 ? [...meta.seenSpecies, ...newSeen] : meta.seenSpecies,
+    caughtSpecies: newCaught.length > 0 ? [...meta.caughtSpecies, ...newCaught] : meta.caughtSpecies,
+  };
 }
 
 /* ---------------------- Run management helpers -------------------- */

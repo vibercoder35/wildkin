@@ -10,12 +10,37 @@ const RUNTIME_CACHE = 'wildkin-runtime-' + CACHE_VERSION;
 const PRECACHE_URLS = __PRECACHE_MANIFEST__;
 const APP_SHELL = '/index.html';
 
+/* Fetch one precache URL and store it under that URL.
+ * Some hosts redirect `/index.html` to `/` (for example Cloudflare static
+ * assets). A redirected Response cannot answer a navigation from a service
+ * worker: the browser rejects it with a network error. Rebuild redirected
+ * responses as clean, non-redirected copies before caching them. */
+function precacheOne(cache, url) {
+  return fetch(new Request(url, { cache: 'reload' })).then((response) => {
+    if (!response || !response.ok) {
+      throw new Error('Precache failed for ' + url + ': ' + (response ? response.status : 'no response'));
+    }
+    if (!response.redirected) {
+      return cache.put(url, response);
+    }
+    const headers = new Headers(response.headers);
+    headers.delete('content-encoding');
+    headers.delete('content-length');
+    return response.arrayBuffer().then((body) =>
+      cache.put(
+        url,
+        new Response(body, { status: response.status, statusText: response.statusText, headers })
+      )
+    );
+  });
+}
+
 /* Install: precache every built asset, then take over immediately. */
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => cache.addAll(PRECACHE_URLS))
+      .then((cache) => Promise.all(PRECACHE_URLS.map((url) => precacheOne(cache, url))))
       .then(() => self.skipWaiting())
   );
 });

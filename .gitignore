@@ -8,6 +8,9 @@ dist-ssr/
 
 # local QA screenshots and scratch files
 qa/
+test-results/
+playwright-report/
+blob-report/
 
 # logs
 *.log

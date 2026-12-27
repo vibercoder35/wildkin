@@ -1,17 +1,8 @@
 import type { GameMap, MapNode, NodeType, RunState } from './types';
 import { ACT_ROWS } from './types';
+import { createRng } from './rng';
 
-/** Small deterministic PRNG (mulberry32). */
-export function createRng(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+export { createRng } from './rng';
 
 export function randInt(rng: () => number, maxExclusive: number): number {
   return Math.floor(rng() * maxExclusive);
@@ -31,24 +22,91 @@ export function shuffleWithRng<T>(rng: () => number, list: T[]): T[] {
 }
 
 /**
- * Row recipe for the Verdant Spire (12 node rows + boss = 13 floors).
- * Three columns per row. Edge patterns between rows always keep every node
- * reachable and leave real branching choices.
+ * Row recipes for the Verdant Spire (12 node rows + boss = 13 floors).
+ *
+ * Row 1 (index 0) is always all wild encounters and row 12 (index 11) is always
+ * all rest sites. Rows 2–11 (indices 1–10) are shuffled from a seeded menu:
+ * 1 wild row, 3 shop rows, 1 rest row, 3 elite rows (2+2+1 elites) and 2 event
+ * rows (2+2 events). Shops never sit on adjacent floors, and the middle rest
+ * row lands between floors 4 and 10. Every run has the same overall mix, but
+ * each seed arranges it differently.
  */
-const ROW_TYPES: NodeType[][] = [
-  ['wild', 'wild', 'wild'], // row 0  (floor 1)
-  ['wild', 'wild', 'wild'], // row 1  (floor 2)
-  ['event', 'wild', 'event'], // row 2  (floor 3)
-  ['elite', 'wild', 'elite'], // row 3  (floor 4)
-  ['wild', 'shop', 'wild'], // row 4  (floor 5)
-  ['event', 'elite', 'event'], // row 5  (floor 6)
-  ['rest', 'wild', 'rest'], // row 6  (floor 7)
-  ['wild', 'shop', 'wild'], // row 7  (floor 8)
-  ['wild', 'event', 'wild'], // row 8  (floor 9)
-  ['elite', 'wild', 'elite'], // row 9  (floor 10)
-  ['wild', 'shop', 'wild'], // row 10 (floor 11)
-  ['rest', 'rest', 'rest'], // row 11 (floor 12)
-];
+
+type RowTag = 'wild' | 'shop' | 'rest' | 'elite' | 'event';
+
+interface RowRecipe {
+  tag: RowTag;
+  cells: NodeType[];
+}
+
+const COLS = 3;
+
+function eliteRow(rng: () => number, count: 1 | 2): NodeType[] {
+  if (count === 1) {
+    const row: NodeType[] = ['wild', 'wild', 'wild'];
+    row[randInt(rng, COLS)] = 'elite';
+    return row;
+  }
+  const wildCol = randInt(rng, COLS);
+  return Array.from({ length: COLS }, (_, col) => (col === wildCol ? 'wild' : 'elite'));
+}
+
+function eventRow(rng: () => number): NodeType[] {
+  const wildCol = randInt(rng, COLS);
+  return Array.from({ length: COLS }, (_, col) => (col === wildCol ? 'wild' : 'event'));
+}
+
+function buildMiddleRecipes(rng: () => number): RowRecipe[] {
+  const recipes: RowRecipe[] = [{ tag: 'wild', cells: ['wild', 'wild', 'wild'] }];
+
+  for (let i = 0; i < 3; i += 1) {
+    const cells: NodeType[] = ['wild', 'wild', 'wild'];
+    cells[randInt(rng, COLS)] = 'shop';
+    recipes.push({ tag: 'shop', cells });
+  }
+
+  {
+    const wildCol = randInt(rng, COLS);
+    const cells: NodeType[] = Array.from({ length: COLS }, (_, col) => (col === wildCol ? 'wild' : 'rest'));
+    recipes.push({ tag: 'rest', cells });
+  }
+
+  recipes.push({ tag: 'elite', cells: eliteRow(rng, 2) });
+  recipes.push({ tag: 'elite', cells: eliteRow(rng, 2) });
+  recipes.push({ tag: 'elite', cells: eliteRow(rng, 1) });
+
+  recipes.push({ tag: 'event', cells: eventRow(rng) });
+  recipes.push({ tag: 'event', cells: eventRow(rng) });
+
+  return recipes;
+}
+
+function recipesRespectRules(rows: RowRecipe[]): boolean {
+  const restIndex = rows.findIndex((row) => row.tag === 'rest');
+  // Row position 0 in this list is floor 2 and position 9 is floor 11.
+  if (restIndex < 2 || restIndex > 8) return false;
+  const shopIndexes = rows.map((row, index) => (row.tag === 'shop' ? index : -1)).filter((index) => index >= 0);
+  for (let i = 1; i < shopIndexes.length; i += 1) {
+    if (shopIndexes[i] - shopIndexes[i - 1] <= 1) return false;
+  }
+  return true;
+}
+
+/** Seeded row types for all 12 node rows (index 0 = floor 1, index 11 = floor 12). */
+export function generateRowTypes(seed: number): NodeType[][] {
+  const rng = createRng((seed ^ 0x51ed270b) >>> 0);
+  const base = buildMiddleRecipes(rng);
+  let middle = base;
+  for (let attempt = 0; attempt < 400; attempt += 1) {
+    middle = shuffleWithRng(rng, base);
+    if (recipesRespectRules(middle)) break;
+  }
+
+  const rows: NodeType[][] = [['wild', 'wild', 'wild']];
+  for (const recipe of middle) rows.push([...recipe.cells]);
+  rows.push(['rest', 'rest', 'rest']);
+  return rows;
+}
 
 type EdgePattern = 'right' | 'left' | 'outward' | 'inward';
 
@@ -88,8 +146,9 @@ export const BOSS_NODE_ID = 'boss';
 
 /** Generate the branching 13-floor map for a run. */
 export function generateMap(seed: number): GameMap {
-  const rng = createRng(seed ^ 0x9e3779b9);
-  const cols = 3;
+  const rng = createRng((seed ^ 0x9e3779b9) >>> 0);
+  const rowTypes = generateRowTypes(seed);
+  const cols = COLS;
   const nodes: Record<string, MapNode> = {};
   const rows: MapNode[][] = [];
 
@@ -100,7 +159,7 @@ export function generateMap(seed: number): GameMap {
         id: cellId(row, col),
         row,
         col,
-        type: ROW_TYPES[row][col],
+        type: rowTypes[row]?.[col] ?? 'wild',
         next: [],
         prev: [],
       };

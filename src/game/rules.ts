@@ -18,6 +18,7 @@ import type {
   StatusApplication,
 } from './types';
 import { BASE_ENERGY, CAPTURE_THRESHOLD, HAND_SIZE } from './types';
+import { oathEnemyHpMultiplier, oathEnemyStartStrength } from './oath';
 
 /* ----------------------------- Elements --------------------------- */
 
@@ -167,9 +168,13 @@ export function buildEnemy(
   floorRow: number,
   speciesId: string,
   trainerName?: string,
+  oath = 0,
 ): BattleEnemy {
   const def = getMonsterDef(speciesId);
-  const maxHp = Math.max(1, Math.round(def.enemyHp * enemyHpScale(kind, floorRow)));
+  const maxHp = Math.max(
+    1,
+    Math.round(def.enemyHp * enemyHpScale(kind, floorRow) * oathEnemyHpMultiplier(kind, oath)),
+  );
   return {
     speciesId,
     kind,
@@ -180,7 +185,7 @@ export function buildEnemy(
     burn: 0,
     weak: 0,
     vulnerable: 0,
-    strength: 0,
+    strength: oathEnemyStartStrength(kind, oath),
     patternIndex: 0,
     enraged: false,
     floorRow,

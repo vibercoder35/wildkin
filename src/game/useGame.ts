@@ -4,6 +4,7 @@ import {
   clearRun,
   loadMeta,
   loadRun,
+  parseImportedSave,
   saveMeta,
   saveRun,
 } from './save';
@@ -19,6 +20,7 @@ import {
   leaveEvent,
   leaveReward,
   leaveShop,
+  mergeDiscoveries,
   playCardAction,
   resolveEnemyTurnAction,
   restHeal,
@@ -27,7 +29,7 @@ import {
   shopRemoveCard,
   switchActiveAction,
 } from './run';
-import type { CombatEvent, MetaState, RunState } from './types';
+import type { CombatEvent, MetaState, RunState, StartRunOptions } from './types';
 
 export interface GameState {
   meta: MetaState;
@@ -39,8 +41,11 @@ export interface GameResult {
   events: CombatEvent[];
 }
 
+export type ImportSaveResult = { ok: true } | { ok: false; error: string };
+
 export interface GameActions {
-  newRun: (starterId: string) => void;
+  newRun: (starterId: string, options?: StartRunOptions) => void;
+  importSave: (raw: string) => ImportSaveResult;
   abandonRun: () => void;
   toggleMute: () => void;
   unlockAudio: () => void;
@@ -120,6 +125,9 @@ export function useGame(): { state: GameState; actions: GameActions } {
         const fin = finalizeRun(run, meta);
         run = fin.run;
         meta = fin.meta;
+      } else if (run) {
+        // Keep Field Guide discoveries live during the run.
+        meta = mergeDiscoveries(meta, run);
       }
 
       const next: GameState = { meta, run };
@@ -130,13 +138,22 @@ export function useGame(): { state: GameState; actions: GameActions } {
     [],
   );
 
-  const newRun = useCallback((starterId: string) => {
+  const newRun = useCallback((starterId: string, options?: StartRunOptions) => {
     const prev = stateRef.current;
     const meta: MetaState = { ...prev.meta, lastStarterId: starterId };
-    const run = createRun(starterId);
+    const run = createRun(starterId, options);
     const next: GameState = { meta, run };
     stateRef.current = next;
     setState(next);
+  }, []);
+
+  const importSave = useCallback((raw: string): ImportSaveResult => {
+    const result = parseImportedSave(raw);
+    if (!result.ok) return { ok: false, error: result.error };
+    const next: GameState = { meta: result.meta, run: result.run };
+    stateRef.current = next;
+    setState(next);
+    return { ok: true };
   }, []);
 
   const abandonRun = useCallback(() => {
@@ -161,6 +178,7 @@ export function useGame(): { state: GameState; actions: GameActions } {
 
   const actions: GameActions = {
     newRun,
+    importSave,
     abandonRun,
     toggleMute,
     unlockAudio,

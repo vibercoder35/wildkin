@@ -392,6 +392,18 @@ export interface RunState {
   version: number;
   id: string;
   seed: number;
+  /** Warden's Oath rank for this run (0 = standard climb, 1–5 = harder ranks). */
+  oath: number;
+  /** True when this run uses the shared Daily Spire seed. */
+  isDaily: boolean;
+  /** UTC date key (YYYY-MM-DD) for a Daily Spire run. */
+  dailyDate?: string;
+  /** Deterministic random state (uint32), advanced by run and battle actions. */
+  rngState: number;
+  /** Species encountered during this run (wild, elite, and boss). */
+  seenSpecies: string[];
+  /** Species caught during this run. */
+  caughtSpecies: string[];
   starterId: string;
   party: MonsterInstance[];
   reserve: MonsterInstance[];
@@ -420,11 +432,29 @@ export interface RunState {
   defeatReason?: string;
   /** Newly unlocked starter ids from this run (for the result screen). */
   unlocks?: string[];
+  /** New Warden's Oath rank unlocked by winning this run. */
+  newOath?: number;
   /** Monotonic counter for card / monster instance uids. */
   nextUid: number;
 }
 
 /* ------------------------ Meta progression ------------------------ */
+
+export interface StarterRecord {
+  runs: number;
+  wins: number;
+  bestScore: number;
+  bestFloor: number;
+}
+
+export interface DailyResult {
+  /** UTC date key (YYYY-MM-DD). */
+  date: string;
+  starterId: string;
+  score: number;
+  floor: number;
+  won: boolean;
+}
 
 export interface MetaState {
   unlockedStarters: string[];
@@ -435,9 +465,30 @@ export interface MetaState {
   totalCaught: number;
   lastStarterId: string;
   muted: boolean;
+  /** Species seen in battle at least once (for the Field Guide). */
+  seenSpecies: string[];
+  /** Species caught at least once (for the Field Guide). */
+  caughtSpecies: string[];
+  /** Per-starter records (for the Field Guide). */
+  starterRecords: Record<string, StarterRecord>;
+  /** Highest Warden's Oath rank unlocked (0–5). */
+  oathUnlocked: number;
+  /** Daily Spire results keyed by UTC date (YYYY-MM-DD). */
+  dailyResults: Record<string, DailyResult>;
 }
 
-export const SAVE_VERSION = 1;
+/** New run options. Omitted fields use random seed, no Oath and no daily flag. */
+export interface StartRunOptions {
+  seed?: number | null;
+  oath?: number;
+  isDaily?: boolean;
+  dailyDate?: string;
+}
+
+/** Data version written inside saves and exports. Storage key names stay v1 for compatibility. */
+export const SAVE_VERSION = 2;
+/** Highest Warden's Oath rank. */
+export const MAX_OATH = 5;
 export const META_KEY = 'wildkin.meta.v1';
 export const RUN_KEY = 'wildkin.run.v1';
 export const STARTING_GOLD = 40;

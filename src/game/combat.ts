@@ -11,6 +11,7 @@ import type {
   StatusName,
 } from './types';
 import { BASE_ENERGY, HAND_SIZE } from './types';
+import { randomShuffle } from './rng';
 import {
   calcAttackDamage,
   calcPlayerCardHit,
@@ -30,15 +31,6 @@ export interface ActionResult {
 }
 
 /* ----------------------------- Helpers ---------------------------- */
-
-export function shuffle<T>(list: T[]): T[] {
-  const out = [...list];
-  for (let i = out.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [out[i], out[j]] = [out[j], out[i]];
-  }
-  return out;
-}
 
 export function getActiveMonster(run: RunState): MonsterInstance | null {
   const battle = run.battle;
@@ -79,7 +71,7 @@ export function drawCards(run: RunState, count: number, events?: CombatEvent[]):
   for (let i = 0; i < count; i += 1) {
     if (b.drawPile.length === 0) {
       if (b.discardPile.length === 0) break;
-      b.drawPile = shuffle(b.discardPile);
+      b.drawPile = randomShuffle(run, b.discardPile);
       b.discardPile = [];
     }
     const card = b.drawPile.shift();
@@ -127,7 +119,7 @@ export function createBattle(run: RunState, enemy: BattleEnemy, nodeId: string):
     energy: BASE_ENERGY + energyBonus,
     maxEnergy: BASE_ENERGY,
     turn: 1,
-    drawPile: shuffle(run.deck.map((c) => ({ ...c }))),
+    drawPile: randomShuffle(run, run.deck.map((c) => ({ ...c }))),
     hand: [],
     discardPile: [],
     exhaustPile: [],
@@ -144,7 +136,7 @@ export function createBattle(run: RunState, enemy: BattleEnemy, nodeId: string):
   for (let i = 0; i < firstDraw; i += 1) {
     if (battle.drawPile.length === 0) {
       if (battle.discardPile.length === 0) break;
-      battle.drawPile = shuffle(battle.discardPile);
+      battle.drawPile = randomShuffle(run, battle.discardPile);
       battle.discardPile = [];
     }
     const card = battle.drawPile.shift();

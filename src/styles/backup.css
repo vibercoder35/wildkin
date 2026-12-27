@@ -1,0 +1,258 @@
+/* ================================================================== *
+ *  WILDKIN — Back up & restore dialog
+ * ================================================================== */
+
+.modal-panel--backup {
+  width: min(680px, 100%);
+}
+
+.backup {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.backup svg {
+  flex: none;
+}
+
+.backup-lede {
+  font-size: 0.92rem;
+  line-height: 1.5;
+  font-weight: 600;
+  color: rgba(245, 234, 208, 0.8);
+}
+
+.backup-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(245, 234, 208, 0.12);
+  background: rgba(7, 22, 17, 0.42);
+}
+
+.backup-section__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.backup-section__icon {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 11px;
+  border: 1px solid rgba(245, 234, 208, 0.14);
+  background: rgba(7, 22, 17, 0.6);
+  color: var(--gold);
+}
+
+.backup-section__head h3 {
+  margin: 0 0 2px;
+  font-size: 1.08rem;
+  color: #fff1d4;
+}
+
+.backup-section__head p {
+  font-size: 0.78rem;
+  line-height: 1.4;
+  font-weight: 600;
+  color: rgba(245, 234, 208, 0.62);
+}
+
+.backup-label {
+  font-size: 0.7rem;
+  font-weight: 900;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: rgba(245, 234, 208, 0.56);
+}
+
+.backup-export-text,
+.backup-import-text {
+  width: 100%;
+  min-height: 88px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(245, 234, 208, 0.18);
+  background: rgba(4, 14, 11, 0.72);
+  color: #f3e7c9;
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace;
+  font-size: 0.76rem;
+  line-height: 1.45;
+  font-weight: 500;
+  resize: vertical;
+  word-break: break-all;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.backup-export-text {
+  cursor: text;
+}
+
+.backup-import-text::placeholder {
+  color: rgba(245, 234, 208, 0.38);
+}
+
+.backup-export-text:focus,
+.backup-import-text:focus {
+  outline: none;
+  border-color: rgba(246, 196, 83, 0.72);
+  box-shadow: 0 0 0 3px rgba(246, 196, 83, 0.16);
+}
+
+.backup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.backup-feedback {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  line-height: 1.3;
+}
+
+.backup-feedback--ok {
+  color: #b9e8a4;
+}
+
+.backup-feedback--error {
+  color: #ffb4a9;
+}
+
+.backup-note {
+  font-size: 0.72rem;
+  line-height: 1.45;
+  font-weight: 600;
+  color: rgba(245, 234, 208, 0.5);
+}
+
+.backup-restore-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.backup-hint {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: rgba(245, 234, 208, 0.48);
+}
+
+.backup-file-btn {
+  position: relative;
+  cursor: pointer;
+}
+
+.backup-file-btn:focus-within {
+  outline: 2.5px solid var(--gold);
+  outline-offset: 3px;
+}
+
+/* Visually hidden, but still focusable and announced. */
+.backup-file {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+  opacity: 0;
+}
+
+.backup-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(240, 138, 138, 0.36);
+  background: rgba(240, 138, 138, 0.1);
+}
+
+.backup-confirm p {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 0.82rem;
+  line-height: 1.42;
+  font-weight: 700;
+  color: #ffd6ce;
+}
+
+.backup-confirm p svg {
+  margin-top: 2px;
+  color: #ffb1a6;
+}
+
+.backup-confirm__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.backup-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 9px 11px;
+  border-radius: 11px;
+  font-size: 0.84rem;
+  line-height: 1.42;
+  font-weight: 700;
+}
+
+.backup-status svg {
+  margin-top: 2px;
+}
+
+.backup-status--ok {
+  color: #c9efb9;
+  border: 1px solid rgba(134, 197, 110, 0.36);
+  background: rgba(134, 197, 110, 0.12);
+}
+
+.backup-status--error {
+  color: #ffc3ba;
+  border: 1px solid rgba(240, 138, 138, 0.38);
+  background: rgba(240, 138, 138, 0.12);
+}
+
+@media (max-width: 520px) {
+  .backup-section {
+    padding: 12px;
+  }
+  .backup-restore {
+    width: 100%;
+  }
+  .backup-hint {
+    flex-basis: 100%;
+    order: 3;
+  }
+  .backup-confirm__actions .btn {
+    flex: 1 1 auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .backup-export-text,
+  .backup-import-text {
+    transition: none;
+  }
+}

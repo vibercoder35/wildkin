@@ -1,14 +1,18 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import {
   ArrowRight,
   BookOpen,
+  CalendarDays,
   Check,
   Coins,
   Crown,
+  DatabaseBackup,
   Flame,
+  Hash,
   Heart,
   Layers,
   Lock,
+  PawPrint,
   Shield,
   Sparkles,
   Swords,
@@ -22,18 +26,22 @@ import { STARTER_IDS, MONSTERS } from '../data/monsters';
 import { CARDS as CARD_DEFS } from '../data/cards';
 import { ELEMENT_INFO, getMonsterDef } from '../game/rules';
 import { getFloorNumber } from '../game/map';
-import type { MetaState, RunState } from '../game/types';
-import { ACT_ROWS } from '../game/types';
+import { clampOath, getActiveOathRules, oathLabel, oathRoman } from '../game/oath';
+import { formatSeed, getDailySeed, parseSeed } from '../game/seed';
+import type { MetaState, RunState, StartRunOptions } from '../game/types';
+import { ACT_ROWS, MAX_OATH } from '../game/types';
 import { Modal } from './Modal';
 
 export interface TitleScreenProps {
   meta: MetaState;
   savedRun: RunState | null;
   onContinue: () => void;
-  onStart: (starterId: string) => void;
+  onStart: (starterId: string, options: StartRunOptions) => void;
   muted: boolean;
   onMute: () => void;
   onHelp: () => void;
+  onFieldGuide: () => void;
+  onBackup: () => void;
 }
 
 const FIREFLY_STYLES = [
@@ -47,20 +55,55 @@ const FIREFLY_STYLES = [
   { left: '46%', top: '80%', delay: '1.8s', duration: '8s' },
 ];
 
-export function TitleScreen({ meta, savedRun, onContinue, onStart, muted, onMute, onHelp }: TitleScreenProps) {
+export function TitleScreen({
+  meta,
+  savedRun,
+  onContinue,
+  onStart,
+  muted,
+  onMute,
+  onHelp,
+  onFieldGuide,
+  onBackup,
+}: TitleScreenProps) {
   const unlocked = meta.unlockedStarters;
   const fallbackStarter = unlocked.includes(meta.lastStarterId) ? meta.lastStarterId : unlocked[0] ?? 'emberkit';
   const [selectedId, setSelectedId] = useState(fallbackStarter);
   const [confirmNew, setConfirmNew] = useState(false);
+  const [seedInput, setSeedInput] = useState('');
+  const [dailyDate, setDailyDate] = useState<string | null>(null);
+  const [oath, setOath] = useState(0);
+  const today = useMemo(() => getDailySeed(), []);
+
+  const unlockedOath = clampOath(meta.oathUnlocked ?? 0);
+  const selectedOath = Math.min(oath, unlockedOath);
 
   useEffect(() => {
     if (!unlocked.includes(selectedId)) setSelectedId(fallbackStarter);
   }, [unlocked, selectedId, fallbackStarter]);
 
+  useEffect(() => {
+    if (oath > unlockedOath) setOath(unlockedOath);
+  }, [oath, unlockedOath]);
+
   const selectedDef = getMonsterDef(selectedId);
   const selectedInfo = ELEMENT_INFO[selectedDef.element];
   const savedDef = savedRun ? getMonsterDef(savedRun.starterId) : null;
   const voltfinLocked = !unlocked.includes('voltfin');
+
+  const trimmedSeed = seedInput.trim();
+  const parsedSeed = trimmedSeed.length > 0 ? parseSeed(trimmedSeed) : null;
+  const seedError = trimmedSeed.length > 0 && parsedSeed === null;
+  const dailyActive = dailyDate !== null && dailyDate === today.dateKey;
+  const todayDailyResult = meta.dailyResults?.[today.dateKey] ?? null;
+  const savedOath = savedRun ? clampOath(savedRun.oath ?? 0) : 0;
+
+  const buildStartOptions = (): StartRunOptions => ({
+    seed: parsedSeed ?? undefined,
+    oath: selectedOath,
+    isDaily: dailyActive,
+    dailyDate: dailyActive ? today.dateKey : undefined,
+  });
 
   const pickStarter = (id: string) => {
     if (!unlocked.includes(id)) {
@@ -73,21 +116,63 @@ export function TitleScreen({ meta, savedRun, onContinue, onStart, muted, onMute
     }
   };
 
+  const handleSeedChange = (value: string) => {
+    const next = value
+      .toUpperCase()
+      .replace(/[^0-9A-Z]/g, '')
+      .slice(0, 7);
+    setSeedInput(next);
+    if (dailyDate !== null) setDailyDate(null);
+  };
+
+  const toggleDaily = () => {
+    sfx.play('select');
+    if (dailyActive) {
+      setSeedInput('');
+      setDailyDate(null);
+      return;
+    }
+    setSeedInput(formatSeed(today.seed));
+    setDailyDate(today.dateKey);
+  };
+
+  const pickOath = (rank: number) => {
+    if (rank > unlockedOath) {
+      sfx.play('error');
+      return;
+    }
+    if (rank !== selectedOath) {
+      setOath(rank);
+      sfx.play('select');
+    }
+  };
+
   const handleStartClick = () => {
+    if (seedError) {
+      sfx.play('error');
+      return;
+    }
     if (savedRun) {
       sfx.play('click');
       setConfirmNew(true);
       return;
     }
     sfx.play('card');
-    onStart(selectedId);
+    onStart(selectedId, buildStartOptions());
   };
 
   const confirmNewRun = () => {
+    if (seedError) return;
     setConfirmNew(false);
     sfx.play('card');
-    onStart(selectedId);
+    onStart(selectedId, buildStartOptions());
   };
+
+  const seedSummary = dailyActive
+    ? `Daily Spire seed ${formatSeed(today.seed)}`
+    : parsedSeed !== null
+      ? `seed ${formatSeed(parsedSeed)}`
+      : 'a random seed';
 
   return (
     <div className="title-screen">
@@ -158,9 +243,34 @@ export function TitleScreen({ meta, savedRun, onContinue, onStart, muted, onMute
           >
             {muted ? <VolumeX size={19} aria-hidden="true" /> : <Volume2 size={19} aria-hidden="true" />}
           </button>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onHelp}>
+          <button
+            type="button"
+            className="icon-btn title-backup"
+            onClick={onBackup}
+            aria-label="Back up and restore saves"
+            title="Back up and restore saves"
+          >
+            <DatabaseBackup size={18} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm title-field-guide"
+            onClick={onFieldGuide}
+            aria-label="Field guide"
+            title="Field guide"
+          >
+            <PawPrint size={16} aria-hidden="true" />
+            <span className="title-topbar__label">Field guide</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm title-help"
+            onClick={onHelp}
+            aria-label="How to play"
+            title="How to play"
+          >
             <BookOpen size={16} aria-hidden="true" />
-            How to play
+            <span className="title-topbar__label">How to play</span>
           </button>
         </div>
       </header>
@@ -209,6 +319,14 @@ export function TitleScreen({ meta, savedRun, onContinue, onStart, muted, onMute
                   </span>
                   <span>
                     <Layers size={13} aria-hidden="true" /> {savedRun.deck.length} cards
+                  </span>
+                  {savedOath > 0 ? (
+                    <span>
+                      <Crown size={13} aria-hidden="true" /> Oath {oathRoman(savedOath)}
+                    </span>
+                  ) : null}
+                  <span>
+                    <Hash size={13} aria-hidden="true" /> Seed {formatSeed(savedRun.seed)}
                   </span>
                 </div>
                 <button
@@ -308,7 +426,133 @@ export function TitleScreen({ meta, savedRun, onContinue, onStart, muted, onMute
               </div>
             </div>
 
-            <button type="button" className="btn btn-primary btn-lg btn-block title-start" onClick={handleStartClick}>
+            <div className="seed-box">
+              <div className="seed-box__row">
+                <label className="seed-box__label" htmlFor="title-seed-input">
+                  Seed
+                </label>
+                <div className={`seed-field ${dailyActive ? 'is-daily' : ''} ${seedError ? 'is-invalid' : ''}`}>
+                  <Hash size={14} aria-hidden="true" />
+                  <input
+                    id="title-seed-input"
+                    className="title-seed-input"
+                    type="text"
+                    value={seedInput}
+                    onChange={(event) => handleSeedChange(event.target.value)}
+                    placeholder="Random"
+                    maxLength={7}
+                    autoComplete="off"
+                    autoCapitalize="characters"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    aria-label="Seed code"
+                    aria-invalid={seedError}
+                    aria-describedby={seedError ? 'title-seed-error' : undefined}
+                    title="Leave empty for a random seed"
+                  />
+                </div>
+                <button
+                  type="button"
+                  className={`btn btn-ghost btn-sm title-daily-btn ${dailyActive ? 'is-active' : ''}`}
+                  onClick={toggleDaily}
+                  aria-pressed={dailyActive}
+                  title={dailyActive ? 'Leave the Daily Spire seed' : `Use today's Daily Spire seed (${formatSeed(today.seed)})`}
+                >
+                  <CalendarDays size={15} aria-hidden="true" />
+                  {dailyActive ? 'Daily on' : 'Daily'}
+                </button>
+              </div>
+              {seedError ? (
+                <p className="seed-box__hint">
+                  <span id="title-seed-error" className="title-seed-error" role="alert">
+                    Use 1–7 letters or numbers (0–9, A–Z).
+                  </span>
+                </p>
+              ) : dailyActive ? (
+                <p className="seed-box__hint">
+                  <span className="seed-note">Daily Spire — the same seed for every player today (UTC).</span>
+                </p>
+              ) : parsedSeed !== null ? (
+                <p className="seed-box__hint">
+                  <span className="seed-note">
+                    Seed <strong>{formatSeed(parsedSeed)}</strong> — this climb replays the same run.
+                  </span>
+                </p>
+              ) : null}
+              {todayDailyResult ? (
+                <p className="seed-daily-result">
+                  <Sparkles size={13} aria-hidden="true" />
+                  <span>
+                    Today's Daily: <strong>{(Number(todayDailyResult.score) || 0).toLocaleString('en-US')} pts</strong>{' '}
+                    with {MONSTERS[todayDailyResult.starterId]?.name ?? todayDailyResult.starterId} (
+                    {todayDailyResult.won ? 'Won' : `Floor ${Number(todayDailyResult.floor) || 0}`})
+                  </span>
+                </p>
+              ) : null}
+            </div>
+
+            {unlockedOath >= 1 ? (
+              <div className="oath-box" role="group" aria-label="Warden's Oath rank">
+                <div className="oath-box__head">
+                  <span className="oath-box__title">
+                    <Crown size={15} aria-hidden="true" /> Warden's Oath
+                  </span>
+                  <span className="oath-box__hint">Optional harder rules. Each rank adds one rule.</span>
+                </div>
+                <div className="oath-picks">
+                  {Array.from({ length: MAX_OATH + 1 }, (_, rank) => {
+                    const locked = rank > unlockedOath;
+                    const selected = rank === selectedOath && !locked;
+                    const roman = oathRoman(rank);
+                    const label =
+                      rank === 0
+                        ? 'No Oath'
+                        : locked
+                          ? `Oath ${roman}, locked. Win at Oath ${oathRoman(rank - 1)} to unlock.`
+                          : `Oath ${roman}`;
+                    return (
+                      <button
+                        key={rank}
+                        type="button"
+                        className={`oath-pick ${selected ? 'is-selected' : ''} ${locked ? 'is-locked' : ''}`}
+                        onClick={() => pickOath(rank)}
+                        disabled={locked}
+                        aria-pressed={selected}
+                        aria-label={label}
+                        title={rank === 0 ? 'No extra rules' : locked ? `Win at Oath ${oathRoman(rank - 1)} to unlock` : `Oath ${roman}`}
+                      >
+                        {locked ? <Lock size={12} aria-hidden="true" /> : null}
+                        {rank === 0 ? 'None' : roman}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="oath-summary" aria-live="polite">
+                  {selectedOath === 0 ? (
+                    <p className="oath-rules oath-rules--none">No extra rules — the standard climb.</p>
+                  ) : (
+                    <ul className="oath-rules">
+                      {getActiveOathRules(selectedOath).map((rule) => (
+                        <li key={rule.rank}>
+                          <strong>{rule.name}</strong> — {rule.description}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <p className="oath-locked-note">
+                <Crown size={14} aria-hidden="true" /> Defeat Gloomstag to unlock Warden's Oath ranks.
+              </p>
+            )}
+
+            <button
+              type="button"
+              className="btn btn-primary btn-lg btn-block title-start"
+              onClick={handleStartClick}
+              disabled={seedError}
+            >
               {savedRun ? <Flame size={19} aria-hidden="true" /> : <Swords size={19} aria-hidden="true" />}
               {savedRun ? `Begin new run with ${selectedDef.name}` : `Start with ${selectedDef.name}`}
             </button>
@@ -375,6 +619,16 @@ export function TitleScreen({ meta, savedRun, onContinue, onStart, muted, onMute
             Your active run with <strong>{savedDef.name}</strong> on floor {getFloorNumber(savedRun)} will be replaced by
             a fresh run with <strong>{selectedDef.name}</strong>. Your best scores, unlocked starters and caught count
             stay saved.
+          </p>
+          <p className="confirm-copy confirm-copy__options">
+            New climb: <strong>{seedSummary}</strong>
+            {selectedOath > 0 ? (
+              <>
+                {' '}
+                at <strong>{oathLabel(selectedOath)}</strong>
+              </>
+            ) : null}
+            .
           </p>
         </Modal>
       ) : null}

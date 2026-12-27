@@ -1,5 +1,6 @@
 import { ElementIcon } from '../art/ElementIcon';
 import { MonsterArt } from '../art/MonsterArt';
+import { OATH_RULES, oathRoman } from '../game/oath';
 import { ELEMENT_INFO } from '../game/rules';
 import { KEYWORD_TIPS } from './KeywordText';
 
@@ -103,8 +104,8 @@ export function HelpContent() {
               signature cards are added to your deck.
             </p>
             <p>
-              Your party holds up to <strong>3 wildkin</strong>: one active and two on the bench. Swapping the active
-              wildkin costs <strong>1 Energy</strong>. Switch cards like <strong>Tag Out</strong> do it for free and add
+              Your party holds up to <strong>3 wildkin</strong>: one active and two on the bench. Swapping the active wildkin
+              costs <strong>1 Energy</strong>. Switch cards like <strong>Tag Out</strong> do it for free and add
               their own bonus. Every party member keeps their own HP and battle statuses.
             </p>
             <p>Trainer elites and the boss cannot be caught.</p>
@@ -117,7 +118,7 @@ export function HelpContent() {
         <div className="help-grid">
           <div className="help-card">
             <strong>Rest sites</strong>
-            <p>Heal 30% max HP for the whole party (revives fainted allies), or upgrade one card in your deck.</p>
+            <p>Heal 30% max HP for the whole party (revives fainted allies), or upgrade one card in your deck. Oath II lowers this heal to 20%.</p>
           </div>
           <div className="help-card">
             <strong>Shops</strong>
@@ -132,6 +133,77 @@ export function HelpContent() {
             <p>Each choice has a real cost or reward. Read the hint before you commit.</p>
           </div>
         </div>
+      </section>
+
+      <section className="help-section">
+        <h3>Seeds &amp; Daily Spire</h3>
+        <p>
+          Every run starts from a <strong>seed</strong>: a short code of 1–7 letters or numbers. The seed shapes the map,
+          the wildkin you meet, your rewards and your draws, so the same seed and the same choices give the same climb.
+        </p>
+        <div className="help-grid">
+          <div className="help-card">
+            <strong>Enter a seed</strong>
+            <p>Type a code in the Seed box on the title screen before you start. Leave the box empty for a random seed.</p>
+          </div>
+          <div className="help-card">
+            <strong>Daily Spire</strong>
+            <p>Press Daily seed to fill in today’s shared code. Every player gets the same Daily Spire seed on the same UTC day.</p>
+          </div>
+          <div className="help-card">
+            <strong>Replay &amp; share</strong>
+            <p>The result screen shows the seed and has Copy result and Replay this seed buttons. Today’s best Daily Spire score shows on the title screen.</p>
+          </div>
+        </div>
+      </section>
+
+      <section className="help-section">
+        <h3>Warden’s Oath</h3>
+        <p>
+          Your first win unlocks <strong>Warden’s Oath</strong>, a set of optional harder ranks. Each rank adds one rule,
+          and the rules stack: Oath III uses ranks I, II and III. Pick the rank in the Oath box on the title screen
+          before you start a climb.
+        </p>
+        <ol className="help-oath-list">
+          {OATH_RULES.map((rule) => (
+            <li key={rule.rank}>
+              <strong>
+                Oath {oathRoman(rule.rank)} — {rule.name}.
+              </strong>{' '}
+              {rule.description}
+            </li>
+          ))}
+        </ol>
+        <p className="help-note">
+          Each win at an Oath rank unlocks the next rank, up to Oath V. Your current Oath rank shows on the result screen
+          and in the result text you copy.
+        </p>
+      </section>
+
+      <section className="help-section">
+        <h3>Field Guide</h3>
+        <p>
+          Open the <strong>Field Guide</strong> from the title screen to see every wildkin in the Spire. A wildkin starts
+          as unknown, shows as <strong>seen</strong> after you meet it in battle, and becomes <strong>caught</strong> once
+          you recruit it. Faced trainer elites and the Warden are recorded too.
+        </p>
+        <p>
+          The guide is for tracking only and does not change the rules. Its <strong>Records</strong> tab shows the best
+          score, deepest floor and win count for each starter, plus your recent Daily Spire results.
+        </p>
+      </section>
+
+      <section className="help-section">
+        <h3>Back up &amp; restore</h3>
+        <p>
+          Records, unlocks, Field Guide progress and the active run stay in this browser only. Open{' '}
+          <strong>Back up &amp; restore</strong> from the title screen or the in-run menu to copy a save code or download
+          a save file. Paste a code or load a file on another browser or device to restore it.
+        </p>
+        <p className="help-note">
+          Restoring a save replaces the records and active run on this device. Copy or download your current save first
+          if you want to keep it.
+        </p>
       </section>
     </div>
   );
