@@ -381,7 +381,18 @@
   box-shadow: 0 14px 32px rgba(0, 0, 0, 0.45);
   text-align: center;
   pointer-events: none;
-  animation: pop-in 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
+  animation: enemy-turn-veil-in 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
+}
+
+@keyframes enemy-turn-veil-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.93) translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1) translateY(0);
+  }
 }
 .enemy-turn-kicker {
   display: block;
@@ -398,6 +409,7 @@
   font-size: 1.08rem;
   color: #fff3d8;
   line-height: 1.15;
+  overflow-wrap: anywhere;
 }
 
 /* ----------------------------- Player ----------------------------- */
@@ -1705,6 +1717,9 @@
   }
   .float-text--super {
     font-size: 1.9rem;
+  }
+  .battle-banner--weak {
+    font-size: 0.95rem;
   }
   .float-text--block,
   .float-text--status,
