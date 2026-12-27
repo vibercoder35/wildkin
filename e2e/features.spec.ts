@@ -42,6 +42,22 @@ function bossPath(map: GameMap): string[] {
   return path;
 }
 
+function makeRewardRun(): RunState {
+  const run = structuredClone(createRun('emberkit', { seed: 777 }));
+  const node = run.map.rows[0][0];
+  run.phase = 'reward';
+  run.currentNodeId = node.id;
+  run.reward = {
+    nodeId: node.id,
+    nodeType: node.type,
+    gold: 24,
+    cardChoices: ['riptide', 'flame_whip', 'static_nip'],
+    cardChoiceMade: false,
+    chosenCardId: null,
+  };
+  return run;
+}
+
 function makeEventRun(starterId: string, eventId: string, tweak?: (run: RunState) => void): RunState {
   const run = structuredClone(createRun(starterId, { seed: 777 }));
   const eventNode = Object.values(run.map.nodes).find((node) => node.type === 'event');
@@ -358,6 +374,142 @@ test('wildkin encounters and reactive event options follow party, relics, and ea
   await loadState(page, { run: choiceRun });
   await expect(page.locator('.event-screen')).toBeVisible();
   await expect(page.getByRole('button', { name: /Thank the bramble that followed you/ })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test.describe('keyword tips on reward cards (touch)', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test('stay on screen, intercept taps, and do not choose the card', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+
+    await loadState(page, { run: makeRewardRun() });
+    await expect(page.locator('.reward-cards')).toBeVisible();
+
+    const card = page.locator('.reward-card-btn').filter({ hasText: 'Riptide' });
+    const keyword = card.locator('.kw', { hasText: 'Vulnerable' });
+    const tip = page.locator('.kw-tip');
+
+    // Keywords inside the card button stay plain spans, while the card's accessible name includes their definitions.
+    await expect(card.locator('button.kw')).toHaveCount(0);
+    await expect(keyword).toHaveJSProperty('tagName', 'SPAN');
+    await expect(card).toHaveAccessibleName(
+      /Keyword help: Vulnerable: A Vulnerable monster takes 50% more attack damage\./,
+    );
+
+    await keyword.tap();
+    await expect(tip).toBeVisible();
+    await expect(tip).toContainText('A Vulnerable monster takes 50% more attack damage.');
+    await expect(tip).toContainText('Vulnerable drops by 1 at the end of its turn.');
+
+    // The whole tip stays inside the viewport and its own text is not cut off.
+    const metrics = await tip.evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      return {
+        left: rect.left,
+        top: rect.top,
+        right: rect.right,
+        bottom: rect.bottom,
+        vw: window.innerWidth,
+        vh: window.innerHeight,
+        scrollWidth: el.scrollWidth,
+        clientWidth: el.clientWidth,
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
+      };
+    });
+    expect(metrics.left).toBeGreaterThanOrEqual(8);
+    expect(metrics.top).toBeGreaterThanOrEqual(8);
+    expect(metrics.right).toBeLessThanOrEqual(metrics.vw - 8);
+    expect(metrics.bottom).toBeLessThanOrEqual(metrics.vh - 8);
+    expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth + 1);
+    expect(metrics.scrollHeight).toBeLessThanOrEqual(metrics.clientHeight + 1);
+
+    // Reading a keyword does not pick the card, and tapping the tip itself must not pass through to the card.
+    await expect(card).not.toHaveClass(/is-chosen/);
+    await tip.tap();
+    await expect(tip).toBeVisible();
+    await expect(card).not.toHaveClass(/is-chosen/);
+    expect((await readRun(page))?.reward?.cardChoiceMade).toBe(false);
+
+    // Tapping elsewhere closes the tip.
+    await page.locator('.reward-hero h1').tap();
+    await expect(tip).toHaveCount(0);
+
+    // Scrolling the keyword out of the carousel closes the tip.
+    await keyword.tap();
+    await expect(tip).toBeVisible();
+    const carousel = page.locator('.reward-cards');
+    await carousel.evaluate((el) => {
+      el.scrollLeft = el.scrollWidth;
+    });
+    await expect(tip).toHaveCount(0);
+    await expect(card).not.toHaveClass(/is-chosen/);
+    await carousel.evaluate((el) => {
+      el.scrollLeft = 0;
+    });
+
+    // The card still picks normally.
+    await card.locator('.wk-card__name').tap();
+    await expect(card).toHaveClass(/is-chosen/);
+    expect(errors).toEqual([]);
+  });
+});
+
+test('keyword buttons work from the keyboard and Escape only closes the tip', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+
+  await loadState(page, { run: makeRewardRun() });
+  await expect(page.locator('.reward-cards')).toBeVisible();
+  await page.getByRole('button', { name: /Open deck/ }).click();
+  const dialog = page.getByRole('dialog', { name: /Your deck/ });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Close dialog' })).toBeFocused();
+
+  // Tab reaches the first keyword as a real button.
+  await page.keyboard.press('Tab');
+  const keyword = dialog.locator('button.kw').first();
+  await expect(keyword).toBeFocused();
+  await expect(keyword).toHaveText('Switch');
+
+  await page.keyboard.press('Enter');
+  const tip = page.locator('.kw-tip');
+  await expect(tip).toBeVisible();
+  await expect(tip).toContainText('Swapping the active wildkin costs 1 Energy. Switch cards do it for free.');
+  await expect(keyword).toHaveAttribute('aria-expanded', 'true');
+  const tipId = await keyword.getAttribute('aria-describedby');
+  expect(tipId).toBeTruthy();
+  await expect(tip).toHaveAttribute('id', tipId!);
+
+  // Escape closes only the tip, not the deck dialog.
+  await page.keyboard.press('Escape');
+  await expect(tip).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+  await expect(keyword).toBeFocused();
+  await expect(keyword).toHaveAttribute('aria-expanded', 'false');
+
+  // Space opens it again, and tabbing away closes it.
+  await page.keyboard.press('Space');
+  await expect(tip).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(tip).toHaveCount(0);
+
+  // A second Escape closes the dialog now that no tip is open.
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+
+  // Clicking a hovered keyword pins it open; a second click closes it even while the pointer stays over it.
+  await page.getByRole('button', { name: /Open deck/ }).click();
+  await expect(dialog).toBeVisible();
+  const switchKeyword = dialog.locator('button.kw', { hasText: 'Switch' }).first();
+  await switchKeyword.hover();
+  await expect(tip).toBeVisible();
+  await switchKeyword.click();
+  await expect(tip).toBeVisible();
+  await switchKeyword.click();
+  await expect(tip).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 

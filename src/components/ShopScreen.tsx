@@ -10,6 +10,7 @@ import {
 } from '../game/run';
 import type { CardInstance } from '../game/types';
 import { CardView } from './CardView';
+import { keywordHelpSuffix } from './KeywordText';
 import { Modal } from './Modal';
 import type { RunScreenProps } from './ScreenProps';
 import { RunHud } from './RunHud';
@@ -302,9 +303,9 @@ export function ShopScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu 
                     }
                   }}
                   aria-pressed={selected}
-                  aria-label={`${def.name}${inst.upgraded ? ' plus' : ''}. ${def.text}`}
+                  aria-label={`${def.name}${inst.upgraded ? ' plus' : ''}. ${def.text}${keywordHelpSuffix(def.text)}`}
                 >
-                  <CardView cardId={inst.cardId} upgraded={inst.upgraded} />
+                  <CardView cardId={inst.cardId} upgraded={inst.upgraded} keywordsInButton />
                   {selected ? (
                     <span className="reward-card-check" aria-hidden="true">
                       <Check size={16} strokeWidth={3.2} />

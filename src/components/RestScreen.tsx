@@ -6,7 +6,7 @@ import { getRestHealPercent, previewUpgrade } from '../game/run';
 import type { CardInstance } from '../game/types';
 import { CardView } from './CardView';
 import { HpBar } from './HpBar';
-import { KeywordText } from './KeywordText';
+import { KeywordText, keywordHelpSuffix } from './KeywordText';
 import { MonsterArt } from '../art/MonsterArt';
 import type { RunScreenProps } from './ScreenProps';
 import { RunHud } from './RunHud';
@@ -177,6 +177,7 @@ export function RestScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu 
               {upgradeable.map((inst) => {
                 const selected = inst.uid === selectedUid;
                 const def = getCardDef(inst.cardId);
+                const text = getCardStats(def, false).text;
                 return (
                   <button
                     key={inst.uid}
@@ -189,9 +190,9 @@ export function RestScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu 
                       }
                     }}
                     aria-pressed={selected}
-                    aria-label={`${def.name}. ${getCardStats(def, false).text} Tap to preview the upgrade.`}
+                    aria-label={`${def.name}. ${text}${keywordHelpSuffix(text)} Tap to preview the upgrade.`}
                   >
-                    <CardView cardId={inst.cardId} />
+                    <CardView cardId={inst.cardId} keywordsInButton />
                   </button>
                 );
               })}

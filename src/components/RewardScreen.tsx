@@ -7,6 +7,7 @@ import { RelicArt } from '../art/RelicArt';
 import { getCardDef, getMonsterDef, getRelicDef, ELEMENT_INFO } from '../game/rules';
 import type { RunScreenProps } from './ScreenProps';
 import { CardView } from './CardView';
+import { keywordHelpSuffix } from './KeywordText';
 import { RunHud } from './RunHud';
 
 /** Post-battle rewards: plunder, new bonds, relic drops and a 3-card draft. */
@@ -185,9 +186,9 @@ export function RewardScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
                         }
                       }}
                       aria-pressed={selected}
-                      aria-label={`${def.name}, ${def.element}. ${def.text}`}
+                      aria-label={`${def.name}, ${def.element}. ${def.text}${keywordHelpSuffix(def.text)}`}
                     >
-                      <CardView cardId={cardId} />
+                      <CardView cardId={cardId} keywordsInButton />
                       {selected ? (
                         <span className="reward-card-check" aria-hidden="true">
                           <Check size={16} strokeWidth={3.2} />

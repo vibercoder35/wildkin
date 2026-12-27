@@ -604,38 +604,52 @@ button.hud-chip:hover {
 
 .kw {
   position: relative;
+  display: inline;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
   font-weight: 850;
+  line-height: inherit;
+  letter-spacing: inherit;
+  text-align: inherit;
+  text-transform: none;
+  font-style: normal;
   text-decoration: underline dotted rgba(24, 45, 36, 0.5);
   text-decoration-thickness: 1px;
   text-underline-offset: 0.15em;
   cursor: help;
+  touch-action: manipulation;
+  -webkit-appearance: none;
+  appearance: none;
 }
-.kw[data-tip]:hover::after,
-.kw[data-tip]:focus-visible::after {
-  content: attr(data-tip);
-  position: absolute;
-  left: 50%;
-  bottom: calc(100% + 7px);
-  transform: translateX(-50%);
+/* Keyword tips render in a fixed portal on body so card boxes and scrollers cannot clip them. */
+.kw-tip {
+  position: fixed;
+  z-index: 200;
   width: max-content;
-  max-width: min(220px, 70vw);
-  padding: 0.5rem 0.62rem;
-  border-radius: 10px;
+  max-width: min(260px, calc(100vw - 16px));
+  padding: 0.55rem 0.7rem;
+  border-radius: 12px;
   background: #0e221b;
   color: #f7eed8;
   border: 1px solid rgba(246, 196, 83, 0.38);
-  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.45);
   font-family: var(--font-sans);
-  font-size: 0.72rem;
+  font-size: 0.76rem;
   font-weight: 700;
-  line-height: 1.35;
+  line-height: 1.38;
   text-align: left;
   text-transform: none;
   letter-spacing: 0;
   font-style: normal;
   white-space: normal;
-  z-index: 95;
-  pointer-events: none;
+  overflow-wrap: break-word;
+  pointer-events: auto;
+  animation: fade-in 0.12s ease both;
 }
 
 /* ------------------------------ Cards ----------------------------- */

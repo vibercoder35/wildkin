@@ -27,11 +27,20 @@ export interface CardViewProps {
   playable?: boolean;
   /** Capture cards glow when the enemy is below 30% HP. */
   catchReady?: boolean;
+  /** True when the card sits inside a button, so keyword triggers stay non-focusable. */
+  keywordsInButton?: boolean;
   className?: string;
 }
 
 /** Pure presentational card. Width is fluid; type, art and text scale with container queries. */
-export function CardView({ cardId, upgraded = false, playable = true, catchReady = false, className = '' }: CardViewProps) {
+export function CardView({
+  cardId,
+  upgraded = false,
+  playable = true,
+  catchReady = false,
+  keywordsInButton = false,
+  className = '',
+}: CardViewProps) {
   const def = getCardDef(cardId);
   const stats = getCardStats(def, upgraded);
   const info = ELEMENT_INFO[def.element];
@@ -67,7 +76,7 @@ export function CardView({ cardId, upgraded = false, playable = true, catchReady
         </div>
         <div className="wk-card__body">
           <p className="wk-card__text">
-            <KeywordText text={stats.text} />
+            <KeywordText text={stats.text} interactive={!keywordsInButton} />
           </p>
           {def.flavor ? <p className="wk-card__flavor">{def.flavor}</p> : null}
         </div>

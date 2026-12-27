@@ -16,7 +16,7 @@ import { ElementIcon } from '../art/ElementIcon';
 import { MonsterArt } from '../art/MonsterArt';
 import { CardView } from './CardView';
 import { HpBar } from './HpBar';
-import { KeywordText, keywordTipsIn } from './KeywordText';
+import { KeywordText, keywordHelpSuffix, keywordTipsIn } from './KeywordText';
 import { RunHud } from './RunHud';
 import { StatusChips } from './StatusChips';
 import { Tip } from './Tip';
@@ -857,7 +857,7 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
                         } as CSSProperties
                       }
                       onClick={() => handleCardClick(idx)}
-                      aria-label={`${stats.name}, costs ${stats.cost} Energy. ${stats.text}${playable ? '' : ` (${unplayableReason(run, inst)})`}`}
+                      aria-label={`${stats.name}, costs ${stats.cost} Energy. ${stats.text}${keywordHelpSuffix(stats.text)}${playable ? '' : ` (${unplayableReason(run, inst)})`}`}
                       aria-pressed={isSelected}
                       disabled={!isPlayerTurn}
                     >
@@ -866,6 +866,7 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
                         upgraded={inst.upgraded}
                         playable={playable}
                         catchReady={catchReady}
+                        keywordsInButton
                       />
                     </button>
                   );
