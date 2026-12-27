@@ -1,0 +1,261 @@
+import { useEffect, useState } from 'react';
+import { ArrowRight, Check, Coins, Heart, Sparkles } from 'lucide-react';
+import { sfx } from '../audio/sound';
+import { ElementIcon } from '../art/ElementIcon';
+import { MonsterArt } from '../art/MonsterArt';
+import { RelicArt } from '../art/RelicArt';
+import { getCardDef, getMonsterDef, getRelicDef, ELEMENT_INFO } from '../game/rules';
+import type { RunScreenProps } from './ScreenProps';
+import { CardView } from './CardView';
+import { RunHud } from './RunHud';
+
+/** Post-battle rewards: plunder, new bonds, relic drops and a 3-card draft. */
+export function RewardScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu }: RunScreenProps) {
+  const reward = run.reward;
+  const [picked, setPicked] = useState<string | null>(null);
+  const rewardNodeId = reward?.nodeId ?? '';
+
+  useEffect(() => {
+    if (!reward) return;
+    const timers: number[] = [];
+    if (reward.caught) timers.push(window.setTimeout(() => sfx.play('capture'), 150));
+    const victoryDelay = reward.caught ? 700 : 160;
+    timers.push(window.setTimeout(() => sfx.play('victory'), victoryDelay));
+    if (reward.relicId) {
+      timers.push(window.setTimeout(() => sfx.play('relic'), victoryDelay + 420));
+    } else {
+      timers.push(window.setTimeout(() => sfx.play('gold'), victoryDelay + 380));
+    }
+    return () => timers.forEach((timer) => window.clearTimeout(timer));
+    // Only re-run when a different battle's reward opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rewardNodeId]);
+
+  if (!reward) return null;
+
+  const isBoss = reward.nodeType === 'boss';
+  const caughtDef = reward.caught ? getMonsterDef(reward.caught.speciesId) : null;
+  const caughtInfo = caughtDef ? ELEMENT_INFO[caughtDef.element] : null;
+  const relic = reward.relicId ? getRelicDef(reward.relicId) : null;
+  const pickedDef = picked ? getCardDef(picked) : null;
+  const chosenDef = reward.chosenCardId ? getCardDef(reward.chosenCardId) : null;
+  const cardChoiceMade = reward.cardChoiceMade;
+
+  const handleTake = () => {
+    if (!picked) return;
+    const before = run.deck.length;
+    const res = actions.chooseReward(picked);
+    if (res.run && res.run.deck.length > before) sfx.play('card');
+    else sfx.play('error');
+  };
+
+  const handleSkip = () => {
+    sfx.play('click');
+    actions.chooseReward(null);
+  };
+
+  const handleContinue = () => {
+    sfx.play('click');
+    actions.leaveReward();
+  };
+
+  return (
+    <div className="sub-screen reward-screen">
+      <div className="sub-glow sub-glow--gold" aria-hidden="true" />
+      <RunHud run={run} subtitle="Battle spoils" onDeck={onDeck} onBag={onBag} onMenu={onMenu} muted={muted} onMute={onMute} />
+
+      <main className="sub-content reward-content">
+        <header className="sub-hero reward-hero">
+          <div>
+            <span className="sub-kicker">{reward.caught ? 'A new bond' : isBoss ? 'The crown is quiet' : 'Battle won'}</span>
+            <h1>{isBoss ? 'The Warden Yields' : reward.caught ? 'Caught in the Act' : 'Spoils of the Wild'}</h1>
+            <p>
+              {isBoss
+                ? 'Gloomstag lowers its ancient crown. The Verdant Spire takes a long, green breath.'
+                : reward.caught
+                  ? 'Your new ally is already chattering about the road ahead.'
+                  : 'The brush settles. Gather what the Spire left behind and pick a card for the climb.'}
+            </p>
+          </div>
+          <div className="reward-gold paper" aria-label={`Earned ${reward.gold} gold`}>
+            <Coins size={22} strokeWidth={2.4} aria-hidden="true" />
+            <div>
+              <strong>+{reward.gold}</strong>
+              <span>gold · {run.gold} total</span>
+            </div>
+          </div>
+        </header>
+
+        {caughtDef && caughtInfo ? (
+          <section className="reward-catch paper anim-rise" aria-label={`Caught ${caughtDef.name}`}>
+            <div
+              className="reward-catch__art"
+              style={{
+                background: `radial-gradient(circle at 50% 42%, ${caughtInfo.soft}, ${caughtInfo.color}66 66%, transparent 88%)`,
+              }}
+            >
+              <MonsterArt monsterId={caughtDef.id} />
+              <span className="reward-stamp">Caught!</span>
+            </div>
+            <div className="reward-catch__body">
+              <span className="label" style={{ color: 'rgba(24,41,31,.58)' }}>
+                {reward.caught?.joinedParty ? 'Joined your party' : 'Sent to reserve · party full'}
+              </span>
+              <h2>
+                {caughtDef.name} <span>{caughtDef.title}</span>
+              </h2>
+              <p className="reward-catch__line">
+                <span className="reward-el-tag" style={{ background: `${caughtInfo.color}33`, borderColor: `${caughtInfo.color}` }}>
+                  <ElementIcon element={caughtDef.element} /> {caughtInfo.label}
+                </span>
+                {reward.caught?.joinedParty
+                  ? 'Your new party member joins at half health. The reserve can be checked from the bag at any time.'
+                  : 'Your party is full, so it waits safely in reserve. Its cards still join your deck.'}
+              </p>
+              <div className="reward-catch__cards">
+                <span className="label" style={{ color: 'rgba(24,41,31,.55)' }}>
+                  +4 signature cards
+                </span>
+                <div className="starter-card-chips">
+                  {caughtDef.signatureCards.map((id) => {
+                    const card = getCardDef(id);
+                    return (
+                      <span className="starter-card-chip" key={id}>
+                        <ElementIcon element={card.element} />
+                        {card.name}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </section>
+        ) : null}
+
+        {relic || reward.healed ? (
+          <div className="reward-extras">
+            {relic ? (
+              <section className="reward-relic surface anim-rise" aria-label={`Held item found: ${relic.name}`}>
+                <span className="reward-relic__art">
+                  <RelicArt relicId={relic.id} />
+                </span>
+                <div>
+                  <span className="label" style={{ color: '#f6c453' }}>
+                    Held item found
+                  </span>
+                  <h3>{relic.name}</h3>
+                  <p>{relic.description}</p>
+                </div>
+              </section>
+            ) : null}
+            {reward.healed ? (
+              <p className="reward-heal-note">
+                <Heart size={15} aria-hidden="true" />
+                Dewdrop Moss mended up to {reward.healed} HP on each conscious party member.
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+
+        <section className="reward-draft" aria-label="Card reward">
+          {!cardChoiceMade ? (
+            <>
+              <div className="sub-section-head">
+                <div>
+                  <h2>Choose a card</h2>
+                  <p>One of these joins your deck for the rest of the run.</p>
+                </div>
+                <span className="chip chip--gold hide-xs">
+                  <Sparkles size={14} aria-hidden="true" /> Draft reward
+                </span>
+              </div>
+              <div className="reward-cards" role="group" aria-label="Card choices">
+                {reward.cardChoices.map((cardId) => {
+                  const def = getCardDef(cardId);
+                  const selected = picked === cardId;
+                  return (
+                    <button
+                      key={cardId}
+                      type="button"
+                      className={`card-btn reward-card-btn ${selected ? 'is-chosen' : ''}`}
+                      onClick={() => {
+                        if (picked !== cardId) {
+                          setPicked(cardId);
+                          sfx.play('select');
+                        }
+                      }}
+                      aria-pressed={selected}
+                      aria-label={`${def.name}, ${def.element}. ${def.text}`}
+                    >
+                      <CardView cardId={cardId} />
+                      {selected ? (
+                        <span className="reward-card-check" aria-hidden="true">
+                          <Check size={16} strokeWidth={3.2} />
+                        </span>
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="reward-swipe-hint">Swipe to see all three cards.</p>
+            </>
+          ) : (
+            <div className="reward-choice-done anim-pop">
+              {chosenDef ? (
+                <>
+                  <div className="sub-section-head">
+                    <div>
+                      <h2>Added to your deck</h2>
+                      <p>{chosenDef.name} is ready for the next battle.</p>
+                    </div>
+                  </div>
+                  <div className="reward-chosen-card">
+                    <CardView cardId={chosenDef.id} />
+                  </div>
+                </>
+              ) : (
+                <div className="reward-skipped">
+                  <span className="reward-skipped__icon" aria-hidden="true">
+                    <Check size={20} />
+                  </span>
+                  <div>
+                    <h2>Card reward skipped</h2>
+                    <p>A lighter deck draws its best cards more often. Your deck stays at {run.deck.length} cards.</p>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+      </main>
+
+      <div className="sticky-actions-wrap">
+        <div className="sticky-actions">
+          {!cardChoiceMade ? (
+            <>
+              <button type="button" className="btn btn-ghost" onClick={handleSkip}>
+                Skip cards
+              </button>
+              <button type="button" className="btn btn-primary" onClick={handleTake} disabled={!picked}>
+                {pickedDef ? `Take ${pickedDef.name}` : 'Take card'}
+                <ArrowRight size={17} aria-hidden="true" />
+              </button>
+            </>
+          ) : (
+            <>
+              <span className="sticky-actions__note hide-xs">
+                {chosenDef ? `Added ${chosenDef.name}` : 'No card added'}
+              </span>
+              <button type="button" className="btn btn-gold" onClick={handleContinue}>
+                {isBoss ? 'See your results' : 'Continue climb'}
+                <ArrowRight size={17} aria-hidden="true" />
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default RewardScreen;

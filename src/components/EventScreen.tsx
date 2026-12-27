@@ -1,0 +1,129 @@
+import { ArrowRight, Check, Coins, Heart, Sparkles } from 'lucide-react';
+import { sfx } from '../audio/sound';
+import { EVENTS } from '../data/events';
+import { getMonsterDef } from '../game/rules';
+import { getEventOptionAvailable } from '../game/run';
+import type { RunScreenProps } from './ScreenProps';
+import { HpBar } from './HpBar';
+import { RunHud } from './RunHud';
+
+/** Mystery Event: read the omen, pick a choice, then continue up the Spire. */
+export function EventScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu }: RunScreenProps) {
+  const visit = run.eventVisit;
+  const eventDef = visit ? EVENTS.find((e) => e.id === visit.eventId) : undefined;
+  if (!visit || !eventDef) return null;
+
+  const chosenOption = visit.chosenOptionId ? eventDef.options.find((o) => o.id === visit.chosenOptionId) : null;
+
+  const choose = (optionId: string) => {
+    const option = eventDef.options.find((o) => o.id === optionId);
+    if (!option || !getEventOptionAvailable(run, option.requiresGold)) {
+      sfx.play('error');
+      return;
+    }
+    sfx.play('select');
+    actions.chooseEventOption(optionId);
+  };
+
+  const handleContinue = () => {
+    sfx.play('click');
+    actions.leaveEvent();
+  };
+
+  return (
+    <div className="sub-screen event-screen">
+      <div className="sub-glow sub-glow--violet" aria-hidden="true" />
+      <RunHud run={run} subtitle="Mystery Event" onDeck={onDeck} onBag={onBag} onMenu={onMenu} muted={muted} onMute={onMute} />
+
+      <main className="sub-content event-content">
+        <article className="paper event-card anim-rise">
+          <div className="event-card__deco" aria-hidden="true">
+            <Sparkles size={18} />
+          </div>
+          <header className="event-card__head">
+            <span className="event-kicker">Mystery Event</span>
+            <h1>{eventDef.title}</h1>
+            <div className="event-pills">
+              <span className="event-pill">
+                <Coins size={14} aria-hidden="true" /> {run.gold} gold
+              </span>
+              <span className="event-pill">
+                <Heart size={14} aria-hidden="true" /> {run.party.length} in party
+              </span>
+            </div>
+          </header>
+
+          <p className="event-description">{eventDef.description}</p>
+
+          {!visit.resolved ? (
+            <div className="event-options" role="group" aria-label="Choose how to respond">
+              {eventDef.options.map((option) => {
+                const affordable = getEventOptionAvailable(run, option.requiresGold);
+                const cost = option.requiresGold;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    className={`event-option ${affordable ? '' : 'is-locked'}`}
+                    onClick={() => choose(option.id)}
+                    disabled={!affordable}
+                  >
+                    <span className="event-option__marker" aria-hidden="true" />
+                    <span className="event-option__body">
+                      <strong>{option.label}</strong>
+                      {option.hint ? <span className="event-option__hint">{option.hint}</span> : null}
+                      {cost !== undefined && !affordable ? (
+                        <span className="event-option__locked">Needs {cost} gold — you have {run.gold}.</span>
+                      ) : null}
+                    </span>
+                    <ArrowRight size={18} aria-hidden="true" className="event-option__arrow" />
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="event-result anim-pop">
+              <span className="event-result__stamp">
+                <Check size={15} strokeWidth={3} aria-hidden="true" /> Choice made
+              </span>
+              {chosenOption ? <h3>{chosenOption.label}</h3> : null}
+              <p>{visit.resultText}</p>
+            </div>
+          )}
+        </article>
+
+        {visit.resolved ? (
+          <div className="event-after">
+            <section className="surface event-party" aria-label="Party after the event">
+              <h3 className="panel-heading">Party</h3>
+              <div className="event-party__list">
+                {run.party.map((m) => {
+                  const def = getMonsterDef(m.speciesId);
+                  return (
+                    <div className="event-member" key={m.uid}>
+                      <div className="event-member__top">
+                        <strong>{def.name}</strong>
+                        <span>
+                          {m.hp}/{m.maxHp}
+                        </span>
+                      </div>
+                      <HpBar value={m.hp} max={m.maxHp} showText={false} />
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+            <div className="event-continue">
+              <button type="button" className="btn btn-primary btn-lg" onClick={handleContinue}>
+                Continue climb
+                <ArrowRight size={19} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </main>
+    </div>
+  );
+}
+
+export default EventScreen;

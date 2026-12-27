@@ -1,0 +1,264 @@
+import { useEffect } from 'react';
+import {
+  ArrowRight,
+  Coins,
+  Crown,
+  Footprints,
+  Heart,
+  HeartCrack,
+  Layers,
+  Lock,
+  PawPrint,
+  RotateCcw,
+  Sparkles,
+  Star,
+  Swords,
+  Trophy,
+} from 'lucide-react';
+import { sfx } from '../audio/sound';
+import { ElementIcon } from '../art/ElementIcon';
+import { MonsterArt } from '../art/MonsterArt';
+import { getCardDef, getMonsterDef, ELEMENT_INFO } from '../game/rules';
+import type { MetaState, RunState } from '../game/types';
+
+export interface ResultScreenProps {
+  run: RunState;
+  meta: MetaState;
+  onTitle: () => void;
+  onNewRun: (starterId: string) => void;
+}
+
+/** End-of-run summary: victory or defeat, score breakdown and unlocks. */
+export function ResultScreen({ run, meta, onTitle, onNewRun }: ResultScreenProps) {
+  const won = run.phase === 'won';
+  const starterDef = getMonsterDef(run.starterId);
+  const starterInfo = ELEMENT_INFO[starterDef.element];
+  const scorer = run.party[0]?.speciesId ?? run.starterId;
+  const score = run.score ?? 0;
+  const isBest = score > 0 && score >= meta.bestScore;
+  const unlockedVoltfin = run.unlocks?.includes('voltfin') ?? false;
+  const voltfin = getMonsterDef('voltfin');
+  const voltfinInfo = ELEMENT_INFO[voltfin.element];
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      sfx.play(won ? 'victory' : 'defeat');
+    }, 220);
+    return () => window.clearTimeout(timer);
+    // Play once for this finished run.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [run.id]);
+
+  const floors = run.path.length;
+  const winBonus = won ? 300 : 0;
+  const goldBonus = Math.floor(run.gold / 2);
+  const breakdown = [
+    { icon: Footprints, label: 'Floors climbed', detail: `${floors} × 30`, points: floors * 30 },
+    { icon: Swords, label: 'Battles won', detail: `${run.battlesWon} × 10`, points: run.battlesWon * 10 },
+    { icon: PawPrint, label: 'Wildkin caught', detail: `${run.totalCaught} × 25`, points: run.totalCaught * 25 },
+    { icon: Layers, label: 'Held items', detail: `${run.relics.length} × 15`, points: run.relics.length * 15 },
+    { icon: Coins, label: 'Gold carried', detail: `${run.gold} ÷ 2`, points: goldBonus },
+  ];
+  if (won) {
+    breakdown.push({ icon: Crown, label: 'Warden defeated', detail: 'Victory bonus', points: winBonus });
+  }
+
+  return (
+    <div className={`sub-screen result-screen ${won ? 'result-screen--won' : 'result-screen--lost'}`}>
+      <div className="sub-glow sub-glow--result" aria-hidden="true" />
+      <div className="result-rays" aria-hidden="true" />
+
+      <main className="sub-content result-content">
+        <header className="result-hero">
+          <div className="result-orb paper" aria-hidden="true">
+            <div
+              className="result-orb__art"
+              style={{ background: `radial-gradient(circle at 50% 42%, ${starterInfo.soft}, ${starterInfo.color}55 68%, transparent 88%)` }}
+            >
+              <MonsterArt monsterId={scorer} />
+            </div>
+            <span className="result-orb__badge">{won ? <Crown size={20} /> : <HeartCrack size={20} />}</span>
+          </div>
+          <span className="sub-kicker">{won ? 'Run complete' : 'Run ended'}</span>
+          <h1>{won ? 'The Spire Blooms for You' : 'The Climb Ends Here'}</h1>
+          <p>
+            {won
+              ? `${starterDef.name} and the party stand at the crown of the Verdant Spire as the old Warden rests. The forest will remember this climb.`
+              : `${starterDef.name} and the party retreat to mend their hurts. The Verdant Spire waits, patient as ever, for the next climb.`}
+          </p>
+        </header>
+
+        <section className="result-score paper anim-rise" aria-label="Run score">
+          <div className="result-score__main">
+            <span className="label" style={{ color: 'rgba(24,41,31,.58)' }}>
+              Final score
+            </span>
+            <strong>{score.toLocaleString()}</strong>
+            {isBest ? (
+              <span className="result-best">
+                <Star size={14} aria-hidden="true" /> Personal best
+              </span>
+            ) : (
+              <span className="result-best result-best--muted">
+                <Trophy size={14} aria-hidden="true" /> Best: {meta.bestScore.toLocaleString()}
+              </span>
+            )}
+          </div>
+          <div className="result-score__side">
+            {won ? <span className="result-stamp result-stamp--win">Victory</span> : <span className="result-stamp result-stamp--loss">Defeat</span>}
+            <span className="result-score__meta">
+              {starterDef.name} · Seed {run.seed.toString(36).toUpperCase()}
+            </span>
+            <span className="result-score__meta">
+              {meta.runsWon} win{meta.runsWon === 1 ? '' : 's'} in {meta.runsPlayed} run{meta.runsPlayed === 1 ? '' : 's'}
+            </span>
+          </div>
+        </section>
+
+        <div className="result-grid">
+          <section className="surface result-breakdown" aria-label="Score breakdown">
+            <h2 className="panel-heading">How the score added up</h2>
+            <ul className="result-rows">
+              {breakdown.map((row) => (
+                <li key={row.label}>
+                  <span className="result-rows__icon" aria-hidden="true">
+                    <row.icon size={16} />
+                  </span>
+                  <span className="result-rows__label">
+                    <strong>{row.label}</strong>
+                    <small>{row.detail}</small>
+                  </span>
+                  <span className="result-rows__points">+{row.points}</span>
+                </li>
+              ))}
+            </ul>
+            <div className="result-total">
+              <span>Total</span>
+              <strong>{score.toLocaleString()}</strong>
+            </div>
+          </section>
+
+          <section className="surface result-stats" aria-label="Run statistics">
+            <h2 className="panel-heading">The climb in numbers</h2>
+            <div className="result-stats__grid">
+              <div>
+                <Footprints size={17} aria-hidden="true" />
+                <strong>{floors}</strong>
+                <span>Floors climbed</span>
+              </div>
+              <div>
+                <Swords size={17} aria-hidden="true" />
+                <strong>{run.battlesWon}</strong>
+                <span>Battles won</span>
+              </div>
+              <div>
+                <PawPrint size={17} aria-hidden="true" />
+                <strong>{run.totalCaught}</strong>
+                <span>Wildkin caught</span>
+              </div>
+              <div>
+                <Coins size={17} aria-hidden="true" />
+                <strong>{run.goldEarned}</strong>
+                <span>Gold earned</span>
+              </div>
+              <div>
+                <Layers size={17} aria-hidden="true" />
+                <strong>{run.deck.length}</strong>
+                <span>Cards in deck</span>
+              </div>
+              <div>
+                <Heart size={17} aria-hidden="true" />
+                <strong>{run.relics.length}</strong>
+                <span>Held items</span>
+              </div>
+            </div>
+            <p className="result-flavor">
+              <Sparkles size={14} aria-hidden="true" />
+              {won
+                ? `Highest floor reached: ${meta.highestFloor}. Total wildkin caught across all runs: ${meta.totalCaught}.`
+                : `Highest floor reached: ${meta.highestFloor}. Best score: ${meta.bestScore.toLocaleString()}.`}
+            </p>
+          </section>
+        </div>
+
+        {unlockedVoltfin ? (
+          <section className="result-unlock paper anim-pop" aria-label="New starter unlocked: Voltfin">
+            <div
+              className="result-unlock__art"
+              style={{ background: `radial-gradient(circle at 50% 42%, ${voltfinInfo.soft}, ${voltfinInfo.color}66 68%, transparent 90%)` }}
+            >
+              <MonsterArt monsterId={voltfin.id} />
+            </div>
+            <div className="result-unlock__body">
+              <span className="label" style={{ color: 'rgba(24,41,31,.58)' }}>
+                New starter unlocked
+              </span>
+              <h2>
+                {voltfin.name} <span>{voltfin.title}</span>
+              </h2>
+              <p>
+                {voltfin.flavor} Voltfin joins Emberkit, Tidepaw and Mossling on the title screen, ready to lead a new climb
+                with its own four signature cards.
+              </p>
+              <div className="starter-card-chips">
+                {voltfin.signatureCards.map((id) => {
+                  const card = getCardDef(id);
+                  return (
+                    <span className="starter-card-chip" key={id}>
+                      <ElementIcon element={card.element} />
+                      {card.name}
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+        ) : !won && !meta.unlockedStarters.includes('voltfin') ? (
+          <section className="result-locked surface" aria-label="Locked starter: Voltfin">
+            <span className="result-locked__art" aria-hidden="true">
+              <MonsterArt monsterId={voltfin.id} />
+              <span className="result-locked__icon">
+                <Lock size={18} />
+              </span>
+            </span>
+            <div>
+              <span className="label" style={{ color: '#f6c453' }}>
+                Still waiting in the reeds
+              </span>
+              <h3>Defeat Gloomstag to unlock Voltfin</h3>
+              <p>{voltfin.name}, {voltfin.title.toLowerCase()}, becomes a playable starter when you win a run at the crown of the Spire.</p>
+            </div>
+          </section>
+        ) : null}
+
+        <div className="result-actions">
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => {
+              sfx.play('click');
+              onTitle();
+            }}
+          >
+            Return to title
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary btn-lg"
+            onClick={() => {
+              sfx.play('click');
+              onNewRun(run.starterId);
+            }}
+          >
+            {won ? <Sparkles size={19} aria-hidden="true" /> : <RotateCcw size={19} aria-hidden="true" />}
+            {won ? 'Start a new climb' : `Try again with ${starterDef.name}`}
+            <ArrowRight size={18} aria-hidden="true" />
+          </button>
+        </div>
+        <p className="result-footnote">Your score and unlocks are saved on this device. The Spire is always here for another climb.</p>
+      </main>
+    </div>
+  );
+}
+
+export default ResultScreen;
