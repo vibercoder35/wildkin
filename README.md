@@ -33,7 +33,7 @@ Battles are turn-based card fights. Each turn you get 3 Energy and draw 5 cards.
 2. **Choose a glowing node** on the map. Each path ends at the Warden on floor 13.
 3. **Fight with cards.** You get 3 Energy per turn and draw 5 cards. Select a card to read it, then play it to attack, guard, apply statuses, or call a switch card.
 4. **Watch enemy intent.** The bubble above each enemy shows its next move, including damage, Block, and status effects.
-5. **Catch wildkin.** When a wild enemy is at or below 30% HP, a Capture Orb in your hand (or the Catch button) recruits it. Trainer partners and the Warden cannot be caught.
+5. **Catch wildkin.** When a wild enemy is below 30% HP, a Capture Orb in your hand (or the Catch button) recruits it. Trainer partners and the Warden cannot be caught.
 6. **Rest, shop, and explore.** Rest sites heal 30% max HP for the whole party or upgrade one card. Shops sell held items and cards and can remove one card from your deck (50 gold, once per shop, deck must keep at least 5 cards). Events offer choices with different rewards and risks.
 7. **Beat the Warden.** Defeating Gloomstag completes the run, unlocks Voltfin, and records your score.
 
@@ -70,6 +70,8 @@ The HUD gives quick access to your deck, party and held items, sound, and the me
 **Prerequisites:** Node.js 20.19+ (or 22.12+) and npm. Tested with Node 24 and npm 11.
 
 ```bash
+git clone https://github.com/vibercoder35/wildkin.git
+cd wildkin
 npm install
 npm run dev        # start the dev server at http://localhost:3000
 ```
