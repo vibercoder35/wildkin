@@ -62,6 +62,13 @@ test('title shows new controls, custom seed starts a run, battle progress surviv
   await expect(page.locator('.title-seed-error')).toHaveCount(0);
   await expect(page.locator('.title-start')).toBeEnabled();
 
+  // A 7-character code that exceeds 32 bits (WILDKIN) is also valid.
+  await page.locator('.title-seed-input').fill('wildkin');
+  await expect(page.locator('.title-seed-input')).toHaveValue('WILDKIN');
+  await expect(page.locator('.title-seed-error')).toHaveCount(0);
+  await expect(page.locator('.seed-note')).toContainText('WILDKIN');
+  await expect(page.locator('.title-start')).toBeEnabled();
+
   // A valid base-36 seed is accepted and shown back in uppercase.
   await page.locator('.title-seed-input').fill('test');
   await expect(page.locator('.title-seed-input')).toHaveValue('TEST');
@@ -210,9 +217,16 @@ test('daily seed, field guide, and Oath picker work', async ({ page }) => {
 
   await page.locator('.oath-pick[aria-label="Oath II"]').click();
   await expect(page.locator('.oath-pick[aria-label="Oath II"]')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('.oath-rules')).toContainText('Thick Hide');
-  await expect(page.locator('.oath-rules')).toContainText('Thin Air');
-  await expect(page.locator('.oath-rules')).not.toContainText("Warden's Ferment");
+  // The compact summary names the active rules; full rule text opens on demand.
+  const oathDetails = page.locator('.oath-details');
+  await expect(oathDetails.locator('.oath-details__names')).toContainText('Thick Hide');
+  await expect(oathDetails.locator('.oath-details__names')).toContainText('Thin Air');
+  await expect(oathDetails.locator('.oath-details__names')).not.toContainText("Warden's Ferment");
+  await expect(oathDetails.locator('.oath-rules')).toBeHidden();
+  await oathDetails.locator('summary').click();
+  await expect(oathDetails.locator('.oath-rules')).toContainText('Thick Hide');
+  await expect(oathDetails.locator('.oath-rules')).toContainText('Thin Air');
+  await expect(oathDetails.locator('.oath-rules')).not.toContainText("Warden's Ferment");
 
   // Reloading resets the title screen's local seed field, so reselect the Daily seed.
   await page.locator('.title-daily-btn').click();

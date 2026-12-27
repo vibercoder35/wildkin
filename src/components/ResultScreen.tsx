@@ -22,6 +22,7 @@ import { ElementIcon } from '../art/ElementIcon';
 import { MonsterArt } from '../art/MonsterArt';
 import { OATH_RULES, oathLabel, oathRoman } from '../game/oath';
 import { getCardDef, getMonsterDef, ELEMENT_INFO } from '../game/rules';
+import { getResultFloor } from '../game/run';
 import { formatSeed, formatShareText } from '../game/seed';
 import type { MetaState, RunState, StartRunOptions } from '../game/types';
 
@@ -52,7 +53,7 @@ export function ResultScreen({ run, meta, onTitle, onNewRun }: ResultScreenProps
     starterName: starterDef.name,
     seed: run.seed,
     score,
-    floor: run.path.length,
+    floor: getResultFloor(run),
     won,
     oath: oathRank,
     isDaily: run.isDaily,

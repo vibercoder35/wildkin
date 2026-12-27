@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   DAILY_SEED_PREFIX,
+  MAX_SEED,
   formatSeed,
   formatShareText,
   getDailySeed,
   getUtcDateKey,
   hashString,
+  isValidSeed,
   parseSeed,
   randomSeed,
 } from '../src/game/seed';
@@ -27,10 +29,36 @@ describe('seed helpers', () => {
     expect(formatSeed(123456789)).toBe('21I3V9');
     expect(parseSeed('21I3V9')).toBe(123456789);
 
-    const values = [0, 1, 2, 35, 36, 37, 1295, 1296, 123456789, 0xfffffffe, 0xffffffff];
+    const values = [
+      0,
+      1,
+      2,
+      35,
+      36,
+      37,
+      1295,
+      1296,
+      123456789,
+      0xfffffffe,
+      0xffffffff,
+      0x100000000,
+      MAX_SEED - 1,
+      MAX_SEED,
+    ];
     for (let i = 0; i < 300; i += 1) values.push(Math.imul(i + 1, 2654435761) >>> 0);
+    // Deterministic 7-character codes across the full 36^7 range.
+    for (let i = 0; i < 67; i += 1) {
+      let code = '';
+      let state = Math.imul(i + 1, 2654435761) >>> 0;
+      for (let c = 0; c < 7; c += 1) {
+        state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+        code += 'ABCDEFGHIJKLMNOPQRSTUVWXYZ23456789'[state % 32];
+      }
+      values.push(parseSeed(code) as number);
+    }
 
     for (const value of values) {
+      expect(isValidSeed(value)).toBe(true);
       const code = formatSeed(value);
       expect(code).toMatch(/^[0-9A-Z]{1,7}$/);
       expect(parseSeed(code)).toBe(value);
@@ -41,11 +69,21 @@ describe('seed helpers', () => {
     expect(formatSeed(0)).toBe('0');
     expect(formatSeed(0xffffffff)).toBe('1Z141Z3');
     expect(parseSeed('1Z141Z3')).toBe(0xffffffff);
+    expect(formatSeed(0x100000000)).toBe('1Z141Z4');
+    expect(parseSeed('1Z141Z4')).toBe(0x100000000);
+    expect(MAX_SEED).toBe(78364164095);
+    expect(parseSeed('WILDKIN')).toBe(70781330975);
+    expect(formatSeed(70781330975)).toBe('WILDKIN');
+    expect(parseSeed('ZZZZZZZ')).toBe(MAX_SEED);
+    expect(formatSeed(MAX_SEED)).toBe('ZZZZZZZ');
   });
 
-  it('rejects invalid seed codes', () => {
+  it('rejects invalid seed codes and values outside the 7-character range', () => {
     for (const raw of ['', '   ', '#', 'ABC DEF', '12345678', '!!!', 'ABC-123', 'ABC_123', 'ZZZZZZZZ', 'é']) {
       expect(parseSeed(raw), `expected ${JSON.stringify(raw)} to be rejected`).toBeNull();
+    }
+    for (const value of [-1, 1.5, MAX_SEED + 1, Number.NaN, Number.POSITIVE_INFINITY, 'WILDKIN', null, undefined]) {
+      expect(isValidSeed(value)).toBe(false);
     }
   });
 
@@ -85,9 +123,10 @@ describe('seed helpers', () => {
   });
 
   it('formats share text with optional Oath and Daily parts', () => {
+    const play = '\nPlay: https://wildkin-d17iwz-preview.freebuff.site';
     expect(
       formatShareText({ starterName: 'Emberkit', seed: 123456789, score: 1240, floor: 8, won: false }),
-    ).toBe('Wildkin — Floor 8 with Emberkit · 1,240 pts · Seed 21I3V9');
+    ).toBe(`Wildkin — Floor 8 with Emberkit · 1,240 pts · Seed 21I3V9${play}`);
 
     expect(
       formatShareText({
@@ -100,12 +139,17 @@ describe('seed helpers', () => {
         isDaily: true,
         dailyDate: '2026-12-27',
       }),
-    ).toBe('Wildkin — WIN with Emberkit (Oath II) · 1,240 pts · Seed 21I3V9 · Daily 2026-12-27');
+    ).toBe(`Wildkin — WIN with Emberkit (Oath II) · 1,240 pts · Seed 21I3V9 · Daily 2026-12-27${play}`);
 
     const noOath = formatShareText({ starterName: 'Tidepaw', seed: 36, score: 0, floor: 1, won: false, oath: 0, isDaily: true });
-    expect(noOath).toBe('Wildkin — Floor 1 with Tidepaw · 0 pts · Seed 10');
+    expect(noOath).toBe(`Wildkin — Floor 1 with Tidepaw · 0 pts · Seed 10${play}`);
     expect(noOath).not.toContain('Oath');
     expect(noOath).not.toContain('Daily');
+
+    // 7-character codes such as WILDKIN appear unchanged in shared text.
+    const bigSeed = formatShareText({ starterName: 'Tidepaw', seed: 70781330975, score: 10, floor: 1, won: false });
+    expect(bigSeed).toContain('Seed WILDKIN');
+    expect(bigSeed).toContain('Play: https://wildkin-d17iwz-preview.freebuff.site');
   });
 });
 

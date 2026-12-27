@@ -531,13 +531,25 @@ export function TitleScreen({
                   {selectedOath === 0 ? (
                     <p className="oath-rules oath-rules--none">No extra rules — the standard climb.</p>
                   ) : (
-                    <ul className="oath-rules">
-                      {getActiveOathRules(selectedOath).map((rule) => (
-                        <li key={rule.rank}>
-                          <strong>{rule.name}</strong> — {rule.description}
-                        </li>
-                      ))}
-                    </ul>
+                    <details className="oath-details" key={selectedOath}>
+                      <summary>
+                        <span className="oath-details__names">
+                          {getActiveOathRules(selectedOath)
+                            .map((rule) => rule.name)
+                            .join(' · ')}
+                        </span>
+                        <span className="oath-details__toggle" aria-hidden="true">
+                          Rules
+                        </span>
+                      </summary>
+                      <ul className="oath-rules">
+                        {getActiveOathRules(selectedOath).map((rule) => (
+                          <li key={rule.rank}>
+                            <strong>{rule.name}</strong> — {rule.description}
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
                   )}
                 </div>
               </div>

@@ -1,7 +1,11 @@
+import { CARDS } from '../data/cards';
+import { EVENTS } from '../data/events';
 import { MONSTERS, STARTER_IDS } from '../data/monsters';
+import { RELICS } from '../data/relics';
 import { mixSeed } from './rng';
-import type { DailyResult, MetaState, RunState, StarterRecord } from './types';
-import { MAX_OATH, META_KEY, RUN_KEY, SAVE_VERSION } from './types';
+import { isValidSeed } from './seed';
+import type { DailyResult, MetaState, NodeType, RunState, StarterRecord } from './types';
+import { ACT_ROWS, MAX_OATH, META_KEY, RUN_KEY, SAVE_VERSION } from './types';
 
 /** Format marker for save files and save codes. */
 export const SAVE_EXPORT_FORMAT = 'wildkin-save';
@@ -9,6 +13,10 @@ export const SAVE_EXPORT_FORMAT = 'wildkin-save';
 const DEFAULT_STARTERS = ['emberkit', 'tidepaw', 'mossling'];
 const ACTIVE_PHASES = ['map', 'battle', 'reward', 'rest', 'shop', 'event'];
 const DATE_KEY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const NODE_TYPES: readonly NodeType[] = ['wild', 'elite', 'rest', 'shop', 'event', 'boss'];
+const BATTLE_KINDS = ['wild', 'elite', 'boss'] as const;
+const BATTLE_PHASES = ['player', 'enemy', 'won', 'lost'] as const;
+const STATUS_FIELDS = ['block', 'burn', 'weak', 'vulnerable', 'strength'] as const;
 
 function storageAvailable(): boolean {
   try {
@@ -22,12 +30,45 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0;
+}
+
+function isNonNegInt(value: unknown, max = Number.MAX_SAFE_INTEGER): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= max;
+}
+
+function isOneOf<T extends string>(value: unknown, list: readonly T[]): value is T {
+  return typeof value === 'string' && (list as readonly string[]).includes(value);
+}
+
 function nonNegativeInt(value: unknown, fallback = 0): number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.floor(value) : fallback;
 }
 
 function isSpeciesId(value: unknown): value is string {
   return typeof value === 'string' && Boolean(MONSTERS[value]);
+}
+
+function isRecruitableWild(id: string): boolean {
+  const def = MONSTERS[id];
+  return Boolean(def && def.role === 'wild' && def.recruitable);
+}
+
+function isCardId(value: unknown): value is string {
+  return typeof value === 'string' && Boolean(CARDS[value]);
+}
+
+function isRelicId(value: unknown): value is string {
+  return typeof value === 'string' && Boolean(RELICS[value]);
+}
+
+function isEventId(value: unknown): value is string {
+  return typeof value === 'string' && EVENTS.some((event) => event.id === value);
 }
 
 /* ----------------------------- Meta ------------------------------- */
@@ -69,10 +110,7 @@ export function normalizeMeta(value: unknown): MetaState {
     return Array.from(new Set(raw.filter(isSpeciesId)));
   };
 
-  const caughtList = speciesList(value.caughtSpecies).filter((id) => {
-    const def = MONSTERS[id];
-    return Boolean(def && def.role === 'wild' && def.recruitable);
-  });
+  const caughtList = speciesList(value.caughtSpecies).filter(isRecruitableWild);
   const seenSpecies = Array.from(new Set([...speciesList(value.seenSpecies), ...caughtList]));
   const caughtSpecies = caughtList;
 
@@ -155,6 +193,248 @@ export function saveMeta(meta: MetaState): void {
   }
 }
 
+/* ------------------------- Run shape checks ----------------------- */
+
+interface ValidMapNode extends Record<string, unknown> {
+  id: string;
+  row: number;
+  col: number;
+  type: NodeType;
+  next: string[];
+  prev: string[];
+}
+
+interface ValidMap extends Record<string, unknown> {
+  rows: ValidMapNode[][];
+  nodes: Record<string, ValidMapNode>;
+  bossId: string;
+}
+
+function isCardInstance(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  return isNonEmptyString(value.uid) && isCardId(value.cardId) && typeof value.upgraded === 'boolean';
+}
+
+function isCardList(value: unknown): value is unknown[] {
+  return Array.isArray(value) && value.every(isCardInstance);
+}
+
+function isMonsterInstance(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  if (!isNonEmptyString(value.uid) || !isSpeciesId(value.speciesId)) return false;
+  if (!isFiniteNumber(value.hp) || !isFiniteNumber(value.maxHp)) return false;
+  return value.maxHp > 0 && value.hp >= 0 && value.hp <= value.maxHp;
+}
+
+function isStatusRecord(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  return STATUS_FIELDS.every((field) => isFiniteNumber(value[field]));
+}
+
+function isMapNode(value: unknown): value is ValidMapNode {
+  if (!isRecord(value)) return false;
+  if (!isNonEmptyString(value.id) || !isNonNegInt(value.row) || !isNonNegInt(value.col)) return false;
+  if (!isOneOf(value.type, NODE_TYPES)) return false;
+  return (
+    Array.isArray(value.next) &&
+    value.next.every((id) => typeof id === 'string') &&
+    Array.isArray(value.prev) &&
+    value.prev.every((id) => typeof id === 'string')
+  );
+}
+
+function isMap(value: unknown): value is ValidMap {
+  if (!isRecord(value) || !Array.isArray(value.rows) || !isRecord(value.nodes)) return false;
+  if (value.rows.length !== ACT_ROWS + 1 || typeof value.bossId !== 'string') return false;
+
+  const nodes: Record<string, ValidMapNode> = {};
+  for (const [id, raw] of Object.entries(value.nodes)) {
+    if (!isMapNode(raw) || raw.id !== id) return false;
+    nodes[id] = raw;
+  }
+
+  const rows: ValidMapNode[][] = [];
+  for (let r = 0; r < value.rows.length; r += 1) {
+    const rawRow = value.rows[r];
+    if (!Array.isArray(rawRow) || rawRow.length === 0) return false;
+    const row: ValidMapNode[] = [];
+    for (const rawNode of rawRow) {
+      if (!isMapNode(rawNode) || rawNode.row !== r) return false;
+      const stored = nodes[rawNode.id];
+      if (!stored || stored.type !== rawNode.type || stored.row !== r || stored.col !== rawNode.col) return false;
+      row.push(rawNode);
+    }
+    rows.push(row);
+  }
+
+  if (!nodes[value.bossId]) return false;
+  for (const node of Object.values(nodes)) {
+    for (const id of [...node.next, ...node.prev]) {
+      if (!nodes[id]) return false;
+    }
+  }
+  return true;
+}
+
+function isValidPath(value: unknown, map: ValidMap): value is string[] {
+  if (!Array.isArray(value) || value.length > ACT_ROWS + 1) return false;
+  const firstRow = new Set(map.rows[0].map((node) => node.id));
+  const seen = new Set<string>();
+  let previousId: string | null = null;
+  for (const id of value) {
+    if (typeof id !== 'string' || seen.has(id) || !map.nodes[id]) return false;
+    if (previousId === null) {
+      if (!firstRow.has(id)) return false;
+    } else if (!map.nodes[previousId].next.includes(id)) {
+      return false;
+    }
+    seen.add(id);
+    previousId = id;
+  }
+  return true;
+}
+
+function isBattle(value: unknown, partyUids: Set<string>, map: ValidMap): boolean {
+  if (!isRecord(value)) return false;
+  if (!isOneOf(value.kind, BATTLE_KINDS)) return false;
+  if (!isNonEmptyString(value.nodeId) || !map.nodes[value.nodeId]) return false;
+  if (!isNonNegInt(value.floorRow, ACT_ROWS)) return false;
+  if (!isNonEmptyString(value.activeUid) || !partyUids.has(value.activeUid)) return false;
+  if (!isRecord(value.partyStatus)) return false;
+  for (const [uid, status] of Object.entries(value.partyStatus)) {
+    if (!partyUids.has(uid) || !isStatusRecord(status)) return false;
+  }
+  if (!isStatusRecord(value.partyStatus[value.activeUid])) return false;
+  if (!isFiniteNumber(value.energy) || value.energy < 0) return false;
+  if (!isFiniteNumber(value.maxEnergy) || value.maxEnergy < 0) return false;
+  if (!isNonNegInt(value.turn) || value.turn < 1) return false;
+  if (!isCardList(value.drawPile) || !isCardList(value.hand) || !isCardList(value.discardPile) || !isCardList(value.exhaustPile)) {
+    return false;
+  }
+  if (!isFiniteNumber(value.cardsPlayed) || !isFiniteNumber(value.attacksPlayed)) return false;
+  if (typeof value.captured !== 'boolean' || !isOneOf(value.phase, BATTLE_PHASES)) return false;
+
+  const enemy = value.enemy;
+  if (!isRecord(enemy) || !isSpeciesId(enemy.speciesId) || !isOneOf(enemy.kind, BATTLE_KINDS)) return false;
+  if (enemy.trainerName !== undefined && typeof enemy.trainerName !== 'string') return false;
+  if (!isFiniteNumber(enemy.hp) || !isFiniteNumber(enemy.maxHp) || enemy.maxHp <= 0 || enemy.hp < 0 || enemy.hp > enemy.maxHp) {
+    return false;
+  }
+  if (!isNonNegInt(enemy.patternIndex) || typeof enemy.enraged !== 'boolean' || !isNonNegInt(enemy.floorRow, ACT_ROWS)) {
+    return false;
+  }
+  return isStatusRecord(enemy);
+}
+
+function isReward(value: unknown, map: ValidMap): boolean {
+  if (!isRecord(value)) return false;
+  if (!isNonEmptyString(value.nodeId) || !map.nodes[value.nodeId]) return false;
+  if (!isOneOf(value.nodeType, NODE_TYPES)) return false;
+  if (!isFiniteNumber(value.gold) || value.gold < 0) return false;
+  if (!Array.isArray(value.cardChoices) || !value.cardChoices.every(isCardId)) return false;
+  if (value.relicId !== undefined && !isRelicId(value.relicId)) return false;
+  if (value.healed !== undefined && (!isFiniteNumber(value.healed) || value.healed < 0)) return false;
+  if (value.caught !== undefined) {
+    const caught = value.caught;
+    if (!isRecord(caught) || !isSpeciesId(caught.speciesId) || typeof caught.name !== 'string' || typeof caught.joinedParty !== 'boolean') {
+      return false;
+    }
+  }
+  if (typeof value.cardChoiceMade !== 'boolean') return false;
+  if (value.chosenCardId !== null) {
+    if (!isCardId(value.chosenCardId) || !(value.cardChoices as unknown[]).includes(value.chosenCardId)) return false;
+  }
+  return true;
+}
+
+function isShopStock(value: unknown, map: ValidMap, expectedNodeId?: string): boolean {
+  if (!isRecord(value)) return false;
+  if (!isNonEmptyString(value.nodeId) || !map.nodes[value.nodeId]) return false;
+  if (expectedNodeId !== undefined && value.nodeId !== expectedNodeId) return false;
+  if (map.nodes[value.nodeId].type !== 'shop') return false;
+  if (!Array.isArray(value.relicIds) || !value.relicIds.every(isRelicId)) return false;
+  if (!Array.isArray(value.cardIds) || !value.cardIds.every(isCardId)) return false;
+  if (!Array.isArray(value.soldRelics) || !value.soldRelics.every((id) => isRelicId(id) && (value.relicIds as unknown[]).includes(id))) {
+    return false;
+  }
+  if (!Array.isArray(value.soldCards) || !value.soldCards.every((id) => isCardId(id) && (value.cardIds as unknown[]).includes(id))) {
+    return false;
+  }
+  if (!isFiniteNumber(value.removeCost) || value.removeCost < 0) return false;
+  return typeof value.removeUsed === 'boolean';
+}
+
+function isEventVisit(value: unknown): boolean {
+  if (!isRecord(value) || !isEventId(value.eventId) || typeof value.resolved !== 'boolean') return false;
+  if (value.chosenOptionId !== undefined && typeof value.chosenOptionId !== 'string') return false;
+  if (value.resultText !== undefined && typeof value.resultText !== 'string') return false;
+  if (value.resolved) {
+    const def = EVENTS.find((event) => event.id === value.eventId);
+    if (!def || typeof value.chosenOptionId !== 'string' || !def.options.some((option) => option.id === value.chosenOptionId)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** Full validation of an upgraded run so an imported or corrupt save cannot crash the UI. */
+function validateRun(run: Record<string, unknown>): boolean {
+  if (!isNonEmptyString(run.id) || !isNonEmptyString(run.phase)) return false;
+  if (!isOneOf(run.phase, [...ACTIVE_PHASES, 'won', 'lost'])) return false;
+  if (typeof run.starterId !== 'string' || !STARTER_IDS.includes(run.starterId)) return false;
+  if (!isValidSeed(run.seed)) return false;
+  if (typeof run.rngState !== 'number' || !Number.isInteger(run.rngState) || Math.abs(run.rngState) > 0xffffffff) return false;
+  if (!isNonNegInt(run.gold)) return false;
+  if (!isNonNegInt(run.totalCaught) || !isNonNegInt(run.battlesWon) || !isNonNegInt(run.goldEarned)) return false;
+  if (!isFiniteNumber(run.startedAt) || (run.endedAt !== undefined && !isFiniteNumber(run.endedAt))) return false;
+  if (typeof run.resultRecorded !== 'boolean') return false;
+  if (!isNonNegInt(run.nextUid) || run.nextUid < 1) return false;
+  if (run.score !== undefined && !isFiniteNumber(run.score)) return false;
+  if (run.defeatReason !== undefined && typeof run.defeatReason !== 'string') return false;
+  if (run.newOath !== undefined && !isNonNegInt(run.newOath, MAX_OATH)) return false;
+  if (run.unlocks !== undefined && (!Array.isArray(run.unlocks) || !run.unlocks.every((id) => typeof id === 'string'))) return false;
+
+  /* Party, reserve, deck, relics */
+  if (!Array.isArray(run.party) || run.party.length === 0 || !run.party.every(isMonsterInstance)) return false;
+  if (!Array.isArray(run.reserve) || !run.reserve.every(isMonsterInstance)) return false;
+  if (!Array.isArray(run.deck) || run.deck.length === 0 || !run.deck.every(isCardInstance)) return false;
+  if (!Array.isArray(run.relics) || !run.relics.every(isRelicId)) return false;
+  if (new Set(run.relics as string[]).size !== run.relics.length) return false;
+  if (new Set((run.deck as Array<{ uid: string }>).map((card) => card.uid)).size !== run.deck.length) return false;
+  const monsterUids = new Set(([...(run.party as Array<{ uid: string }>), ...(run.reserve as Array<{ uid: string }>)]).map((m) => m.uid));
+  if (monsterUids.size !== run.party.length + run.reserve.length) return false;
+  const partyUids = new Set((run.party as Array<{ uid: string }>).map((m) => m.uid));
+
+  /* Species journals and events seen */
+  if (!Array.isArray(run.seenSpecies) || !run.seenSpecies.every(isSpeciesId)) return false;
+  if (!Array.isArray(run.caughtSpecies) || !run.caughtSpecies.every((id) => isSpeciesId(id) && isRecruitableWild(id))) return false;
+  if (!Array.isArray(run.seenEventIds) || !run.seenEventIds.every(isEventId)) return false;
+
+  /* Map, path and current node */
+  if (!isMap(run.map)) return false;
+  const map = run.map;
+  if (!isValidPath(run.path, map)) return false;
+  if (run.currentNodeId !== null && (typeof run.currentNodeId !== 'string' || !map.nodes[run.currentNodeId])) return false;
+
+  /* Shops */
+  if (!isRecord(run.shops)) return false;
+  for (const [nodeId, stock] of Object.entries(run.shops)) {
+    if (!isShopStock(stock, map, nodeId)) return false;
+  }
+
+  /* Phase-specific and optional nested state */
+  if (run.battle !== null && run.battle !== undefined && !isBattle(run.battle, partyUids, map)) return false;
+  if (run.reward !== null && run.reward !== undefined && !isReward(run.reward, map)) return false;
+  if (run.shop !== null && run.shop !== undefined && !isShopStock(run.shop, map)) return false;
+  if (run.eventVisit !== null && run.eventVisit !== undefined && !isEventVisit(run.eventVisit)) return false;
+  if (run.phase === 'battle' && !isRecord(run.battle)) return false;
+  if (run.phase === 'reward' && !isRecord(run.reward)) return false;
+  if (run.phase === 'shop' && !isRecord(run.shop)) return false;
+  if (run.phase === 'event' && !isRecord(run.eventVisit)) return false;
+
+  return true;
+}
+
 /* ------------------------------ Run ------------------------------- */
 
 /**
@@ -171,8 +451,9 @@ export function migrateRun(value: unknown): RunState | null {
   const run: Record<string, unknown> = structuredClone(value);
 
   if (version === 1) {
-    const seed = typeof run.seed === 'number' ? run.seed >>> 0 : 0;
-    if (typeof run.seed === 'number') run.seed = seed;
+    // v1 seeds were uint32 values. Keep any valid 7-character seed code as is.
+    if (typeof run.seed === 'number') run.seed = isValidSeed(run.seed) ? run.seed : run.seed >>> 0;
+    const seed = typeof run.seed === 'number' && Number.isFinite(run.seed) ? run.seed : 0;
     run.oath = 0;
     run.isDaily = false;
     run.rngState = mixSeed((seed ^ 0xa5a5a5a5) >>> 0);
@@ -203,37 +484,28 @@ export function migrateRun(value: unknown): RunState | null {
   if (typeof run.oath !== 'number' || !Number.isFinite(run.oath)) run.oath = 0;
   run.oath = Math.max(0, Math.min(MAX_OATH, Math.floor(run.oath as number)));
   if (typeof run.isDaily !== 'boolean') run.isDaily = false;
-  if (run.dailyDate !== undefined && typeof run.dailyDate !== 'string') delete run.dailyDate;
-  if (typeof run.seed === 'number' && Number.isFinite(run.seed)) run.seed = run.seed >>> 0;
-  if (typeof run.rngState !== 'number' || !Number.isFinite(run.rngState)) {
-    const seed = typeof run.seed === 'number' ? run.seed : 0;
+  if (run.dailyDate !== undefined && (typeof run.dailyDate !== 'string' || !DATE_KEY_PATTERN.test(run.dailyDate))) {
+    delete run.dailyDate;
+  }
+  if (run.isDaily && typeof run.dailyDate !== 'string') run.isDaily = false;
+  if (typeof run.rngState !== 'number' || !Number.isFinite(run.rngState) || !Number.isInteger(run.rngState)) {
+    const seed = typeof run.seed === 'number' && Number.isFinite(run.seed) ? run.seed : 0;
     run.rngState = mixSeed((seed ^ 0xa5a5a5a5) >>> 0);
   }
-  if (!Array.isArray(run.seenSpecies)) run.seenSpecies = [];
-  if (!Array.isArray(run.caughtSpecies)) run.caughtSpecies = [];
+  const cleanSpecies = (raw: unknown): string[] =>
+    Array.isArray(raw) ? Array.from(new Set(raw.filter(isSpeciesId))) : [];
+  run.seenSpecies = cleanSpecies(run.seenSpecies);
+  run.caughtSpecies = cleanSpecies(run.caughtSpecies).filter(isRecruitableWild);
+  run.seenEventIds = Array.isArray(run.seenEventIds) ? Array.from(new Set(run.seenEventIds.filter(isEventId))) : [];
   if (typeof run.gold === 'number' && Number.isFinite(run.gold)) run.gold = Math.max(0, Math.floor(run.gold));
 
-  // Structural validation so a corrupt save cannot crash the app.
-  if (typeof run.phase !== 'string' || typeof run.starterId !== 'string') return null;
-  if (!Array.isArray(run.party) || run.party.length === 0) return null;
-  if (!Array.isArray(run.deck) || run.deck.length === 0) return null;
-  if (!Array.isArray(run.reserve) || !Array.isArray(run.relics) || !Array.isArray(run.path)) return null;
-  if (!isRecord(run.map) || !Array.isArray(run.map.rows) || !isRecord(run.map.nodes)) return null;
-  if (!isRecord(run.shops) || typeof run.nextUid !== 'number') return null;
-  if (typeof run.gold !== 'number' || typeof run.seed !== 'number') return null;
-  if (!Number.isFinite(run.rngState)) return null;
-  if ((run.phase === 'battle' || run.phase === 'reward') && run.battle && !isRecord(run.battle)) return null;
-  if (run.phase === 'battle' && !run.battle) return null;
-  if (run.phase === 'reward' && !run.reward) return null;
-  if (run.phase === 'shop' && !run.shop) return null;
-  if (run.phase === 'event' && !run.eventVisit) return null;
-  if (!ACTIVE_PHASES.includes(run.phase) && run.phase !== 'won' && run.phase !== 'lost') return null;
+  if (!validateRun(run)) return null;
 
   run.version = SAVE_VERSION;
   return run as unknown as RunState;
 }
 
-/** Basic structural validation so a corrupt save cannot crash the app. */
+/** True when a run has the full shape the game needs, including valid ids. */
 export function isValidRun(value: unknown): value is RunState {
   return migrateRun(value) !== null;
 }

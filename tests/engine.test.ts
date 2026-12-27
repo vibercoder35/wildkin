@@ -13,6 +13,7 @@ import {
   finalizeRun,
   getEventOptionAvailable,
   getRestHealPercent,
+  getResultFloor,
   leaveEvent,
   leaveReward,
   leaveShop,
@@ -419,11 +420,12 @@ describe('finalizeRun', () => {
     expect(res.meta.runsPlayed).toBe(1);
     expect(res.meta.runsWon).toBe(0);
     expect(res.meta.bestScore).toBe(185);
-    expect(res.meta.highestFloor).toBe(4);
+    // 4 cleared floors, then a loss on floor 5: the reached floor is recorded.
+    expect(res.meta.highestFloor).toBe(5);
     expect(res.meta.totalCaught).toBe(1);
     expect(res.meta.oathUnlocked).toBe(0);
     expect(res.meta.unlockedStarters).not.toContain('voltfin');
-    expect(res.meta.starterRecords.emberkit).toEqual({ runs: 1, wins: 0, bestScore: 185, bestFloor: 4 });
+    expect(res.meta.starterRecords.emberkit).toEqual({ runs: 1, wins: 0, bestScore: 185, bestFloor: 5 });
     expect(res.meta.seenSpecies).toEqual(['sparkit']);
     expect(res.meta.caughtSpecies).toEqual([]);
     expect(res.meta.dailyResults).toEqual({});
@@ -503,7 +505,8 @@ describe('finalizeRun', () => {
   });
 
   it('keeps the best Daily Spire result for each UTC date', () => {
-    // A high-scoring loss: 10 floors ×30 + 8 battles ×10 + 3 caught ×25 + 100 gold ÷2 = 505.
+    // A high-scoring loss: 10 cleared floors ×30 + 8 battles ×10 + 3 caught ×25 + 100 gold ÷2 = 505.
+    // The climb ended on floor 11, so the Daily record stores floor 11.
     const lossDaily = finishedRun({
       phase: 'lost',
       isDaily: true,
@@ -521,7 +524,7 @@ describe('finalizeRun', () => {
       date: '2026-12-28',
       starterId: 'emberkit',
       score: 505,
-      floor: 10,
+      floor: 11,
       won: false,
     });
 
@@ -583,5 +586,61 @@ describe('finalizeRun', () => {
     const plainWin = finishedRun({ isDaily: false, dailyDate: undefined, path: pathOf(13) });
     const afterPlain = finalizeRun(plainWin, createDefaultMeta()).meta;
     expect(afterPlain.dailyResults).toEqual({});
+  });
+
+  it('records the floor where a lost run ended in records and Daily history', () => {
+    const floorOne = finalizeRun(
+      finishedRun({
+        phase: 'lost',
+        isDaily: true,
+        dailyDate: '2026-12-29',
+        path: [],
+        totalCaught: 0,
+        battlesWon: 0,
+        relics: [],
+        gold: 0,
+        oath: 0,
+        seenSpecies: [],
+        caughtSpecies: [],
+      }),
+      createDefaultMeta(),
+    );
+    expect(floorOne.meta.highestFloor).toBe(1);
+    expect(floorOne.meta.starterRecords.emberkit).toEqual({ runs: 1, wins: 0, bestScore: 0, bestFloor: 1 });
+    expect(floorOne.meta.dailyResults['2026-12-29']).toEqual({
+      date: '2026-12-29',
+      starterId: 'emberkit',
+      score: 0,
+      floor: 1,
+      won: false,
+    });
+
+    const bossLoss = finalizeRun(
+      finishedRun({
+        phase: 'lost',
+        isDaily: false,
+        dailyDate: undefined,
+        path: pathOf(12),
+        totalCaught: 0,
+        battlesWon: 3,
+        relics: [],
+        gold: 0,
+        oath: 0,
+        seenSpecies: [],
+        caughtSpecies: [],
+      }),
+      createDefaultMeta(),
+    );
+    expect(bossLoss.meta.highestFloor).toBe(13);
+    expect(bossLoss.meta.starterRecords.emberkit?.bestFloor).toBe(13);
+  });
+
+  it('computes the result floor for active runs, losses, and wins', () => {
+    const base = createRun('emberkit', { seed: 9 });
+    expect(getResultFloor(base)).toBe(1);
+    expect(getResultFloor({ ...base, phase: 'battle', path: pathOf(2) })).toBe(3);
+    expect(getResultFloor({ ...base, phase: 'lost', path: [] })).toBe(1);
+    expect(getResultFloor({ ...base, phase: 'lost', path: pathOf(12) })).toBe(13);
+    expect(getResultFloor({ ...base, phase: 'won', path: pathOf(13) })).toBe(13);
   });
 });

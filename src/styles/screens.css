@@ -2626,6 +2626,7 @@
   line-height: 1.45;
   font-weight: 700;
   color: rgba(245, 234, 208, 0.86);
+  white-space: pre-line;
   overflow-wrap: anywhere;
   user-select: all;
   -webkit-user-select: all;

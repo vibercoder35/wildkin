@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { STARTER_IDS } from '../src/data/monsters';
-import { createRun } from '../src/game/run';
+import { createRun, selectNode } from '../src/game/run';
+import { MAX_SEED, formatSeed, parseSeed } from '../src/game/seed';
 import {
   SAVE_EXPORT_FORMAT,
   clearAllSaves,
@@ -68,14 +69,13 @@ function sampleMeta(): MetaState {
   return meta;
 }
 
-/** A v1-shaped run: a v2 run with the new fields removed and non-starter members added. */
+/** A v1-shaped run: a real battle run with the v2 fields removed and non-starter members added. */
 function makeV1Run(): Record<string, unknown> {
-  const source = createRun('emberkit', { seed: 777 });
-  source.phase = 'battle';
-  source.currentNodeId = 'n-0-0';
+  const source = selectNode(createRun('emberkit', { seed: 777 }), 'n-0-0').run;
+  if (!source.battle) throw new Error('Expected a battle');
+  source.battle.enemy.speciesId = 'sparkit';
   source.party.push({ uid: 'm900', speciesId: 'cindercub', hp: 23, maxHp: 46 });
   source.reserve.push({ uid: 'm901', speciesId: 'magmaw', hp: 58, maxHp: 58 });
-  source.battle = { enemy: { speciesId: 'sparkit' } } as unknown as RunState['battle'];
 
   const v1 = structuredCloneRecord(source) as unknown as Record<string, unknown>;
   v1.version = 1;
@@ -291,6 +291,141 @@ describe('migrateRun and isValidRun', () => {
       expect(migrateRun(value), `expected invalid: ${JSON.stringify(value)?.slice(0, 60)}`).toBeNull();
       expect(isValidRun(value)).toBe(false);
     }
+  });
+});
+
+describe('run validation hardening', () => {
+  it('keeps 7-character seed codes through createRun, migrateRun, and export/import', () => {
+    const seed = parseSeed('WILDKIN');
+    expect(seed).toBe(70781330975);
+    const run = createRun('emberkit', { seed: seed as number });
+    expect(formatSeed(run.seed)).toBe('WILDKIN');
+
+    const migrated = migrateRun(structuredCloneRecord(run));
+    expect(migrated).not.toBeNull();
+    expect(migrated?.seed).toBe(seed);
+    expect(migrated).toEqual(run);
+
+    const parsed = parseImportedSave(exportSaveText(createDefaultMeta(), run));
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) expect(parsed.run?.seed).toBe(seed);
+  });
+
+  it('round-trips an active battle run through export and import', () => {
+    const meta = sampleMeta();
+    const run = selectNode(createRun('tidepaw', { seed: 31415, oath: 1 }), 'n-0-0').run;
+    expect(run.phase).toBe('battle');
+    expect(run.battle).not.toBeNull();
+
+    const parsed = parseImportedSave(exportSaveText(meta, run));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.run).toEqual(structuredCloneRecord(run));
+  });
+
+  it('rejects runs with unknown ids, broken nests, or out-of-range seeds', () => {
+    const good = structuredCloneRecord(createRun('emberkit', { seed: 42 }));
+    const battleGood = selectNode(createRun('emberkit', { seed: 42 }), 'n-0-0').run;
+    const shopNode = good.map.rows.flat().find((node) => node.type === 'shop');
+    if (!shopNode) throw new Error('Expected a shop node');
+
+    const badShop = {
+      ...structuredCloneRecord(good),
+      phase: 'shop' as const,
+      currentNodeId: shopNode.id,
+      shop: {
+        nodeId: shopNode.id,
+        relicIds: ['not_a_relic'],
+        cardIds: ['capture_orb'],
+        soldRelics: [],
+        soldCards: [],
+        removeCost: 50,
+        removeUsed: false,
+      },
+    };
+    const badBattleEnemy = structuredCloneRecord(battleGood);
+    if (!badBattleEnemy.battle) throw new Error('Expected a battle');
+    badBattleEnemy.battle.enemy.speciesId = 'not_a_monster';
+    const badBattleHand = structuredCloneRecord(battleGood);
+    if (!badBattleHand.battle) throw new Error('Expected a battle');
+    badBattleHand.battle.hand[0].cardId = 'not_a_card';
+    const badBattleActive = structuredCloneRecord(battleGood);
+    if (!badBattleActive.battle) throw new Error('Expected a battle');
+    badBattleActive.battle.activeUid = 'm999';
+
+    const cases: Array<[string, unknown]> = [
+      ['unknown starter', { ...structuredCloneRecord(good), starterId: 'not_a_monster' }],
+      [
+        'unknown party species',
+        (() => {
+          const r = structuredCloneRecord(good);
+          r.party[0].speciesId = 'not_a_monster';
+          return r;
+        })(),
+      ],
+      [
+        'unknown deck card',
+        (() => {
+          const r = structuredCloneRecord(good);
+          r.deck[0].cardId = 'not_a_card';
+          return r;
+        })(),
+      ],
+      [
+        'unknown relic',
+        (() => {
+          const r = structuredCloneRecord(good);
+          r.relics.push('not_a_relic');
+          return r;
+        })(),
+      ],
+      [
+        'unknown path node',
+        (() => {
+          const r = structuredCloneRecord(good);
+          r.path = ['not_a_node'];
+          return r;
+        })(),
+      ],
+      [
+        'path that skips the first row',
+        (() => {
+          const r = structuredCloneRecord(good);
+          r.path = ['n-1-0'];
+          return r;
+        })(),
+      ],
+      ['seed above the 7-character range', { ...structuredCloneRecord(good), seed: MAX_SEED + 1 }],
+      ['negative seed', { ...structuredCloneRecord(good), seed: -5 }],
+      ['battle with unknown enemy', badBattleEnemy],
+      ['battle with unknown hand card', badBattleHand],
+      ['battle with unknown active uid', badBattleActive],
+      ['shop with unknown relic', badShop],
+      [
+        'event with unknown event id',
+        { ...structuredCloneRecord(good), phase: 'event', eventVisit: { eventId: 'not_an_event', resolved: false } },
+      ],
+      [
+        'reward with unknown card choice',
+        {
+          ...structuredCloneRecord(good),
+          phase: 'reward',
+          reward: { nodeId: 'n-0-0', nodeType: 'wild', gold: 10, cardChoices: ['not_a_card'], cardChoiceMade: false, chosenCardId: null },
+        },
+      ],
+    ];
+
+    for (const [label, value] of cases) {
+      expect(migrateRun(value), label).toBeNull();
+      expect(isValidRun(value), label).toBe(false);
+    }
+
+    const payload = JSON.parse(exportSaveText(sampleMeta(), null)) as Record<string, unknown>;
+    payload.run = cases[0][1];
+    expect(parseImportedSave(JSON.stringify(payload))).toEqual({
+      ok: false,
+      error: 'The active climb in this save is damaged and cannot be restored.',
+    });
   });
 });
 

@@ -2,12 +2,24 @@ import { oathRoman } from './oath';
 
 /**
  * Seed codes are base-36 numbers (1–7 letters or digits), shown in uppercase.
- * Example: seed 123456789 shows as "21I3V9".
+ * Example: seed 123456789 shows as "21I3V9"; seed 70781330975 shows as "WILDKIN".
  */
 export const DAILY_SEED_PREFIX = 'wildkin-daily:';
 
+/** Largest seed a 7-character base-36 code can hold: "ZZZZZZZ". */
+export const MAX_SEED = 36 ** 7 - 1;
+
+/** Public preview URL of the game, added to shared results. */
+export const PLAY_URL = 'https://wildkin-d17iwz-preview.freebuff.site';
+
+/** True when a value is a whole-number seed in the 1–7 character code range. */
+export function isValidSeed(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= MAX_SEED;
+}
+
 export function formatSeed(seed: number): string {
-  return (seed >>> 0).toString(36).toUpperCase();
+  const safe = isValidSeed(seed) ? seed : 0;
+  return safe.toString(36).toUpperCase();
 }
 
 /** Parse a seed code. Returns null when the text is not a valid 1–7 character base-36 code. */
@@ -15,8 +27,8 @@ export function parseSeed(raw: string): number | null {
   const cleaned = raw.trim().replace(/^#/, '').toUpperCase();
   if (!/^[0-9A-Z]{1,7}$/.test(cleaned)) return null;
   const value = parseInt(cleaned, 36);
-  if (!Number.isFinite(value) || value < 0 || value > 0xffffffff) return null;
-  return value >>> 0;
+  if (!isValidSeed(value)) return null;
+  return value;
 }
 
 /** FNV-1a 32-bit string hash. */
@@ -39,7 +51,7 @@ export function getDailySeed(date: Date = new Date()): { dateKey: string; seed: 
   return { dateKey, seed: hashString(DAILY_SEED_PREFIX + dateKey) };
 }
 
-/** Fresh random seed. Uses crypto when available. */
+/** Fresh random uint32 seed. Uses crypto when available. */
 export function randomSeed(): number {
   if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
     const buffer = new Uint32Array(1);
@@ -60,10 +72,10 @@ export interface ShareResultInput {
   dailyDate?: string;
 }
 
-/** One-line result text for sharing. */
+/** Short result text for sharing, followed by a play link. */
 export function formatShareText(input: ShareResultInput): string {
   const outcome = input.won ? 'WIN' : `Floor ${input.floor}`;
   const oath = input.oath && input.oath > 0 ? ` (Oath ${oathRoman(input.oath)})` : '';
   const daily = input.isDaily && input.dailyDate ? ` · Daily ${input.dailyDate}` : '';
-  return `Wildkin — ${outcome} with ${input.starterName}${oath} · ${input.score.toLocaleString('en-US')} pts · Seed ${formatSeed(input.seed)}${daily}`;
+  return `Wildkin — ${outcome} with ${input.starterName}${oath} · ${input.score.toLocaleString('en-US')} pts · Seed ${formatSeed(input.seed)}${daily}\nPlay: ${PLAY_URL}`;
 }

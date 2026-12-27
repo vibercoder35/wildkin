@@ -69,11 +69,18 @@ Battles are turn-based card fights. Each turn you get 3 Energy and draw 5 cards.
 
 ### Seeds and the Daily Spire
 
-- A seed is a base-36 number shown as 1–7 letters or digits (0–9, A–Z), such as `TEST` or `21I3V9`.
+- A seed is a base-36 code of 1–7 letters or digits (0–9, A–Z), such as `TEST` or `WILDKIN`. Every valid code maps to one seed number.
 - Leave the seed field empty for a random seed. The field accepts only letters and digits and shows them in uppercase.
 - The same seed and the same actions always produce the same run: map, encounters, shops, events, rewards, and card draws. This includes card draw piles and enemy move order.
 - **Daily** fills in today's Daily Spire seed, which is derived from the UTC date (YYYY-MM-DD) and is the same for every player. Press Daily again to clear it. Your best Daily result for each UTC day is stored (the latest 60 days are kept).
-- The result screen has a **Copy result** button that copies a one-line summary such as `Wildkin — WIN with Emberkit · 1,240 pts · Seed ABC123`, and a **Replay this seed** button that starts the same starter, seed, and Oath rank again.
+- The result screen has a **Copy result** button that copies a short summary plus a play link:
+
+  ```text
+  Wildkin — WIN with Emberkit · 1,240 pts · Seed ABC123
+  Play: https://wildkin-d17iwz-preview.freebuff.site
+  ```
+
+  It also has a **Replay this seed** button that starts the same starter, seed, and Oath rank again.
 
 ### Warden's Oath
 
@@ -107,6 +114,8 @@ Saves live only in the browser that plays the game. Open **Back up & restore** f
 ### Scoring
 
 `score = 30 × floors climbed + 10 × battles won + 25 × wildkin caught + 15 × held items + floor(gold ÷ 2) + 300 (if the Warden is defeated)`
+
+`floors climbed` counts only fully cleared floors. A lost run records the floor where the climb ended: a loss in the first battle records floor 1, and a loss to the Warden records floor 13. That reached floor is used for deepest floor, best floor per starter, Daily Spire history, and the share text.
 
 A finished run updates your best score, win count, deepest floor, caught total, per-starter record, and Daily Spire result. Abandoned runs are not scored, but Field Guide discoveries (seen and caught species) are kept.
 
@@ -173,7 +182,7 @@ The bot is intentionally simple and plays well in the current data, so treat its
 
 ## Tests and CI
 
-- **Unit tests** (`npm test`, Vitest): seed codes and Daily seeds, share text, Oath rules, seeded map layout and reachability across 120+ seeds, combat math and enemy scaling, seeded run determinism, Field Guide merging, run finalization and unlocks, save migration from version 1 to 2, meta normalization, export/import validation, and game data integrity.
+- **Unit tests** (`npm test`, Vitest): seed codes (including 7-character codes such as `WILDKIN`) and Daily seeds, share text with the play link, Oath rules, seeded map layout and reachability across 120+ seeds, combat math and enemy scaling, seeded run determinism, Field Guide merging, run finalization, reached-floor records and unlocks, save migration from version 1 to 2, meta normalization, export/import validation (including rejection of runs with unknown species, cards, relics, nodes, or events), and game data integrity.
 - **Browser smoke tests** (`npm run test:e2e`, Playwright, Chromium): the production build on port 4174. Tests cover the title controls, custom seed run, battle progress surviving a reload, same-seed map replay, Daily seed, Field Guide, Oath picker, and a backup export/restore round trip. They also fail on any uncaught page error.
 - **CI** (`.github/workflows/ci.yml`): runs on every push to `main` and every pull request with Node 24: `npm ci`, `npm run typecheck`, `npm test`, `npm run build`, `npx playwright install --with-deps chromium`, `npm run test:e2e`.
 
@@ -191,7 +200,7 @@ npm run preview
 3. Use the browser's **Install app** or **Add to Home Screen** action. The manifest opens the game in standalone mode.
 4. After the first load, the app starts and plays with no network connection. Active runs and records stay in `localStorage`.
 
-Privately, a phone's installed app can use storage that is separate from its browser. Use **Back up & restore** to move records and an active run from one to the other.
+On some phones, an installed app can use separate storage from the browser. Use **Back up & restore** to move records and an active run from one to the other.
 
 How the offline setup works:
 
@@ -270,7 +279,7 @@ There is no server, database, account system, or analytics. Everything runs in t
   - `wildkin.meta.v1` — unlocked starters, records, `seenSpecies`, `caughtSpecies`, `starterRecords`, `oathUnlocked`, `dailyResults` (UTC date keys), last starter, and mute flag.
   - `wildkin.muted` — sound mute preference.
 - Saved runs resume exactly where you left off, including mid-battle turns. Finished runs are recorded once, then removed from the active save.
-- **Save upgrades:** a version 1 run loads and upgrades to version 2 automatically. Migration adds Oath 0, the daily flag, a deterministic RNG state seeded from the run seed, and Field Guide species lists built from the party, reserve, and current enemy. Version 1 meta data is backfilled with default Field Guide, Oath, and Daily fields without losing existing records. Unknown or damaged saves are rejected safely.
+- **Save upgrades:** a version 1 run loads and upgrades to version 2 automatically. Migration adds Oath 0, the daily flag, a deterministic RNG state seeded from the run seed, and Field Guide species lists built from the party, reserve, and current enemy. Version 1 meta data is backfilled with default Field Guide, Oath, and Daily fields without losing existing records. Every part of a run (party, deck, relics, map, path, battle, reward, shop, and event) is checked against the game data when it loads or imports: unknown species, cards, items, nodes, or events are rejected instead of crashing the app, and the current saves stay untouched.
 - **Determinism:** every run starts from a seed. All run and battle randomness (map layout, encounters, events, shops, rewards, card draw order, initial draw, and reshuffles) uses a seeded generator whose state is stored in `rngState` and saved with the run. Reloading a saved battle replays the same draw pile and card order.
 - **Backup format:** `{ "format": "wildkin-save", "version": 2, "exportedAt": "...", "meta": {...}, "run": {...} | null }`. The importer validates the format and version, upgrades a version 1 run if present, normalizes meta records, and ignores a finished run. Invalid input returns a readable error and leaves current saves untouched.
 

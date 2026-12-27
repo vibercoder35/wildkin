@@ -35,7 +35,7 @@ import {
   randomUniquePick,
 } from './rng';
 import { clampOath, oathGoldMultiplier, oathRestHealBase } from './oath';
-import { getUtcDateKey, randomSeed } from './seed';
+import { getUtcDateKey, isValidSeed, randomSeed } from './seed';
 import {
   buildEnemy,
   cardRarityWeight,
@@ -59,7 +59,7 @@ import type {
   ShopStock,
   StartRunOptions,
 } from './types';
-import { MAX_OATH, SAVE_VERSION, STARTING_GOLD } from './types';
+import { ACT_ROWS, MAX_OATH, SAVE_VERSION, STARTING_GOLD } from './types';
 
 /* ----------------------------- Helpers ---------------------------- */
 
@@ -84,7 +84,7 @@ function addMonster(run: RunState, speciesId: string, hpRatio = 1): MonsterInsta
 export function createRun(starterId: string, options: StartRunOptions = {}): RunState {
   const safeStarter = STARTER_IDS.includes(starterId) ? starterId : 'emberkit';
   const def = getMonsterDef(safeStarter);
-  const seed = options.seed !== undefined && options.seed !== null ? options.seed >>> 0 : randomSeed();
+  const seed = isValidSeed(options.seed) ? options.seed : randomSeed();
   const oath = clampOath(options.oath ?? 0);
   const isDaily = Boolean(options.isDaily);
   const dailyDate = isDaily ? options.dailyDate ?? getUtcDateKey() : undefined;
@@ -661,6 +661,14 @@ function applyRelicPickup(run: RunState, relicId: string): void {
 
 /* ------------------------- Score and meta ------------------------- */
 
+/**
+ * Floor reached when a run ends. A win completed every floor; a loss counts the
+ * floor where the climb ended (the battle that was lost), not only cleared floors.
+ */
+export function getResultFloor(run: RunState): number {
+  return run.phase === 'won' ? run.path.length : Math.min(ACT_ROWS + 1, run.path.length + 1);
+}
+
 export function computeRunScore(run: RunState): number {
   const floors = run.path.length;
   const winBonus = run.phase === 'won' ? 300 : 0;
@@ -685,13 +693,14 @@ export function finalizeRun(run: RunState, meta: MetaState): FinalizeResult {
   const nextMeta = structuredClone(meta);
 
   const score = computeRunScore(nextRun);
+  const reachedFloor = getResultFloor(nextRun);
   nextRun.score = score;
   nextRun.resultRecorded = true;
   if (nextRun.endedAt === undefined) nextRun.endedAt = Date.now();
 
   nextMeta.bestScore = Math.max(nextMeta.bestScore, score);
   nextMeta.runsPlayed += 1;
-  nextMeta.highestFloor = Math.max(nextMeta.highestFloor, nextRun.path.length);
+  nextMeta.highestFloor = Math.max(nextMeta.highestFloor, reachedFloor);
   nextMeta.totalCaught += nextRun.totalCaught;
   nextMeta.lastStarterId = nextRun.starterId;
 
@@ -716,7 +725,7 @@ export function finalizeRun(run: RunState, meta: MetaState): FinalizeResult {
   };
   record.runs += 1;
   record.bestScore = Math.max(record.bestScore, score);
-  record.bestFloor = Math.max(record.bestFloor, nextRun.path.length);
+  record.bestFloor = Math.max(record.bestFloor, reachedFloor);
   if (nextRun.phase === 'won') record.wins += 1;
   nextMeta.starterRecords[nextRun.starterId] = record;
 
@@ -728,7 +737,7 @@ export function finalizeRun(run: RunState, meta: MetaState): FinalizeResult {
       date: nextRun.dailyDate,
       starterId: nextRun.starterId,
       score,
-      floor: nextRun.path.length,
+      floor: reachedFloor,
       won: nextRun.phase === 'won',
     };
     const isBetter =

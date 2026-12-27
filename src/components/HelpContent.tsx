@@ -152,7 +152,7 @@ export function HelpContent() {
           </div>
           <div className="help-card">
             <strong>Replay &amp; share</strong>
-            <p>The result screen shows the seed and has Copy result and Replay this seed buttons. Today’s best Daily Spire score shows on the title screen.</p>
+            <p>The result screen shows the seed and has Copy result and Replay this seed buttons. Copy result copies a short summary with a play link. Today’s best Daily Spire score shows on the title screen.</p>
           </div>
         </div>
       </section>
