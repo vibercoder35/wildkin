@@ -4,6 +4,19 @@
 
 Playable on desktop and mobile with mouse, touch, or keyboard.
 
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/title.webp" alt="Wildkin title screen with starter selection" width="49%">
+  <img src="docs/screenshots/map.webp" alt="The Verdant Spire branching map with a wild encounter selected" width="49%">
+</p>
+<p align="center">
+  <img src="docs/screenshots/battle.webp" alt="A card battle against Cindercub on desktop" width="67%">
+  <img src="docs/screenshots/mobile-battle.webp" alt="Wildkin card battle on a phone, with Ember Pounce selected" width="24%">
+</p>
+
+*Title screen, the Verdant Spire map, a desktop battle, and the phone layout.*
+
 ## What is Wildkin?
 
 You lead a small party of wildkin up the Verdant Spire. Each floor offers a fork in the path: wild encounters, trainer elites, rest sites, wandering shops, and mystery events, with the Warden waiting at the crown.
