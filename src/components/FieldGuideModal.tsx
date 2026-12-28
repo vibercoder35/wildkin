@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
+  BookOpen,
   CalendarDays,
   Check,
   Copy,
@@ -8,20 +9,27 @@ import {
   Flame,
   Footprints,
   Hash,
+  Heart,
   History,
+  Layers,
   Lock,
   MapPin,
   Mountain,
+  Package,
   PawPrint,
   RotateCcw,
+  Search,
   Sparkles,
   Star,
   Trophy,
+  type LucideIcon,
 } from 'lucide-react';
 import { sfx } from '../audio/sound';
 import { ElementIcon } from '../art/ElementIcon';
 import { MonsterArt } from '../art/MonsterArt';
+import { CARDS } from '../data/cards';
 import { BOSS_ID, EARLY_WILD_IDS, ELITE_IDS, LATE_WILD_IDS, MONSTERS, STARTER_IDS } from '../data/monsters';
+import { RELICS } from '../data/relics';
 import { getActiveOathRules, OATH_RULES, oathLabel, oathRoman } from '../game/oath';
 import {
   formatLogOutcome,
@@ -29,20 +37,74 @@ import {
   getDailyCalendar,
   getDailyStreak,
 } from '../game/records';
-import { ELEMENT_INFO, getCardDef } from '../game/rules';
+import {
+  BOND_CARD_LEVEL,
+  BOND_EVOLVED_LEVEL,
+  BOND_LEVEL_DESCRIPTIONS,
+  BOND_THRESHOLDS,
+  getBondLevel,
+  getBondProgress,
+  getEvolvedMonsterName,
+} from '../game/progression';
+import {
+  MILESTONES,
+  getEquippedTitle,
+  getMilestoneProgress,
+  type MilestoneIcon,
+} from '../game/milestones';
+import { ELEMENT_INFO, getCardStats } from '../game/rules';
 import { formatSeed, getUtcDateKey } from '../game/seed';
-import type { MetaState, MonsterRole, RunLogEntry, StarterRecord, StartRunOptions } from '../game/types';
+import type {
+  CardDef,
+  CardType,
+  Element,
+  MetaState,
+  MonsterRole,
+  Rarity,
+  RelicDef,
+  RelicRarity,
+  RunLogEntry,
+  RunState,
+  StarterRecord,
+  StartRunOptions,
+} from '../game/types';
 import { MAX_OATH } from '../game/types';
+import { CardView } from './CardView';
+import { KeywordText } from './KeywordText';
 import { Modal } from './Modal';
+import '../styles/codex-extras.css';
+import '../styles/followup-guide.css';
 
 export interface FieldGuideModalProps {
   meta: MetaState;
   onClose: () => void;
   onReplay: (starterId: string, options: StartRunOptions) => void;
+  /** Active climbs, used to mark which cards and held items are owned right now. */
+  runs?: RunState[];
+  /** Pick or clear the cosmetic profile title from the Milestones tab. */
+  onSetTitle?: (milestoneId: string | null) => void;
 }
 
-type Tab = 'wildkin' | 'records';
+type Tab = 'wildkin' | 'cards' | 'relics' | 'milestones' | 'records';
+
+const MILESTONE_ICONS: Record<MilestoneIcon, LucideIcon> = {
+  paw: PawPrint,
+  crown: Crown,
+  sparkles: Sparkles,
+  heart: Heart,
+  flame: Flame,
+  trophy: Trophy,
+  mountain: Mountain,
+  package: Package,
+  layers: Layers,
+  hash: Hash,
+  calendar: CalendarDays,
+  cards: BookOpen,
+};
 type SpeciesStatus = 'partner' | 'caught' | 'seen' | 'faced' | 'unknown';
+type CodexState = 'owned' | 'seen' | 'unknown';
+type CodexFilter = 'all' | CodexState;
+type ElementFilter = 'all' | Element | 'none';
 
 interface SpeciesGroup {
   key: string;
@@ -77,6 +139,62 @@ const ROLE_LABEL: Record<MonsterRole, string> = {
   elite: 'Trainer elite',
   boss: 'Grove Warden',
 };
+
+const CARD_TYPE_LABEL: Record<CardType, string> = {
+  attack: 'Attack',
+  skill: 'Skill',
+  power: 'Power',
+  capture: 'Capture',
+};
+
+const CARD_RARITY_LABEL: Record<Rarity, string> = {
+  starter: 'Signature',
+  common: 'Common',
+  uncommon: 'Uncommon',
+  rare: 'Rare',
+  special: 'Special',
+};
+
+const RELIC_RARITY_LABEL: Record<RelicRarity, string> = {
+  common: 'Common',
+  uncommon: 'Uncommon',
+  rare: 'Rare',
+};
+
+const CODEX_STATE_LABEL: Record<CodexState, string> = {
+  owned: 'Owned',
+  seen: 'Seen',
+  unknown: 'Unknown',
+};
+
+const CODEX_FILTERS: Array<{ id: CodexFilter; label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'owned', label: 'Owned' },
+  { id: 'seen', label: 'Seen' },
+  { id: 'unknown', label: 'Unknown' },
+];
+
+const ELEMENT_FILTERS: Array<{ id: ElementFilter; label: string }> = [
+  { id: 'all', label: 'All elements' },
+  { id: 'fire', label: 'Fire' },
+  { id: 'water', label: 'Water' },
+  { id: 'grass', label: 'Grass' },
+  { id: 'electric', label: 'Electric' },
+  { id: 'none', label: 'Neutral' },
+];
+
+const CARD_IDS: string[] = Object.keys(CARDS);
+const RELIC_IDS: string[] = Object.keys(RELICS);
+
+function codexState(owned: Set<string>, seen: Set<string>, id: string): CodexState {
+  if (owned.has(id)) return 'owned';
+  if (seen.has(id)) return 'seen';
+  return 'unknown';
+}
+
+function cardHasUpgrade(def: CardDef): boolean {
+  return Boolean(def.upgradedText || def.upgradedCost !== undefined || def.upgradedEffects);
+}
 
 const EMPTY_RECORD: StarterRecord = { runs: 0, wins: 0, bestScore: 0, bestFloor: 0 };
 
@@ -132,9 +250,16 @@ function dayWord(count: number): string {
  * plus overall records, per-starter and per-Oath bests, best-by-seed, the climb log,
  * and Daily Spire streak, calendar, and history.
  */
-export function FieldGuideModal({ meta, onClose, onReplay }: FieldGuideModalProps) {
+export function FieldGuideModal({ meta, onClose, onReplay, runs = [], onSetTitle }: FieldGuideModalProps) {
   const [tab, setTab] = useState<Tab>('wildkin');
   const [selectedId, setSelectedId] = useState<string>(() => (MONSTERS[STARTER_IDS[0]] ? STARTER_IDS[0] : 'emberkit'));
+  const [selectedCardId, setSelectedCardId] = useState<string>(() => CARD_IDS[0] ?? 'ember_pounce');
+  const [selectedRelicId, setSelectedRelicId] = useState<string>(() => RELIC_IDS[0] ?? 'ember_charm');
+  const [cardFilter, setCardFilter] = useState<CodexFilter>('all');
+  const [cardElement, setCardElement] = useState<ElementFilter>('all');
+  const [cardQuery, setCardQuery] = useState('');
+  const [relicFilter, setRelicFilter] = useState<CodexFilter>('all');
+  const [relicQuery, setRelicQuery] = useState('');
   const detailRef = useRef<HTMLElement>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [copyErrorId, setCopyErrorId] = useState<string | null>(null);
@@ -148,6 +273,78 @@ export function FieldGuideModal({ meta, onClose, onReplay }: FieldGuideModalProp
 
   const seenSet = useMemo(() => new Set([...(meta.seenSpecies ?? []), ...(meta.caughtSpecies ?? [])]), [meta.seenSpecies, meta.caughtSpecies]);
   const caughtSet = useMemo(() => new Set(meta.caughtSpecies ?? []), [meta.caughtSpecies]);
+
+  const ownedCards = useMemo(() => {
+    const set = new Set<string>();
+    for (const run of runs) for (const card of run.deck ?? []) set.add(card.cardId);
+    return set;
+  }, [runs]);
+  const ownedRelics = useMemo(() => {
+    const set = new Set<string>();
+    for (const run of runs) for (const id of run.relics ?? []) set.add(id);
+    return set;
+  }, [runs]);
+  const seenCardSet = useMemo(() => new Set([...(meta.seenCards ?? []), ...ownedCards]), [meta.seenCards, ownedCards]);
+  const seenRelicSet = useMemo(() => new Set([...(meta.seenRelics ?? []), ...ownedRelics]), [meta.seenRelics, ownedRelics]);
+
+  const cardStateCounts = useMemo(() => {
+    const counts: Record<CodexState, number> = { owned: 0, seen: 0, unknown: 0 };
+    for (const id of CARD_IDS) counts[codexState(ownedCards, seenCardSet, id)] += 1;
+    return counts;
+  }, [ownedCards, seenCardSet]);
+  const relicStateCounts = useMemo(() => {
+    const counts: Record<CodexState, number> = { owned: 0, seen: 0, unknown: 0 };
+    for (const id of RELIC_IDS) counts[codexState(ownedRelics, seenRelicSet, id)] += 1;
+    return counts;
+  }, [ownedRelics, seenRelicSet]);
+
+  const filteredCardIds = useMemo(() => {
+    const query = cardQuery.trim().toLowerCase();
+    return CARD_IDS.filter((id) => {
+      const def = CARDS[id];
+      const state = codexState(ownedCards, seenCardSet, id);
+      if (cardFilter !== 'all' && state !== cardFilter) return false;
+      if (cardElement !== 'all' && def.element !== cardElement) return false;
+      if (!query) return true;
+      if (state === 'unknown') return 'unknown card'.includes(query);
+      return (
+        def.name.toLowerCase().includes(query) ||
+        def.text.toLowerCase().includes(query) ||
+        ELEMENT_INFO[def.element].label.toLowerCase().includes(query)
+      );
+    });
+  }, [cardFilter, cardElement, cardQuery, ownedCards, seenCardSet]);
+
+  const filteredRelicIds = useMemo(() => {
+    const query = relicQuery.trim().toLowerCase();
+    return RELIC_IDS.filter((id) => {
+      const def = RELICS[id];
+      const state = codexState(ownedRelics, seenRelicSet, id);
+      if (relicFilter !== 'all' && state !== relicFilter) return false;
+      if (!query) return true;
+      if (state === 'unknown') return 'unknown held item'.includes(query);
+      return (
+        def.name.toLowerCase().includes(query) ||
+        def.description.toLowerCase().includes(query) ||
+        def.flavor.toLowerCase().includes(query)
+      );
+    });
+  }, [relicFilter, relicQuery, ownedRelics, seenRelicSet]);
+
+  const selectedCardDef = CARDS[selectedCardId] ?? CARDS[CARD_IDS[0]];
+  const selectedCardState = selectedCardDef ? codexState(ownedCards, seenCardSet, selectedCardDef.id) : 'unknown';
+  const selectedCardCopies = selectedCardDef
+    ? runs.reduce((total, run) => total + (run.deck ?? []).filter((card) => card.cardId === selectedCardDef.id).length, 0)
+    : 0;
+  const selectedCardStats = selectedCardDef ? getCardStats(selectedCardDef, false) : null;
+  const selectedCardUpgradedStats = selectedCardDef ? getCardStats(selectedCardDef, true) : null;
+  const selectedCardInfo = selectedCardDef ? ELEMENT_INFO[selectedCardDef.element] : ELEMENT_INFO.none;
+  const selectedCardHasUpgrade = selectedCardDef ? cardHasUpgrade(selectedCardDef) : false;
+  const selectedRelicDef = RELICS[selectedRelicId] ?? RELICS[RELIC_IDS[0]];
+  const selectedRelicState = selectedRelicDef ? codexState(ownedRelics, seenRelicSet, selectedRelicDef.id) : 'unknown';
+  const selectedRelicCopies = selectedRelicDef
+    ? runs.reduce((total, run) => total + ((run.relics ?? []).includes(selectedRelicDef.id) ? 1 : 0), 0)
+    : 0;
 
   const statuses = useMemo(() => {
     const map: Record<string, SpeciesStatus> = {};
@@ -164,6 +361,10 @@ export function FieldGuideModal({ meta, onClose, onReplay }: FieldGuideModalProp
   const selectedStatus = selectedDef ? statuses[selectedDef.id] ?? statusFor(selectedDef.id, seenSet, caughtSet) : 'unknown';
   const selectedKnown = selectedStatus !== 'unknown';
   const selectedInfo = selectedDef ? ELEMENT_INFO[selectedDef.element] : ELEMENT_INFO.none;
+  const selectedBond = getBondProgress(meta.bonds?.[selectedDef.id] ?? 0);
+  const selectedBondPct = selectedBond.maxLevel
+    ? 100
+    : Math.max(0, Math.min(100, Math.round((selectedBond.current / Math.max(1, selectedBond.next ?? 1)) * 100)));
 
   const switchTab = (next: Tab) => {
     if (next !== tab) {
@@ -172,11 +373,7 @@ export function FieldGuideModal({ meta, onClose, onReplay }: FieldGuideModalProp
     }
   };
 
-  const pickSpecies = (id: string) => {
-    if (id !== selectedDef.id) {
-      sfx.play('select');
-      setSelectedId(id);
-    }
+  const scrollToDetail = () => {
     if (
       typeof window !== 'undefined' &&
       typeof window.matchMedia === 'function' &&
@@ -186,6 +383,30 @@ export function FieldGuideModal({ meta, onClose, onReplay }: FieldGuideModalProp
         detailRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       });
     }
+  };
+
+  const pickSpecies = (id: string) => {
+    if (id !== selectedDef.id) {
+      sfx.play('select');
+      setSelectedId(id);
+    }
+    scrollToDetail();
+  };
+
+  const pickCard = (id: string) => {
+    if (id !== selectedCardDef?.id) {
+      sfx.play('select');
+      setSelectedCardId(id);
+    }
+    scrollToDetail();
+  };
+
+  const pickRelic = (id: string) => {
+    if (id !== selectedRelicDef?.id) {
+      sfx.play('select');
+      setSelectedRelicId(id);
+    }
+    scrollToDetail();
   };
 
   /* ----------------------------- Records ---------------------------- */
@@ -206,6 +427,9 @@ export function FieldGuideModal({ meta, onClose, onReplay }: FieldGuideModalProp
   const todayKey = getUtcDateKey();
   const dailyStreak = getDailyStreak(dailyResults, todayKey);
   const dailyCalendar = getDailyCalendar(dailyResults, todayKey, 14);
+
+  const unlockedMilestoneCount = MILESTONES.filter((item) => meta.milestones?.[item.id] !== undefined).length;
+  const equippedTitle = getEquippedTitle(meta);
 
   const oathRows = Array.from({ length: MAX_OATH + 1 }, (_, rank) => ({
     rank,
@@ -286,6 +510,48 @@ export function FieldGuideModal({ meta, onClose, onReplay }: FieldGuideModalProp
             <button
               type="button"
               role="tab"
+              id="fg-tab-cards"
+              aria-selected={tab === 'cards'}
+              aria-controls="fg-panel-cards"
+              className={`fg-tab ${tab === 'cards' ? 'is-active' : ''}`}
+              onClick={() => switchTab('cards')}
+            >
+              <BookOpen size={16} aria-hidden="true" /> Cards
+              <span className="fg-tab__count">
+                {cardStateCounts.owned + cardStateCounts.seen}/{CARD_IDS.length}
+              </span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              id="fg-tab-relics"
+              aria-selected={tab === 'relics'}
+              aria-controls="fg-panel-relics"
+              className={`fg-tab ${tab === 'relics' ? 'is-active' : ''}`}
+              onClick={() => switchTab('relics')}
+            >
+              <Package size={16} aria-hidden="true" /> Held Items
+              <span className="fg-tab__count">
+                {relicStateCounts.owned + relicStateCounts.seen}/{RELIC_IDS.length}
+              </span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              id="fg-tab-milestones"
+              aria-selected={tab === 'milestones'}
+              aria-controls="fg-panel-milestones"
+              className={`fg-tab ${tab === 'milestones' ? 'is-active' : ''}`}
+              onClick={() => switchTab('milestones')}
+            >
+              <Sparkles size={16} aria-hidden="true" /> Milestones
+              <span className="fg-tab__count">
+                {unlockedMilestoneCount}/{MILESTONES.length}
+              </span>
+            </button>
+            <button
+              type="button"
+              role="tab"
               id="fg-tab-records"
               aria-selected={tab === 'records'}
               aria-controls="fg-panel-records"
@@ -305,6 +571,28 @@ export function FieldGuideModal({ meta, onClose, onReplay }: FieldGuideModalProp
                 <Eye size={13} aria-hidden="true" /> Seen <strong>{seenCount}</strong> / {totalCount}
               </span>
             </div>
+          ) : tab === 'cards' ? (
+            <div className="fg-progress" aria-label="Card codex progress">
+              <span className="fg-progress__pill">
+                <Check size={13} aria-hidden="true" /> Owned <strong>{cardStateCounts.owned}</strong> / {CARD_IDS.length} cards
+              </span>
+              <span className="fg-progress__pill">
+                <Eye size={13} aria-hidden="true" /> Seen <strong>{cardStateCounts.owned + cardStateCounts.seen}</strong> / {CARD_IDS.length}
+              </span>
+            </div>
+          ) : tab === 'relics' ? (
+            <div className="fg-progress" aria-label="Held item codex progress">
+              <span className="fg-progress__pill">
+                <Check size={13} aria-hidden="true" /> Owned <strong>{relicStateCounts.owned}</strong> / {RELIC_IDS.length} items
+              </span>
+              <span className="fg-progress__pill">
+                <Eye size={13} aria-hidden="true" /> Seen <strong>{relicStateCounts.owned + relicStateCounts.seen}</strong> / {RELIC_IDS.length}
+              </span>
+            </div>
+          ) : tab === 'milestones' ? (
+            <p className="fg-top__caption">
+              {unlockedMilestoneCount} / {MILESTONES.length} milestones unlocked · Profile titles are cosmetic
+            </p>
           ) : (
             <p className="fg-top__caption">Records, Oath ranks, and Daily Spire results</p>
           )}
@@ -344,13 +632,18 @@ export function FieldGuideModal({ meta, onClose, onReplay }: FieldGuideModalProp
                             aria-label={`${known ? def.name : 'Unknown wildkin'}, ${info.label}, ${STATUS_LABEL[status]}`}
                           >
                             <span className="fg-species__art" style={known ? spriteBackground(id) : undefined} aria-hidden="true">
-                              <MonsterArt monsterId={id} />
+                              <MonsterArt monsterId={id} evolved={known && getBondLevel(meta.bonds?.[id] ?? 0) >= BOND_EVOLVED_LEVEL} />
                             </span>
                             <span className="fg-species__text">
                               <strong>{known ? def.name : '???'}</strong>
                               <span className="fg-species__meta">
                                 <ElementIcon element={def.element} /> {STATUS_LABEL[status]}
                               </span>
+                              {known && getBondLevel(meta.bonds?.[id] ?? 0) > 0 ? (
+                                <span className="fg-species__bond">
+                                  <Sparkles size={9} aria-hidden="true" /> Bond Lv {getBondLevel(meta.bonds?.[id] ?? 0)}
+                                </span>
+                              ) : null}
                             </span>
                             {status === 'caught' ? (
                               <span className="fg-species__tick" aria-hidden="true">
@@ -373,7 +666,11 @@ export function FieldGuideModal({ meta, onClose, onReplay }: FieldGuideModalProp
             <aside className="fg-detail paper" ref={detailRef} aria-live="polite" aria-label="Wildkin entry">
               <div className="fg-detail__hero">
                 <div className="fg-detail__art" style={selectedKnown ? spriteBackground(selectedDef.id) : undefined} aria-hidden="true">
-                  <MonsterArt monsterId={selectedDef.id} className={selectedKnown ? undefined : 'fg-silhouette'} />
+                  <MonsterArt
+                    monsterId={selectedDef.id}
+                    className={selectedKnown ? undefined : 'fg-silhouette'}
+                    evolved={selectedKnown && selectedBond.evolved}
+                  />
                 </div>
                 <div className="fg-detail__head">
                   <span className="label fg-detail__label">{selectedKnown ? ROLE_LABEL[selectedDef.role] : 'Unknown wildkin'}</span>
@@ -390,6 +687,11 @@ export function FieldGuideModal({ meta, onClose, onReplay }: FieldGuideModalProp
                         <Lock size={11} aria-hidden="true" /> Unseen
                       </span>
                     )}
+                    {selectedKnown && selectedBond.evolved ? (
+                      <span className="fg-status fg-status--evolved">
+                        <Sparkles size={11} aria-hidden="true" /> Ascended
+                      </span>
+                    ) : null}
                   </div>
                 </div>
               </div>
@@ -401,30 +703,67 @@ export function FieldGuideModal({ meta, onClose, onReplay }: FieldGuideModalProp
                     <MapPin size={14} aria-hidden="true" /> {hintFor(selectedDef.id)}
                   </p>
 
+                  <div className="fg-bond" aria-label={`Bond with ${selectedDef.name}`}>
+                    <div className="fg-bond__head">
+                      <span className="label">Bond</span>
+                      <strong>{selectedBond.levelName}</strong>
+                      <span className="fg-bond__pts">
+                        {selectedBond.maxLevel
+                          ? `${selectedBond.points} bond points · max level`
+                          : `${selectedBond.current} / ${selectedBond.next} to next level`}
+                      </span>
+                    </div>
+                    <div
+                      className="fg-bond__bar"
+                      role="progressbar"
+                      aria-valuemin={0}
+                      aria-valuemax={selectedBond.maxLevel ? 1 : selectedBond.next ?? 1}
+                      aria-valuenow={selectedBond.maxLevel ? 1 : selectedBond.current}
+                      aria-label={`${selectedDef.name} bond progress`}
+                    >
+                      <span style={{ width: `${selectedBondPct}%` }} />
+                    </div>
+                    <p className="fg-bond__desc">{BOND_LEVEL_DESCRIPTIONS[selectedBond.level]}</p>
+                    <ul className="fg-bond__perks">
+                      <li className={selectedBond.improvedCards ? 'is-met' : ''}>
+                        <span className="fg-bond__perk-mark" aria-hidden="true">
+                          {selectedBond.improvedCards ? <Check size={11} strokeWidth={3.2} /> : <Lock size={10} />}
+                        </span>
+                        <span>
+                          <strong>Improved signature cards</strong> — at Bond Lv {BOND_CARD_LEVEL} ({BOND_THRESHOLDS[BOND_CARD_LEVEL]} points), this species’ signature cards start upgraded.
+                        </span>
+                      </li>
+                      <li className={selectedBond.evolved ? 'is-met' : ''}>
+                        <span className="fg-bond__perk-mark" aria-hidden="true">
+                          {selectedBond.evolved ? <Check size={11} strokeWidth={3.2} /> : <Lock size={10} />}
+                        </span>
+                        <span>
+                          <strong>{getEvolvedMonsterName(selectedDef)}</strong> — at Bond Lv {BOND_EVOLVED_LEVEL} ({BOND_THRESHOLDS[BOND_EVOLVED_LEVEL]} points), unlocks an evolved look.
+                        </span>
+                      </li>
+                    </ul>
+                  </div>
+
                   {selectedDef.signatureCards.length > 0 ? (
                     <div className="fg-detail__cards">
                       <div className="fg-detail__cards-head">
                         <span className="label">Signature cards</span>
-                        {selectedStatus === 'seen' ? (
+                        {selectedBond.improvedCards ? (
+                          <span className="fg-detail__note fg-detail__note--bond">
+                            <Sparkles size={11} aria-hidden="true" /> Bond bonus: shown upgraded.
+                          </span>
+                        ) : selectedStatus === 'seen' ? (
                           <span className="fg-detail__note">Catch it to add these cards to your deck.</span>
                         ) : selectedStatus === 'partner' ? (
                           <span className="fg-detail__note">In this starter’s opening deck.</span>
                         ) : null}
                       </div>
                       <div className="fg-cards">
-                        {selectedDef.signatureCards.map((cardId) => {
-                          const card = getCardDef(cardId);
-                          return (
-                            <span
-                              key={cardId}
-                              className={`fg-card ${selectedStatus === 'seen' ? 'is-locked' : ''}`}
-                            >
-                              <ElementIcon element={card.element} />
-                              <strong>{card.name}</strong>
-                              <small>{card.cost} Energy</small>
-                            </span>
-                          );
-                        })}
+                        {selectedDef.signatureCards.map((cardId) => (
+                          <div key={cardId} className="fg-cards__item">
+                            <CardView cardId={cardId} upgraded={selectedBond.improvedCards} />
+                          </div>
+                        ))}
                       </div>
                     </div>
                   ) : (
@@ -445,7 +784,7 @@ export function FieldGuideModal({ meta, onClose, onReplay }: FieldGuideModalProp
               )}
             </aside>
           </div>
-        ) : (
+        ) : tab === 'records' ? (
           <div className="fg-records" id="fg-panel-records" role="tabpanel" aria-labelledby="fg-tab-records">
             <div className="fg-stats" aria-label="Overall records">
               <div className="fg-stat">
@@ -717,6 +1056,18 @@ export function FieldGuideModal({ meta, onClose, onReplay }: FieldGuideModalProp
                                 <CalendarDays size={11} aria-hidden="true" /> Daily {entry.dailyDate}
                               </span>
                             ) : null}
+                            {entry.dailyArchive ? (
+                              <span className="fg-log-tag fg-log-tag--archive">
+                                <History size={11} aria-hidden="true" /> Daily archive
+                              </span>
+                            ) : entry.dailyPractice ? (
+                              <span className="fg-log-tag">Practice</span>
+                            ) : null}
+                            {entry.assisted ? (
+                              <span className="fg-log-tag fg-log-tag--assist">
+                                <Heart size={11} aria-hidden="true" /> Assisted
+                              </span>
+                            ) : null}
                             <span>{dateLabel}</span>
                           </div>
                         </div>
@@ -853,6 +1204,415 @@ export function FieldGuideModal({ meta, onClose, onReplay }: FieldGuideModalProp
                 <p className="fg-empty">No Daily Spire runs yet. Use the Daily seed on the title screen to join today’s climb.</p>
               )}
             </section>
+          </div>
+        ) : tab === 'milestones' ? (
+          <div className="fg-milestones" id="fg-panel-milestones" role="tabpanel" aria-labelledby="fg-tab-milestones">
+            <section className="fg-milestone-profile paper" aria-label="Profile title">
+              <div className="fg-milestone-profile__body">
+                <span className="label">Profile title</span>
+                <strong>{equippedTitle ? equippedTitle.title : 'No title selected'}</strong>
+                <p>
+                  {equippedTitle
+                    ? `From the milestone “${equippedTitle.name}”. Titles show on the title screen and are cosmetic only.`
+                    : 'Unlocked milestones grant titles you can show on the title screen. Titles never change gameplay.'}
+                </p>
+              </div>
+              {equippedTitle && onSetTitle ? (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm fg-milestone-clear"
+                  onClick={() => {
+                    sfx.play('click');
+                    onSetTitle(null);
+                  }}
+                >
+                  Clear title
+                </button>
+              ) : null}
+            </section>
+            <p className="fg-milestone-note">
+              Milestones are saved on this device. Assisted runs, Daily archive replays and practice runs do not count
+              toward scored milestones. Titles are cosmetic and give no gameplay power.
+            </p>
+            <div className="fg-milestone-grid">
+              {MILESTONES.map((def) => {
+                const unlockedAt = meta.milestones?.[def.id];
+                const unlocked = unlockedAt !== undefined;
+                const progress = getMilestoneProgress(meta, def.id);
+                const pct = progress.target > 0 ? Math.round((Math.min(progress.current, progress.target) / progress.target) * 100) : 0;
+                const Icon = MILESTONE_ICONS[def.icon];
+                const equipped = meta.equippedMilestone === def.id && unlocked;
+                return (
+                  <article
+                    key={def.id}
+                    className={`fg-milestone paper ${unlocked ? 'is-unlocked' : 'is-locked'}`}
+                    data-milestone-id={def.id}
+                    data-unlocked={unlocked ? 'true' : 'false'}
+                  >
+                    <div className="fg-milestone__head">
+                      <span className="fg-milestone__icon" aria-hidden="true">
+                        <Icon size={19} />
+                      </span>
+                      <div className="fg-milestone__who">
+                        <span className="fg-milestone__name">{def.name}</span>
+                        <strong className="fg-milestone__title">{def.title}</strong>
+                      </div>
+                      <span className={`fg-milestone__badge ${unlocked ? 'is-unlocked' : ''}`}>
+                        {unlocked ? <Check size={11} aria-hidden="true" /> : <Lock size={10} aria-hidden="true" />}
+                        {unlocked ? 'Unlocked' : 'Locked'}
+                      </span>
+                    </div>
+                    <p className="fg-milestone__desc">{def.description}</p>
+                    <div
+                      className="fg-milestone__bar"
+                      role="progressbar"
+                      aria-valuemin={0}
+                      aria-valuemax={progress.target}
+                      aria-valuenow={progress.current}
+                      aria-label={`${def.name} progress`}
+                    >
+                      <span style={{ width: `${pct}%` }} />
+                    </div>
+                    <div className="fg-milestone__meta">
+                      <span>{progress.detail}</span>
+                      {unlocked ? <small>Unlocked {formatFinishedDate(unlockedAt)}</small> : null}
+                    </div>
+                    <div className="fg-milestone__actions">
+                      {unlocked ? (
+                        equipped ? (
+                          <>
+                            <button
+                              type="button"
+                              className="fg-milestone-title-btn is-active"
+                              disabled
+                              aria-label={`Title in use: ${def.title}`}
+                            >
+                              In use
+                            </button>
+                            {onSetTitle ? (
+                              <button
+                                type="button"
+                                className="fg-milestone-title-btn"
+                                aria-label={`Clear title: ${def.title}`}
+                                onClick={() => {
+                                  sfx.play('click');
+                                  onSetTitle(null);
+                                }}
+                              >
+                                Clear title
+                              </button>
+                            ) : null}
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            className="fg-milestone-title-btn"
+                            disabled={!onSetTitle}
+                            aria-label={`Show title: ${def.title}`}
+                            onClick={() => {
+                              if (!onSetTitle) return;
+                              sfx.play('click');
+                              onSetTitle(def.id);
+                            }}
+                          >
+                            Show title
+                          </button>
+                        )
+                      ) : (
+                        <span className="fg-milestone__locked-note">
+                          <Lock size={11} aria-hidden="true" /> Unlocks a profile title
+                        </span>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </div>
+        ) : tab === 'cards' ? (
+          <div className="fg-codex" id="fg-panel-cards" role="tabpanel" aria-labelledby="fg-tab-cards">
+            <div className="fg-codex__list">
+              <div className="fg-codex__filters">
+                <label className="fg-search">
+                  <Search size={14} aria-hidden="true" />
+                  <span className="sr-only">Search cards</span>
+                  <input
+                    type="search"
+                    value={cardQuery}
+                    onChange={(event) => setCardQuery(event.target.value)}
+                    placeholder="Search cards"
+                  />
+                </label>
+                <div className="fg-filter-row" role="group" aria-label="Filter cards by state">
+                  {CODEX_FILTERS.map((filter) => {
+                    const count = filter.id === 'all' ? CARD_IDS.length : cardStateCounts[filter.id];
+                    return (
+                      <button
+                        key={filter.id}
+                        type="button"
+                        className={`fg-chip ${cardFilter === filter.id ? 'is-active' : ''}`}
+                        aria-pressed={cardFilter === filter.id}
+                        onClick={() => {
+                          sfx.play('click');
+                          setCardFilter(filter.id);
+                        }}
+                      >
+                        {filter.label} <span>{count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="fg-filter-row fg-filter-row--elements" role="group" aria-label="Filter cards by element">
+                  {ELEMENT_FILTERS.map((filter) => (
+                    <button
+                      key={filter.id}
+                      type="button"
+                      className={`fg-chip fg-chip--el ${cardElement === filter.id ? 'is-active' : ''}`}
+                      aria-pressed={cardElement === filter.id}
+                      onClick={() => {
+                        sfx.play('click');
+                        setCardElement(filter.id);
+                      }}
+                    >
+                      {filter.id !== 'all' ? <ElementIcon element={filter.id} /> : null}
+                      {filter.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {filteredCardIds.length === 0 ? (
+                <p className="fg-empty">No cards match this filter.</p>
+              ) : (
+                <div className="fg-codex__items">
+                  {filteredCardIds.map((id) => {
+                    const def = CARDS[id];
+                    const state = codexState(ownedCards, seenCardSet, id);
+                    const selected = selectedCardDef?.id === id;
+                    const info = ELEMENT_INFO[def.element];
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        data-card-id={id}
+                        data-state={state}
+                        className={`fg-codex-row ${selected ? 'is-selected' : ''} is-${state}`}
+                        aria-pressed={selected}
+                        aria-label={`${state === 'unknown' ? 'Unknown card' : `${def.name}, ${CARD_TYPE_LABEL[def.type]}, cost ${def.cost}`}, ${CODEX_STATE_LABEL[state]}`}
+                        onClick={() => pickCard(id)}
+                      >
+                        <span className="fg-codex-row__cost" aria-hidden="true">
+                          {state === 'unknown' ? '?' : def.cost}
+                        </span>
+                        <span className="fg-codex-row__el" style={{ color: info.color }} aria-hidden="true">
+                          {state === 'unknown' ? <Lock size={13} /> : <ElementIcon element={def.element} />}
+                        </span>
+                        <span className="fg-codex-row__text">
+                          <strong>{state === 'unknown' ? '???' : def.name}</strong>
+                          <small>
+                            {state === 'unknown'
+                              ? 'Unknown card'
+                              : `${CARD_TYPE_LABEL[def.type]} · ${CARD_RARITY_LABEL[def.rarity]}`}
+                          </small>
+                        </span>
+                        <span className={`fg-codex-badge is-${state}`}>{CODEX_STATE_LABEL[state]}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <aside ref={detailRef} className="fg-detail fg-codex__detail paper" aria-live="polite" aria-label="Card entry">
+              {selectedCardDef && selectedCardState !== 'unknown' ? (
+                <>
+                  <div className="fg-codex-detail__head">
+                    <span className="label">
+                      {CARD_TYPE_LABEL[selectedCardDef.type]} · {CARD_RARITY_LABEL[selectedCardDef.rarity]}
+                    </span>
+                    <h3>{selectedCardDef.name}</h3>
+                    <div className="fg-detail__chips">
+                      <span className="fg-el" style={{ background: selectedCardInfo.soft, borderColor: selectedCardInfo.color }}>
+                        <ElementIcon element={selectedCardDef.element} /> {selectedCardInfo.label}
+                      </span>
+                      <span className={`fg-codex-badge is-${selectedCardState}`}>{CODEX_STATE_LABEL[selectedCardState]}</span>
+                    </div>
+                  </div>
+                  <div className="fg-codex-detail__cards">
+                    <div className="fg-codex-detail__card">
+                      <span className="label">Base</span>
+                      <CardView cardId={selectedCardDef.id} />
+                    </div>
+                    <div className="fg-codex-detail__card">
+                      <span className="label">Upgrade preview</span>
+                      <CardView cardId={selectedCardDef.id} upgraded />
+                    </div>
+                  </div>
+                  <dl className="fg-codex-facts">
+                    <div>
+                      <dt>Base</dt>
+                      <dd>
+                        <strong>{selectedCardStats?.cost} Energy</strong> —{' '}
+                        <KeywordText text={selectedCardStats?.text ?? ''} />
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Upgraded</dt>
+                      <dd>
+                        {selectedCardHasUpgrade ? (
+                          <>
+                            <strong>{selectedCardUpgradedStats?.cost} Energy</strong> —{' '}
+                            <KeywordText text={selectedCardUpgradedStats?.text ?? ''} />
+                          </>
+                        ) : (
+                          'No upgrade changes this card.'
+                        )}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>In your decks</dt>
+                      <dd>
+                        {selectedCardCopies > 0
+                          ? `${selectedCardCopies} ${selectedCardCopies === 1 ? 'copy' : 'copies'} in saved climbs`
+                          : 'Not in a saved climb deck'}
+                      </dd>
+                    </div>
+                    {selectedCardDef.flavor ? (
+                      <div>
+                        <dt>Flavor</dt>
+                        <dd className="fg-codex-facts__flavor">{selectedCardDef.flavor}</dd>
+                      </div>
+                    ) : null}
+                  </dl>
+                </>
+              ) : (
+                <div className="fg-codex-detail__unknown">
+                  <span className="fg-codex-detail__lock" aria-hidden="true">
+                    <Lock size={22} />
+                  </span>
+                  <span className="label">Card entry</span>
+                  <h3>Unknown card</h3>
+                  <p>See this card in a battle, reward, shop or starter deck to reveal its full text and upgrade preview.</p>
+                </div>
+              )}
+            </aside>
+          </div>
+        ) : (
+          <div className="fg-codex" id="fg-panel-relics" role="tabpanel" aria-labelledby="fg-tab-relics">
+            <div className="fg-codex__list">
+              <div className="fg-codex__filters">
+                <label className="fg-search">
+                  <Search size={14} aria-hidden="true" />
+                  <span className="sr-only">Search held items</span>
+                  <input
+                    type="search"
+                    value={relicQuery}
+                    onChange={(event) => setRelicQuery(event.target.value)}
+                    placeholder="Search held items"
+                  />
+                </label>
+                <div className="fg-filter-row" role="group" aria-label="Filter held items by state">
+                  {CODEX_FILTERS.map((filter) => {
+                    const count = filter.id === 'all' ? RELIC_IDS.length : relicStateCounts[filter.id];
+                    return (
+                      <button
+                        key={filter.id}
+                        type="button"
+                        className={`fg-chip ${relicFilter === filter.id ? 'is-active' : ''}`}
+                        aria-pressed={relicFilter === filter.id}
+                        onClick={() => {
+                          sfx.play('click');
+                          setRelicFilter(filter.id);
+                        }}
+                      >
+                        {filter.label} <span>{count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              {filteredRelicIds.length === 0 ? (
+                <p className="fg-empty">No held items match this filter.</p>
+              ) : (
+                <div className="fg-codex__items">
+                  {filteredRelicIds.map((id) => {
+                    const def = RELICS[id];
+                    const state = codexState(ownedRelics, seenRelicSet, id);
+                    const selected = selectedRelicDef?.id === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        data-relic-id={id}
+                        data-state={state}
+                        className={`fg-codex-row ${selected ? 'is-selected' : ''} is-${state}`}
+                        aria-pressed={selected}
+                        aria-label={`${state === 'unknown' ? 'Unknown held item' : `${def.name}, ${RELIC_RARITY_LABEL[def.rarity]} held item`}, ${CODEX_STATE_LABEL[state]}`}
+                        onClick={() => pickRelic(id)}
+                      >
+                        <span className="fg-codex-row__icon" aria-hidden="true">
+                          {state === 'unknown' ? <Lock size={14} /> : <Sparkles size={14} />}
+                        </span>
+                        <span className="fg-codex-row__text">
+                          <strong>{state === 'unknown' ? '???' : def.name}</strong>
+                          <small>
+                            {state === 'unknown'
+                              ? 'Unknown held item'
+                              : `${RELIC_RARITY_LABEL[def.rarity]} · ${def.price} gold`}
+                          </small>
+                        </span>
+                        <span className={`fg-codex-badge is-${state}`}>{CODEX_STATE_LABEL[state]}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <aside ref={detailRef} className="fg-detail fg-codex__detail paper" aria-live="polite" aria-label="Held item entry">
+              {selectedRelicDef && selectedRelicState !== 'unknown' ? (
+                <>
+                  <div className="fg-codex-detail__head">
+                    <span className="label">{RELIC_RARITY_LABEL[selectedRelicDef.rarity]} held item</span>
+                    <h3>{selectedRelicDef.name}</h3>
+                    <div className="fg-detail__chips">
+                      <span className={`fg-codex-badge is-${selectedRelicState}`}>{CODEX_STATE_LABEL[selectedRelicState]}</span>
+                      <span className="fg-codex-detail__cost">{selectedRelicDef.price} gold</span>
+                    </div>
+                  </div>
+                  <p className="fg-detail__flavor">{selectedRelicDef.description}</p>
+                  <p className="fg-codex-detail__flavor">{selectedRelicDef.flavor}</p>
+                  <dl className="fg-codex-facts">
+                    <div>
+                      <dt>Effect</dt>
+                      <dd>{selectedRelicDef.description}</dd>
+                    </div>
+                    <div>
+                      <dt>Rarity</dt>
+                      <dd>{RELIC_RARITY_LABEL[selectedRelicDef.rarity]}</dd>
+                    </div>
+                    <div>
+                      <dt>In your bags</dt>
+                      <dd>
+                        {selectedRelicCopies === 0
+                          ? 'Not carried in a saved climb'
+                          : selectedRelicCopies === 1
+                            ? 'Carried in 1 saved climb'
+                            : `Carried in ${selectedRelicCopies} saved climbs`}
+                      </dd>
+                    </div>
+                  </dl>
+                </>
+              ) : (
+                <div className="fg-codex-detail__unknown">
+                  <span className="fg-codex-detail__lock" aria-hidden="true">
+                    <Lock size={22} />
+                  </span>
+                  <span className="label">Held item entry</span>
+                  <h3>Unknown held item</h3>
+                  <p>See this held item in a reward, shop, event or climb bag to reveal its effect and flavor.</p>
+                </div>
+              )}
+            </aside>
           </div>
         )}
       </div>

@@ -130,6 +130,9 @@ describe('climb log formatting', () => {
     expect(formatRunLogShareText({ ...base, won: true, floor: 26, summitLeg: 1, isDaily: false, dailyDate: undefined })).toContain(
       'Wildkin — Summit 1 WIN with Emberkit (Oath II) · 1,240 pts · Seed 21I3V9\nPlay:',
     );
+    expect(formatRunLogShareText({ ...base, assisted: true, dailyPractice: true })).toContain(
+      'Daily 2026-12-27 (practice) · Assisted',
+    );
   });
 });
 

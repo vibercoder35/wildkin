@@ -86,7 +86,7 @@ test('title shows new controls, custom seed starts a run, battle progress surviv
 
   const firstRun = await readRun(page);
   expect(firstRun).not.toBeNull();
-  expect(firstRun!.version).toBe(3);
+  expect(firstRun!.version).toBe(6);
   expect(firstRun!.summitLeg).toBe(0);
   expect(firstRun!.eventChoices).toEqual({});
   expect(firstRun!.oath).toBe(0);
@@ -144,15 +144,21 @@ test('title shows new controls, custom seed starts a run, battle progress surviv
   await expect(page.locator('.title-screen')).toBeVisible();
   await expect(page.locator('.title-continue')).toBeVisible();
 
+  await expect(page.locator('.title-slot')).toHaveCount(1);
   await page.locator('.title-seed-input').fill('TEST');
   await page.locator('.title-start').click();
-  const confirmDialog = page.getByRole('dialog', { name: 'Start a new expedition?' });
-  await expect(confirmDialog).toBeVisible();
-  await confirmDialog.getByRole('button', { name: /Replace run & start/i }).click();
+  // A second climb uses a free slot, so no replacement prompt appears.
+  await expect(page.getByRole('dialog', { name: 'All climb slots are full' })).toHaveCount(0);
   await expect(page.locator('.map-screen')).toBeVisible();
   await expect.poll(async () => (await readRun(page))?.seed).toBe(expectedSeed);
   const secondRun = await readRun(page);
+  expect(secondRun!.id).not.toBe(firstRun!.id);
   expect(JSON.stringify(secondRun!.map)).toBe(firstMap);
+  const savedSlots = await page.evaluate(
+    () => JSON.parse(localStorage.getItem('wildkin.runs.v1') ?? '[]') as Array<{ id: string }>,
+  );
+  expect(savedSlots).toHaveLength(2);
+  expect(savedSlots.some((slot) => slot.id === firstRun!.id)).toBe(true);
   expect(errors).toEqual([]);
 });
 
@@ -288,9 +294,11 @@ test('backup export and restore round trip', async ({ page }) => {
     version: number;
     meta: { bestScore: number; unlockedStarters: string[]; oathUnlocked: number };
     run: unknown;
+    runs: unknown[];
   };
   expect(parsed.format).toBe('wildkin-save');
-  expect(parsed.version).toBe(3);
+  expect(parsed.version).toBe(6);
+  expect(parsed.runs).toEqual([]);
   expect(parsed.meta.bestScore).toBe(777);
   expect(parsed.meta.oathUnlocked).toBe(3);
   expect(parsed.meta.unlockedStarters).toEqual(expect.arrayContaining(['emberkit', 'tidepaw', 'mossling', 'voltfin']));

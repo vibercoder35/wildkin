@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
+  Award,
   Check,
   Coins,
   Crown,
@@ -23,8 +24,14 @@ import { MonsterArt } from '../art/MonsterArt';
 import { OATH_RULES, oathLabel, oathRoman } from '../game/oath';
 import { getCardDef, getMonsterDef, ELEMENT_INFO } from '../game/rules';
 import { getClearedFloors, getResultFloor, getWardenDefeats } from '../game/run';
+import { getChallenge } from '../game/challenges';
+import { getDailyRule } from '../game/daily';
+import { getSummitBoonChoices, getSummitBoonName } from '../game/summit';
 import { formatSeed, formatShareText } from '../game/seed';
+import { isAssistedRun } from '../game/assists';
+import { getMilestoneDef } from '../game/milestones';
 import { MAX_SUMMIT_LEG, type MetaState, type RunState, type StartRunOptions } from '../game/types';
+import '../styles/followup-result.css';
 
 export interface ResultScreenProps {
   run: RunState;
@@ -32,10 +39,12 @@ export interface ResultScreenProps {
   onTitle: () => void;
   onNewRun: (starterId: string, options?: StartRunOptions) => void;
   onSummit: () => void;
+  /** Pick one Summit boon after a cleared Summit leg (wired to actions.chooseSummitBoon). */
+  onChooseBoon?: (boonId: string) => void;
 }
 
 /** End-of-run summary: victory or defeat, score breakdown and unlocks. */
-export function ResultScreen({ run, meta, onTitle, onNewRun, onSummit }: ResultScreenProps) {
+export function ResultScreen({ run, meta, onTitle, onNewRun, onSummit, onChooseBoon }: ResultScreenProps) {
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'error'>('idle');
   const copyTimerRef = useRef<number | null>(null);
 
@@ -47,7 +56,16 @@ export function ResultScreen({ run, meta, onTitle, onNewRun, onSummit }: ResultS
   const starterInfo = ELEMENT_INFO[starterDef.element];
   const scorer = run.party[0]?.speciesId ?? run.starterId;
   const score = run.score ?? 0;
-  const isBest = score > 0 && score >= meta.bestScore;
+  const assisted = isAssistedRun(run);
+  const archivedPractice = Boolean(run.dailyArchive);
+  const isBest = !run.dailyPractice && !assisted && score > 0 && score >= meta.bestScore;
+  const newMilestoneDefs = (run.newMilestones ?? [])
+    .map((id) => getMilestoneDef(id))
+    .filter((def): def is NonNullable<typeof def> => Boolean(def));
+  const challenge = getChallenge(run.challengeId);
+  const dailyRule = run.isDaily ? getDailyRule(run.dailyRuleId) : null;
+  const pendingBoon = Boolean(won && run.pendingSummitBoon && !summitCapped);
+  const boonChoices = pendingBoon ? getSummitBoonChoices(run) : [];
   const unlockedVoltfin = run.unlocks?.includes('voltfin') ?? false;
   const voltfin = getMonsterDef('voltfin');
   const voltfinInfo = ELEMENT_INFO[voltfin.element];
@@ -67,6 +85,8 @@ export function ResultScreen({ run, meta, onTitle, onNewRun, onSummit }: ResultS
     isDaily: run.isDaily,
     dailyDate: run.dailyDate,
     summitLeg,
+    assisted,
+    dailyPractice: Boolean(run.dailyPractice),
   });
 
   const heroKicker = won
@@ -121,6 +141,15 @@ export function ResultScreen({ run, meta, onTitle, onNewRun, onSummit }: ResultS
       label: wardenDefeats > 1 ? 'Wardens defeated' : 'Warden defeated',
       detail: wardenDefeats > 1 ? `${wardenDefeats} × 300` : 'Victory bonus',
       points: wardenDefeats * 300,
+    });
+  }
+  if (challenge) {
+    const baseTotal = breakdown.reduce((sum, row) => sum + row.points, 0);
+    breakdown.push({
+      icon: Trophy,
+      label: `${challenge.name} challenge`,
+      detail: challenge.bonusLabel,
+      points: Math.max(0, score - baseTotal),
     });
   }
 
@@ -201,8 +230,39 @@ export function ResultScreen({ run, meta, onTitle, onNewRun, onSummit }: ResultS
               {starterDef.name} · Seed {formatSeed(run.seed)}
               {oathRank > 0 ? ` · ${oathLabel(oathRank)}` : ''}
               {run.isDaily && run.dailyDate ? ` · Daily ${run.dailyDate}` : ''}
+              {run.isDaily && run.dailyPractice ? ' (Practice)' : ''}
+              {challenge ? ` · ${challenge.name}` : ''}
               {isSummit ? ` · Summit ${summitLeg}` : ''}
             </span>
+            {dailyRule ? (
+              <span className="result-score__meta">
+                Daily rule: <strong>{dailyRule.name}</strong> — {dailyRule.description}
+              </span>
+            ) : null}
+            {challenge ? (
+              <span className="result-score__meta">
+                Challenge: <strong>{challenge.name}</strong> — {challenge.description} ({challenge.bonusLabel})
+              </span>
+            ) : null}
+            {assisted ? (
+              <span className="result-score__meta result-score__meta--assist">
+                Assisted run — no records, best scores or unlocks changed.
+              </span>
+            ) : null}
+            {archivedPractice ? (
+              <span className="result-score__meta result-score__meta--archive">
+                Daily archive practice — streaks, records and attempts were not changed.
+              </span>
+            ) : run.dailyPractice ? (
+              <span className="result-score__meta">
+                Practice attempt — this Daily was already scored today, so no records changed.
+              </span>
+            ) : null}
+            {run.summitBoons && run.summitBoons.length > 0 ? (
+              <span className="result-score__meta">
+                Summit boons: {run.summitBoons.map((id) => getSummitBoonName(id)).join(', ')}
+              </span>
+            ) : null}
             <span className="result-score__meta">
               {meta.runsWon} win{meta.runsWon === 1 ? '' : 's'} in {meta.runsPlayed} run{meta.runsPlayed === 1 ? '' : 's'}
             </span>
@@ -303,6 +363,60 @@ export function ResultScreen({ run, meta, onTitle, onNewRun, onSummit }: ResultS
           </section>
         </div>
 
+        {newMilestoneDefs.length > 0 ? (
+          <section className="surface result-milestones" aria-label="Milestones unlocked">
+            <h2 className="panel-heading">Milestones unlocked</h2>
+            <p className="result-milestones__intro">
+              New local milestones reached. Pick one of these profile titles to wear in the Field Guide.
+            </p>
+            <ul className="result-milestones__list">
+              {newMilestoneDefs.map((def) => (
+                <li key={def.id} className="result-milestone" data-milestone-id={def.id}>
+                  <span className="result-milestone__icon" aria-hidden="true">
+                    <Award size={17} />
+                  </span>
+                  <span className="result-milestone__body">
+                    <strong>{def.name}</strong>
+                    <small>{def.description}</small>
+                    <span className="result-milestone__title">Title: {def.title}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
+        {pendingBoon ? (
+          <section className="surface result-breakdown" aria-label="Choose a Summit boon">
+            <h2 className="panel-heading">Choose a Summit boon</h2>
+            <p className="result-flavor">
+              Summit {summitLeg} is cleared. Pick one bonus before you climb into Summit {summitLeg + 1}.
+            </p>
+            <div className="result-boons" style={{ display: 'grid', gap: '0.6rem', marginTop: '0.75rem' }}>
+              {boonChoices.map((boon) => (
+                <button
+                  key={boon.id}
+                  type="button"
+                  className="btn btn-ghost"
+                  disabled={!onChooseBoon}
+                  onClick={() => {
+                    if (!onChooseBoon) return;
+                    sfx.play('relic');
+                    onChooseBoon(boon.id);
+                  }}
+                  style={{ justifyContent: 'flex-start', textAlign: 'left', whiteSpace: 'normal', height: 'auto', padding: '0.7rem 0.9rem' }}
+                >
+                  <span>
+                    <strong>{boon.name}</strong>
+                    <br />
+                    <small>{boon.description}</small>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
+        ) : null}
+
         {unlockedVoltfin ? (
           <section className="result-unlock paper anim-pop" aria-label="New starter unlocked: Voltfin">
             <div
@@ -396,7 +510,7 @@ export function ResultScreen({ run, meta, onTitle, onNewRun, onSummit }: ResultS
             className="btn btn-ghost result-replay"
             onClick={() => {
               sfx.play('click');
-              onNewRun(run.starterId, { seed: run.seed, oath: oathRank });
+              onNewRun(run.starterId, { seed: run.seed, oath: oathRank, challengeId: run.challengeId ?? null });
             }}
           >
             <RotateCcw size={17} aria-hidden="true" />
@@ -418,24 +532,29 @@ export function ResultScreen({ run, meta, onTitle, onNewRun, onSummit }: ResultS
             <button
               type="button"
               className="btn btn-primary btn-lg result-summit"
+              disabled={pendingBoon || !onSummit}
               onClick={() => {
                 sfx.play('click');
                 onSummit();
               }}
-              aria-label={`Keep climbing into Summit ${summitLeg + 1}`}
+              aria-label={pendingBoon ? 'Pick a Summit boon first' : `Keep climbing into Summit ${summitLeg + 1}`}
             >
               <Crown size={19} aria-hidden="true" />
-              Keep climbing · Summit {summitLeg + 1}
+              {pendingBoon ? 'Pick a Summit boon first' : `Keep climbing · Summit ${summitLeg + 1}`}
               <ArrowRight size={18} aria-hidden="true" />
             </button>
           ) : null}
         </div>
         <p className="result-footnote">
-          {isSummit
-            ? summitCapped
-              ? `Summit ${MAX_SUMMIT_LEG} cleared — the true top of the Spire.`
-              : 'Your Summit record is saved on this device. The climb always has one more floor.'
-            : 'Your score and unlocks are saved on this device. The Spire is always here for another climb.'}
+          {assisted
+            ? 'Assisted run — kept in the climb log only. Records, best scores and unlocks were not changed.'
+            : archivedPractice
+              ? 'Daily archive practice — streaks, records and attempts were not changed.'
+              : isSummit
+                ? summitCapped
+                  ? `Summit ${MAX_SUMMIT_LEG} cleared — the true top of the Spire.`
+                  : 'Your Summit record is saved on this device. The climb always has one more floor.'
+                : 'Your score and unlocks are saved on this device. The Spire is always here for another climb.'}
         </p>
       </main>
     </div>

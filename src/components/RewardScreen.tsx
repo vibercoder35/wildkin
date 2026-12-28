@@ -1,17 +1,38 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, Check, Coins, Heart, Sparkles } from 'lucide-react';
+import { ArrowRight, Check, Coins, Heart, PawPrint, Sparkles } from 'lucide-react';
 import { sfx } from '../audio/sound';
 import { ElementIcon } from '../art/ElementIcon';
 import { MonsterArt } from '../art/MonsterArt';
 import { RelicArt } from '../art/RelicArt';
+import { MONSTERS } from '../data/monsters';
 import { getCardDef, getMonsterDef, getRelicDef, ELEMENT_INFO } from '../game/rules';
+import {
+  BOND_CARD_LEVEL,
+  BOND_EVOLVED_LEVEL,
+  BOND_LEVEL_DESCRIPTIONS,
+  BOND_LEVEL_NAMES,
+  BOND_THRESHOLDS,
+  getBondProgress,
+  getEvolvedMonsterName,
+} from '../game/progression';
+import {
+  getRequestDef,
+  getRequestOwnerName,
+  getRequestProgressText,
+} from '../game/requests';
+import type { MetaState } from '../game/types';
 import type { RunScreenProps } from './ScreenProps';
 import { CardView } from './CardView';
 import { keywordHelpSuffix } from './KeywordText';
 import { RunHud } from './RunHud';
 
+export interface RewardScreenProps extends RunScreenProps {
+  /** Meta bond totals, used to show live bond progress on the reward screen. */
+  meta?: MetaState;
+}
+
 /** Post-battle rewards: plunder, new bonds, relic drops and a 3-card draft. */
-export function RewardScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu }: RunScreenProps) {
+export function RewardScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu, meta }: RewardScreenProps) {
   const reward = run.reward;
   const [picked, setPicked] = useState<string | null>(null);
   const rewardNodeId = reward?.nodeId ?? '';
@@ -41,6 +62,42 @@ export function RewardScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
   const pickedDef = picked ? getCardDef(picked) : null;
   const chosenDef = reward.chosenCardId ? getCardDef(reward.chosenCardId) : null;
   const cardChoiceMade = reward.cardChoiceMade;
+
+  /* ---- Visible bond growth and Wildkin requests ---- */
+  const bondLevelUps = run.bondLevelUps ?? [];
+  const hasBondTotals = Boolean(meta?.bonds);
+  const recentBondEntries = Object.entries(run.recentBondGains ?? {}).flatMap(([speciesId, amount]) => {
+    const def = MONSTERS[speciesId];
+    if (!def || amount <= 0) return [];
+    // Prefer live meta totals. If the shell has not supplied meta yet, fall back
+    // to the level reached in this run so the level-up still reads correctly.
+    let totalPoints: number;
+    if (hasBondTotals) {
+      totalPoints = meta?.bonds?.[speciesId] ?? 0;
+    } else {
+      const snapshotLevel = run.bondLevels?.[speciesId] ?? 0;
+      const runLevel = bondLevelUps
+        .filter((entry) => entry.speciesId === speciesId)
+        .reduce((best, entry) => Math.max(best, entry.toLevel), 0);
+      const level = Math.max(0, Math.min(BOND_THRESHOLDS.length - 1, Math.max(snapshotLevel, runLevel)));
+      totalPoints = BOND_THRESHOLDS[level];
+    }
+    const progress = getBondProgress(totalPoints);
+    const pct = progress.maxLevel
+      ? 100
+      : Math.max(0, Math.min(100, Math.round((progress.current / Math.max(1, progress.next ?? 1)) * 100)));
+    return [{ speciesId, def, amount: Math.floor(amount), totalPoints, progress, pct, hasTotals: hasBondTotals }];
+  });
+  const showBondPanel = recentBondEntries.length > 0 || bondLevelUps.length > 0;
+  const requestResult = reward.requestResult ?? null;
+  const activeRequest = run.requests?.active ?? null;
+  const activeRequestDef = activeRequest ? getRequestDef(activeRequest.defId) : null;
+  const requestResultSpecies = requestResult
+    ? MONSTERS[requestResult.speciesId]?.name ?? requestResult.speciesId
+    : '';
+  const activeRequestPct = activeRequest
+    ? Math.max(0, Math.min(100, Math.round((activeRequest.progress / Math.max(1, activeRequest.target)) * 100)))
+    : 0;
 
   const handleTake = () => {
     if (!picked) return;
@@ -130,6 +187,159 @@ export function RewardScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
                 </div>
               </div>
             </div>
+          </section>
+        ) : null}
+
+        {showBondPanel ? (
+          <section className="reward-bonds surface anim-rise" aria-label="Bond growth">
+            <div className="reward-bonds__head">
+              <span className="reward-bonds__icon" aria-hidden="true">
+                <Sparkles size={19} />
+              </span>
+              <div>
+                <span className="label" style={{ color: '#f6c453' }}>
+                  Bond growth
+                </span>
+                <h2>Bonds grow</h2>
+                <p>Fighting beside your wildkin builds trust. Higher bonds unlock stronger signature cards and new forms in future runs.</p>
+              </div>
+            </div>
+
+            {bondLevelUps.length > 0 ? (
+              <div className="reward-bond-ups" role="status">
+                {bondLevelUps.map((up, index) => {
+                  const def = MONSTERS[up.speciesId];
+                  if (!def) return null;
+                  const level = Math.max(0, Math.min(BOND_LEVEL_NAMES.length - 1, up.toLevel));
+                  return (
+                    <div
+                      key={`${up.speciesId}-${up.fromLevel}-${up.toLevel}-${index}`}
+                      className="reward-bond-up"
+                      data-species-id={up.speciesId}
+                      data-bond-level={level}
+                    >
+                      <span className="reward-bond-up__icon" aria-hidden="true">
+                        <Sparkles size={15} />
+                      </span>
+                      <div className="reward-bond-up__body">
+                        <strong>
+                          {def.name} reached {BOND_LEVEL_NAMES[level]}!
+                        </strong>
+                        <p>{BOND_LEVEL_DESCRIPTIONS[level]}</p>
+                        {level === BOND_CARD_LEVEL ? (
+                          <small>Future runs start with {def.name}’s signature cards upgraded.</small>
+                        ) : null}
+                        {level >= BOND_EVOLVED_LEVEL ? (
+                          <small>
+                            New look unlocked: {getEvolvedMonsterName(def)} — shown in the Field Guide and title screen.
+                          </small>
+                        ) : null}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : null}
+
+            {recentBondEntries.length > 0 ? (
+              <ul className="reward-bond-list">
+                {recentBondEntries.map(({ speciesId, def, amount, totalPoints, progress, pct, hasTotals }) => {
+                  const info = ELEMENT_INFO[def.element];
+                  return (
+                    <li key={speciesId} className="reward-bond" data-species-id={speciesId}>
+                      <span
+                        className="reward-bond__art"
+                        style={{ background: `radial-gradient(circle at 50% 42%, ${info.soft}, ${info.color}55 68%, transparent 90%)` }}
+                        aria-hidden="true"
+                      >
+                        <MonsterArt monsterId={def.id} />
+                      </span>
+                      <div className="reward-bond__body">
+                        <div className="reward-bond__top">
+                          <strong>{def.name}</strong>
+                          <span className="reward-bond__gain">+{amount} bond</span>
+                          <span className="reward-bond__level">
+                            {progress.levelName}
+                            {progress.maxLevel ? ' · max' : ` · ${progress.current}/${progress.next} to next`}
+                          </span>
+                        </div>
+                        <div
+                          className="reward-bond__bar"
+                          role="progressbar"
+                          aria-label={`${def.name} bond progress`}
+                          aria-valuemin={0}
+                          aria-valuemax={progress.maxLevel ? 1 : progress.next ?? 1}
+                          aria-valuenow={progress.maxLevel ? 1 : progress.current}
+                        >
+                          <span style={{ width: `${pct}%` }} />
+                        </div>
+                        <span className="reward-bond__total">
+                          {!hasTotals
+                            ? `Bond Lv ${progress.level} reached`
+                            : progress.maxLevel
+                              ? `${totalPoints} bond points · max level`
+                              : `${totalPoints} bond points in total`}
+                        </span>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : null}
+          </section>
+        ) : null}
+
+        {requestResult || (activeRequest && activeRequestDef) ? (
+          <section
+            className={`reward-request ${requestResult ? 'is-complete' : 'is-active'}`}
+            aria-label={requestResult ? 'Wildkin request complete' : 'Wildkin request'}
+          >
+            {requestResult ? (
+              <>
+                <span className="reward-request__icon" aria-hidden="true">
+                  <PawPrint size={20} />
+                </span>
+                <div className="reward-request__body">
+                  <span className="label">Wildkin request complete</span>
+                  <h3>
+                    {requestResultSpecies}: {requestResult.title}
+                  </h3>
+                  <p>Reward claimed — {requestResult.rewardText}.</p>
+                </div>
+                <span className="reward-request__badge">
+                  <Check size={13} strokeWidth={3} aria-hidden="true" /> Complete
+                </span>
+              </>
+            ) : activeRequest && activeRequestDef ? (
+              <>
+                <span className="reward-request__icon" aria-hidden="true">
+                  <PawPrint size={20} />
+                </span>
+                <div className="reward-request__body">
+                  <span className="label">Wildkin request · in progress</span>
+                  <h3>
+                    {getRequestOwnerName(activeRequestDef)}: {activeRequestDef.title}
+                  </h3>
+                  <p>
+                    {activeRequestDef.description} <strong>Reward: {activeRequestDef.rewardLabel}.</strong>
+                  </p>
+                  <div className="reward-request__progress-row">
+                    <div
+                      className="reward-request__bar"
+                      role="progressbar"
+                      aria-label="Wildkin request progress"
+                      aria-valuemin={0}
+                      aria-valuemax={activeRequest.target}
+                      aria-valuenow={Math.min(activeRequest.target, activeRequest.progress)}
+                    >
+                      <span style={{ width: `${activeRequestPct}%` }} />
+                    </div>
+                    <span className="reward-request__count">{getRequestProgressText(activeRequest)}</span>
+                  </div>
+                  <small>Progress resets each battle. Win a battle with the goal met to claim the reward.</small>
+                </div>
+              </>
+            ) : null}
           </section>
         ) : null}
 

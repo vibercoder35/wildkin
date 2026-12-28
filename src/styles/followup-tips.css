@@ -1,0 +1,175 @@
+/* Contextual first-time tips and the Helpful tips setting. */
+
+.first-tip {
+  position: fixed;
+  top: max(4.3rem, calc(var(--safe-top) + 3.75rem));
+  left: 50%;
+  z-index: 80;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: min(470px, calc(100vw - 1rem));
+  padding: 10px 11px 10px 10px;
+  border-radius: 16px;
+  border: 1.5px solid rgba(246, 196, 83, 0.5);
+  background: linear-gradient(180deg, #254236 0%, #13271f 100%);
+  color: #fff3d8;
+  box-shadow: 0 4px 0 rgba(4, 13, 10, 0.45), 0 16px 34px rgba(0, 0, 0, 0.42);
+  animation: first-tip-in 0.22s ease both;
+  pointer-events: auto;
+}
+
+@keyframes first-tip-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -8px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+.first-tip__icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  border: 1px solid rgba(246, 196, 83, 0.38);
+  background: rgba(246, 196, 83, 0.16);
+  color: #ffe3a3;
+}
+
+.first-tip__body {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: grid;
+  gap: 3px;
+}
+
+.first-tip__title {
+  font-family: var(--font-display);
+  font-size: 0.96rem;
+  font-weight: 750;
+  line-height: 1.2;
+  color: #fff7e6;
+}
+
+.first-tip__text {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: rgba(245, 234, 208, 0.82);
+}
+
+.first-tip__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 8px;
+  margin-top: 4px;
+}
+
+.first-tip__got {
+  min-height: 32px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(246, 196, 83, 0.62);
+  background: linear-gradient(180deg, #f6c453, #d99a29);
+  color: #23180a;
+  font-size: 0.76rem;
+  font-weight: 900;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.first-tip__got:hover {
+  filter: brightness(1.06);
+}
+
+.first-tip__disable {
+  min-height: 32px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(245, 234, 208, 0.68);
+  font-size: 0.72rem;
+  font-weight: 800;
+  line-height: 1;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.first-tip__disable:hover {
+  color: #fff3d8;
+}
+
+.first-tip__got:focus-visible,
+.first-tip__disable:focus-visible {
+  outline: 2px solid #ffe3a3;
+  outline-offset: 2px;
+}
+
+@media (max-width: 640px) {
+  .first-tip {
+    top: max(3.5rem, calc(var(--safe-top) + 3.1rem));
+    padding: 8px 9px;
+    gap: 8px;
+    border-radius: 14px;
+  }
+  .first-tip__icon {
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+  }
+  .first-tip__title {
+    font-size: 0.9rem;
+  }
+  .first-tip__text {
+    font-size: 0.74rem;
+    line-height: 1.34;
+  }
+  .first-tip__got,
+  .first-tip__disable {
+    min-height: 30px;
+  }
+}
+
+.game-reduced-motion .first-tip {
+  animation: none;
+}
+
+/* Assist notice in the in-run menu. */
+.menu-rules--assist {
+  border-color: rgba(130, 207, 255, 0.34);
+  background: rgba(86, 184, 240, 0.09);
+}
+
+.menu-rules--assist .menu-rules__title {
+  color: #b9e8ff;
+}
+
+.menu-rules--request {
+  border-color: rgba(246, 196, 83, 0.3);
+  background: rgba(246, 196, 83, 0.07);
+}
+
+.menu-rules__line + .menu-rules__line {
+  margin-top: 4px;
+}
+
+.hud-badge--assist {
+  border-color: rgba(130, 207, 255, 0.45);
+  background: rgba(86, 184, 240, 0.16);
+  color: #cdeeff;
+}
+
+.hud-badges {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}

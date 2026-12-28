@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { createRun } from '../src/game/run';
+import { createRun, selectNode } from '../src/game/run';
 import type { GameMap, RunState } from '../src/game/types';
 
 const RUN_KEY = 'wildkin.run.v1';
@@ -242,13 +242,9 @@ test('climb log, Oath records, Daily streak, copy, and replay work', async ({ pa
     `${today}: Floor 7 with Mossling, 420 points`,
   );
 
-  // Replay asks before replacing the active run, then starts the logged seed/starter/Oath.
+  // Replay starts in a free climb slot, keeping the earlier climb, and uses the logged seed/starter/Oath.
   await winRow.getByRole('button', { name: 'Replay seed 21I3V9 with Emberkit at Oath II' }).click();
-  const replaceDialog = page.getByRole('dialog', { name: 'Replace your climb with this replay?' });
-  await expect(replaceDialog).toBeVisible();
-  await expect(replaceDialog).toContainText('seed 21I3V9');
-  await expect(replaceDialog).toContainText('Oath II');
-  await replaceDialog.getByRole('button', { name: /Replace & replay/i }).click();
+  await expect(page.getByRole('dialog', { name: 'Replace your climb with this replay?' })).toHaveCount(0);
   await expect(page.locator('.map-screen')).toBeVisible();
   await expect.poll(async () => (await readRun(page))?.seed).toBe(123456789);
   const replayed = await readRun(page);
@@ -256,6 +252,11 @@ test('climb log, Oath records, Daily streak, copy, and replay work', async ({ pa
   expect(replayed?.oath).toBe(2);
   expect(replayed?.summitLeg).toBe(0);
   expect(replayed?.id).not.toBe(initialRun!.id);
+  const savedSlots = await page.evaluate(
+    () => JSON.parse(localStorage.getItem('wildkin.runs.v1') ?? '[]') as Array<{ id: string }>,
+  );
+  expect(savedSlots).toHaveLength(2);
+  expect(savedSlots.some((slot) => slot.id === initialRun!.id)).toBe(true);
   expect(errors).toEqual([]);
 });
 
@@ -468,9 +469,17 @@ test('keyword buttons work from the keyboard and Escape only closes the tip', as
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Close dialog' })).toBeFocused();
 
-  // Tab reaches the first keyword as a real button.
-  await page.keyboard.press('Tab');
+  // Keyboard Tab moves through the deck filters and reaches the first keyword as a real button.
   const keyword = dialog.locator('button.kw').first();
+  let reachedKeyword = false;
+  for (let step = 0; step < 60; step += 1) {
+    await page.keyboard.press('Tab');
+    if (await keyword.evaluate((el) => el === document.activeElement)) {
+      reachedKeyword = true;
+      break;
+    }
+  }
+  expect(reachedKeyword).toBe(true);
   await expect(keyword).toBeFocused();
   await expect(keyword).toHaveText('Switch');
 
@@ -594,5 +603,267 @@ test('title keeps Start in view at 1280x800 when Oath is unlocked and today has 
     expect(box!.y, label).toBeGreaterThanOrEqual(0);
     expect(box!.y + box!.height, label).toBeLessThanOrEqual(viewport.height);
   }
+  expect(errors).toEqual([]);
+});
+
+test('three climb slots, active rule badges, full-slot replacement, and backups keep every climb', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const runsKey = 'wildkin.runs.v1';
+  const activeKey = 'wildkin.active-run.v1';
+  const today = utcDateKey(0);
+  const first = createRun('emberkit', { seed: 111, oath: 2, isDaily: true, dailyDate: today });
+  const second = createRun('tidepaw', { seed: 222 });
+  const third = createRun('mossling', { seed: 333 });
+
+  await page.goto('/');
+  await page.evaluate(
+    ({ first, second, third, runsKey, activeKey, runKey, metaKey }) => {
+      localStorage.clear();
+      localStorage.setItem(
+        metaKey,
+        JSON.stringify({ unlockedStarters: ['emberkit', 'tidepaw', 'mossling', 'voltfin'], oathUnlocked: 2, lastStarterId: 'emberkit' }),
+      );
+      localStorage.setItem(runsKey, JSON.stringify([first, second, third]));
+      localStorage.setItem(activeKey, first.id);
+      localStorage.setItem(runKey, JSON.stringify(first));
+    },
+    { first, second, third, runsKey, activeKey, runKey: RUN_KEY, metaKey: META_KEY },
+  );
+  await page.reload();
+  await expect(page.locator('.map-screen')).toBeVisible();
+
+  // Active Oath and Daily badges show in the run header, with full rules in the menu.
+  await expect(page.locator('.hud-badge--oath')).toContainText('Oath II');
+  await expect(page.locator('.hud-badge--daily')).toContainText('Daily');
+  const future = page.locator('.map-node.is-future').last();
+  await future.click();
+  await expect(page.locator('.map-stop h2')).not.toHaveText('Choose your path');
+  await expect(page.locator('.map-stop__hint')).not.toContainText('not connected');
+  await expect(page.locator('.map-route').first()).toBeVisible();
+
+  await page.locator('button[aria-label="Open menu"]').click();
+  const menu = page.getByRole('dialog', { name: 'Menu' });
+  const oathRules = menu.getByLabel('Active Oath rules');
+  await expect(oathRules).toContainText('Oath II');
+  await expect(oathRules).toContainText('Thick Hide');
+  await expect(oathRules).toContainText('Thin Air');
+  await expect(menu.getByLabel('Daily Spire active')).toContainText('Shared seed');
+  await menu.getByRole('button', { name: /Save & return to title/i }).click();
+  await expect(page.locator('.title-screen')).toBeVisible();
+  await expect(page.locator('.title-slot')).toHaveCount(3);
+  await expect(page.locator('.title-continue h2')).toContainText('Emberkit');
+
+  // Backups include all three climbs.
+  await page.locator('.title-backup').click();
+  const backup = page.getByRole('dialog', { name: 'Back up & restore' });
+  const code = await backup.locator('.backup-export-text').inputValue();
+  const payload = JSON.parse(code) as {
+    version: number;
+    run: { id: string } | null;
+    runs: Array<{ id: string; starterId: string }>;
+  };
+  expect(payload.version).toBe(6);
+  expect(payload.runs.map((run) => run.starterId)).toEqual(['emberkit', 'tidepaw', 'mossling']);
+  expect(payload.run?.id).toBe(first.id);
+  await page.keyboard.press('Escape');
+  await expect(backup).toBeHidden();
+  await expect(page.locator('.title-backup')).toBeFocused();
+
+  // Starter opening deck and signature cards open in full, and focus returns to the trigger.
+  const fullDeckButton = page.getByRole('button', { name: /View full opening deck and signature cards for Emberkit/ });
+  await fullDeckButton.click();
+  const deckDialog = page.getByRole('dialog', { name: /Emberkit · opening deck/ });
+  await expect(deckDialog.locator('.starter-deck-row')).toHaveCount(6);
+  await expect(deckDialog.locator('.starter-deck-row').first()).toContainText('×2');
+  await expect(deckDialog.locator('.starter-sig-grid .wk-card')).toHaveCount(4);
+  await page.keyboard.press('Escape');
+  await expect(deckDialog).toBeHidden();
+  await expect(fullDeckButton).toBeFocused();
+
+  // Pick another slot and continue that climb.
+  await page.locator('.title-slot__main', { hasText: 'Tidepaw' }).click();
+  await expect(page.locator('.title-continue h2')).toContainText('Tidepaw');
+  await page.locator('.title-continue').getByRole('button', { name: /Continue climb/i }).click();
+  await expect(page.locator('.map-screen')).toBeVisible();
+  await expect.poll(async () => (await readRun(page))?.seed).toBe(222);
+  await expect(page.locator('.hud-badge--oath')).toHaveCount(0);
+
+  // Abandon one slot from the title screen, then fill the free slot with a new climb.
+  await page.locator('button[aria-label="Open menu"]').click();
+  await page.getByRole('dialog', { name: 'Menu' }).getByRole('button', { name: /Save & return to title/i }).click();
+  await expect(page.locator('.title-screen')).toBeVisible();
+  await expect(page.locator('.title-continue h2')).toContainText('Tidepaw');
+  await page.getByRole('button', { name: /Abandon saved climb: Mossling/ }).click();
+  const deleteDialog = page.getByRole('dialog', { name: 'Abandon saved climb?' });
+  await deleteDialog.getByRole('button', { name: 'Abandon climb' }).click();
+  await expect(page.locator('.title-slot')).toHaveCount(2);
+
+  await page.locator('.title-start').click();
+  await expect(page.locator('.map-screen')).toBeVisible();
+  await expect
+    .poll(async () => page.evaluate((key) => (JSON.parse(localStorage.getItem(key) ?? '[]') as unknown[]).length, runsKey))
+    .toBe(3);
+  const freeSlotRun = await readRun(page);
+  expect(freeSlotRun).not.toBeNull();
+  const freeSlotSeed = freeSlotRun!.seed;
+
+  // With every slot full, a new run asks before replacing the selected climb.
+  await page.locator('button[aria-label="Open menu"]').click();
+  await page.getByRole('dialog', { name: 'Menu' }).getByRole('button', { name: /Save & return to title/i }).click();
+  await expect(page.locator('.title-slot')).toHaveCount(3);
+  await page.locator('.title-slot__main', { hasText: 'Tidepaw' }).click();
+  await page.locator('.title-start').click();
+  const fullDialog = page.getByRole('dialog', { name: 'All climb slots are full' });
+  await expect(fullDialog).toContainText('Tidepaw');
+  await fullDialog.getByRole('button', { name: /Replace climb & start/i }).click();
+  await expect(page.locator('.map-screen')).toBeVisible();
+  const afterReplace = await page.evaluate(
+    (key) => JSON.parse(localStorage.getItem(key) ?? '[]') as Array<{ seed: number }>,
+    runsKey,
+  );
+  expect(afterReplace).toHaveLength(3);
+  expect(afterReplace.some((run) => run.seed === 222)).toBe(false);
+  expect(afterReplace.some((run) => run.seed === 333)).toBe(false);
+  expect(afterReplace.some((run) => run.seed === 111)).toBe(true);
+  expect(afterReplace.some((run) => run.seed === freeSlotSeed)).toBe(true);
+
+  // Restoring the earlier backup brings all three climbs back.
+  await page.locator('button[aria-label="Open menu"]').click();
+  await page.getByRole('dialog', { name: 'Menu' }).getByRole('button', { name: /Save & return to title/i }).click();
+  await expect(page.locator('.title-screen')).toBeVisible();
+  await page.locator('.title-backup').click();
+  const restoreBackup = page.getByRole('dialog', { name: 'Back up & restore' });
+  await restoreBackup.locator('.backup-import-text').fill(code);
+  await restoreBackup.locator('.backup-restore').click();
+  await restoreBackup.locator('.backup-confirm-yes').click();
+  await expect(restoreBackup.getByRole('status')).toContainText('Save restored');
+  const restoredRuns = await page.evaluate(
+    (key) => JSON.parse(localStorage.getItem(key) ?? '[]') as Array<{ seed: number }>,
+    runsKey,
+  );
+  expect(restoredRuns.map((run) => run.seed)).toEqual([111, 222, 333]);
+  await page.keyboard.press('Escape');
+  await expect(restoreBackup).toBeHidden();
+  await expect(page.locator('.title-slot')).toHaveCount(3);
+  expect(errors).toEqual([]);
+});
+
+test('battle previews, pile and Scout viewers, keyboard play, HP marks, and deck review work', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const battleRun = selectNode(createRun('emberkit', { seed: 777 }), 'n-0-0').run;
+  await loadState(page, { run: battleRun });
+  await expect(page.locator('.battle-screen')).toBeVisible();
+  await expect(page.locator('.hand-card').first()).toBeVisible();
+
+  // Wild enemy HP bar marks the catch threshold, and both upcoming enemy moves are shown.
+  await expect(page.locator('.enemy-info .hp-bar__mark--catch')).toContainText('Catch 30%');
+  await expect(page.locator('.enemy-info .hp-bar__mark--catch')).toHaveAttribute('data-mark-percent', '30');
+  await expect(page.locator('.intent-next__item')).toHaveCount(2);
+
+  // Pile viewer is grouped, hides draw order, traps Tab, and restores focus to its trigger.
+  const drawButton = page.locator('.pile-wrap--left');
+  await drawButton.click();
+  const drawDialog = page.getByRole('dialog', { name: /Draw pile/ });
+  await expect(drawDialog).toBeVisible();
+  await expect(drawDialog.locator('.pile-view__order')).toContainText('Draw order hidden');
+  await expect(drawDialog.locator('.pile-group').first()).toBeVisible();
+  await expect(drawDialog.getByRole('button', { name: 'Close dialog' })).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  expect(await page.evaluate(() => Boolean(document.activeElement?.closest('[role="dialog"]')))).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(drawDialog).toBeHidden();
+  await expect(drawButton).toBeFocused();
+
+  // Keyboard shortcuts open the pile, Scout, and keys dialogs.
+  await page.keyboard.press('d');
+  await expect(drawDialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(drawDialog).toBeHidden();
+  await page.keyboard.press('s');
+  const scout = page.getByRole('dialog', { name: /Scout ·/ });
+  await expect(scout).toBeVisible();
+  await expect(scout.locator('.scout-destination')).toContainText(/party|reserve/i);
+  await expect(scout.locator('.scout-cards .wk-card')).toHaveCount(4);
+  await page.keyboard.press('Escape');
+  await expect(scout).toBeHidden();
+  await page.keyboard.press('k');
+  const keysDialog = page.getByRole('dialog', { name: 'Battle keys' });
+  await expect(keysDialog).toBeVisible();
+  await expect(keysDialog.locator('dt')).toHaveCount(10);
+  await page.keyboard.press('Escape');
+  await expect(keysDialog).toBeHidden();
+
+  // Number keys select, the preview shows real results, and P plays the selected card.
+  const playableIndex = await page
+    .locator('.hand-card')
+    .evaluateAll((els) => els.findIndex((el) => el.classList.contains('is-playable')));
+  expect(playableIndex).toBeGreaterThanOrEqual(0);
+  await page.keyboard.press(String(playableIndex + 1));
+  await expect(page.locator('.hand-card').nth(playableIndex)).toHaveClass(/is-selected/);
+  await expect(page.locator('.dock-preview')).toBeVisible();
+  await page.keyboard.press('p');
+  await expect.poll(async () => (await readRun(page))?.battle?.cardsPlayed ?? 0).toBeGreaterThan(0);
+
+  // Deck review groups copies, previews upgrades, filters, and restores focus on close.
+  const deckButton = page.getByRole('button', { name: /Open deck/ });
+  await deckButton.click();
+  const deckDialog = page.getByRole('dialog', { name: /Your deck/ });
+  await expect(deckDialog).toBeVisible();
+  const emberGroup = deckDialog.locator('.deck-group[data-card-id="ember_pounce"]');
+  await expect(emberGroup).toHaveAttribute('data-count', '2');
+  await expect(emberGroup.locator('.deck-group__count')).toHaveText('×2');
+  await emberGroup.locator('.deck-upgrade-preview').click();
+  await expect(deckDialog.locator('.deck-group--previewing')).toContainText('Upgrade preview');
+  await expect(deckDialog.locator('.deck-group--previewing .wk-card.is-upgraded')).toBeVisible();
+  await deckDialog.locator('select').nth(0).selectOption('attack');
+  await expect(deckDialog.locator('.deck-result-count')).toContainText('Showing');
+  await expect(deckDialog.locator('.deck-group[data-card-id="capture_orb"]')).toHaveCount(0);
+  await deckDialog.getByRole('button', { name: /Clear filters/i }).first().click();
+  await expect(deckDialog.locator('.deck-group[data-card-id="capture_orb"]')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(deckDialog).toBeHidden();
+  await expect(deckButton).toBeFocused();
+  expect(errors).toEqual([]);
+});
+
+test('shop card removal reuses grouped copies, filters, and upgrade previews', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const shopRun = createRun('emberkit', { seed: 777 });
+  shopRun.gold = 100;
+  const shopNode = Object.values(shopRun.map.nodes).find((node) => node.type === 'shop');
+  if (!shopNode) throw new Error('Expected a shop on the seeded map');
+  shopRun.phase = 'shop';
+  shopRun.currentNodeId = shopNode.id;
+  shopRun.shop = {
+    nodeId: shopNode.id,
+    relicIds: [],
+    cardIds: [],
+    soldRelics: [],
+    soldCards: [],
+    removeCost: 50,
+    removeUsed: false,
+  };
+  await loadState(page, { run: shopRun });
+  await expect(page.locator('.shop-screen')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Remove a card' }).click();
+  const dialog = page.getByRole('dialog', { name: /Remove a card/ });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('select')).toHaveCount(3);
+  const emberGroup = dialog.locator('.deck-group[data-card-id="ember_pounce"]');
+  await expect(emberGroup).toHaveAttribute('data-count', '2');
+  await expect(emberGroup.locator('.deck-group__count')).toHaveText('×2');
+  await expect(emberGroup.locator('.deck-upgrade-preview')).toBeVisible();
+
+  await emberGroup.locator('.deck-group__select').click();
+  const confirm = dialog.getByRole('button', { name: 'Remove Ember Pounce' });
+  await expect(confirm).toBeEnabled();
+  await confirm.click();
+  await expect(dialog).toBeHidden();
+  await expect.poll(async () => (await readRun(page))?.deck.length).toBe(8);
+  await expect.poll(async () => (await readRun(page))?.gold).toBe(50);
   expect(errors).toEqual([]);
 });

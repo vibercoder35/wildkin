@@ -1,20 +1,60 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
-import { AlertTriangle, Check, Copy, DatabaseBackup, Download, Upload } from 'lucide-react';
+import { AlertTriangle, Check, Copy, DatabaseBackup, Download, History, RotateCcw, Upload } from 'lucide-react';
+import { MONSTERS } from '../data/monsters';
+import { describeBackupReason, loadSaveBackups, type SaveBackup } from '../game/backups';
 import { exportSaveText } from '../game/save';
 import type { MetaState, RunState } from '../game/types';
 import { Modal } from './Modal';
+import '../styles/backup.css';
+import '../styles/followup-guide.css';
 
 export interface BackupModalProps {
   meta: MetaState;
-  run: RunState | null;
+  runs: RunState[];
   onClose: () => void;
   onImport: (raw: string) => { ok: true } | { ok: false; error: string };
+  /** Restore one of the rolling automatic backups. */
+  onRestoreBackup?: (backupId: string) => { ok: true } | { ok: false; error: string };
 }
 
 type CopyState = 'idle' | 'ok' | 'error';
 interface StatusMessage {
   kind: 'ok' | 'error';
   text: string;
+}
+
+const PHASE_LABELS: Record<string, string> = {
+  map: 'On map',
+  battle: 'In battle',
+  reward: 'Choosing reward',
+  rest: 'At rest site',
+  shop: 'In shop',
+  event: 'At event',
+};
+
+function formatBackupTime(ms: number): string {
+  if (!Number.isFinite(ms)) return '';
+  const date = new Date(ms);
+  if (Number.isNaN(date.getTime())) return '';
+  try {
+    return date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  } catch {
+    return date.toISOString().slice(0, 16).replace('T', ' ');
+  }
+}
+
+function backupSummary(backup: SaveBackup): string {
+  const count = backup.runs.length;
+  const climbs = `${count} saved ${count === 1 ? 'climb' : 'climbs'}`;
+  return `${climbs} · best ${Math.max(0, backup.meta.bestScore ?? 0).toLocaleString()}`;
+}
+
+function backupActiveClimb(backup: SaveBackup): string | null {
+  const run = backup.runs.find((item) => item.id === backup.activeRunId) ?? backup.runs[0];
+  if (!run) return null;
+  const name = MONSTERS[run.starterId]?.name ?? run.starterId;
+  const phase = PHASE_LABELS[run.phase] ?? run.phase;
+  return `${name} · ${phase}`;
 }
 
 async function copyToClipboard(text: string): Promise<boolean> {
@@ -62,15 +102,21 @@ function downloadTextFile(text: string, filename: string): boolean {
 }
 
 /** Save backup and restore dialog: copy or download a save code, or load one back. */
-export function BackupModal({ meta, run, onClose, onImport }: BackupModalProps) {
-  const activeRun = run && run.phase !== 'won' && run.phase !== 'lost' ? run : null;
-  const code = useMemo(() => exportSaveText(meta, activeRun), [meta, activeRun]);
+export function BackupModal({ meta, runs, onClose, onImport, onRestoreBackup }: BackupModalProps) {
+  const activeRuns = useMemo(
+    () => runs.filter((run) => run.phase !== 'won' && run.phase !== 'lost'),
+    [runs],
+  );
+  const code = useMemo(() => exportSaveText(meta, activeRuns), [meta, activeRuns]);
 
   const [copyState, setCopyState] = useState<CopyState>('idle');
   const [downloaded, setDownloaded] = useState(false);
   const [importText, setImportText] = useState('');
   const [confirming, setConfirming] = useState(false);
   const [status, setStatus] = useState<StatusMessage | null>(null);
+  const [backups, setBackups] = useState<SaveBackup[]>(() => loadSaveBackups());
+  const [restoreTargetId, setRestoreTargetId] = useState<string | null>(null);
+  const [autoStatus, setAutoStatus] = useState<StatusMessage | null>(null);
   const copyTimer = useRef<number | null>(null);
 
   useEffect(() => {
@@ -78,6 +124,10 @@ export function BackupModal({ meta, run, onClose, onImport }: BackupModalProps) 
       if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
     };
   }, []);
+
+  useEffect(() => {
+    setBackups(loadSaveBackups());
+  }, [meta, runs]);
 
   const handleCopy = async () => {
     const ok = await copyToClipboard(code);
@@ -134,10 +184,32 @@ export function BackupModal({ meta, run, onClose, onImport }: BackupModalProps) 
     if (result.ok) {
       setImportText('');
       setConfirming(false);
-      setStatus({ kind: 'ok', text: 'Save restored. Your records and active climb are updated.' });
+      setStatus({ kind: 'ok', text: 'Save restored. Your records and saved climbs are updated.' });
+      setBackups(loadSaveBackups());
     } else {
       setConfirming(false);
       setStatus({ kind: 'error', text: result.error });
+    }
+  };
+
+  const handleAutoRestoreClick = (backupId: string) => {
+    setAutoStatus(null);
+    setRestoreTargetId(backupId);
+  };
+
+  const handleAutoRestoreConfirm = (backupId: string) => {
+    if (!onRestoreBackup) {
+      setRestoreTargetId(null);
+      setAutoStatus({ kind: 'error', text: 'Restoring backups is not available right now.' });
+      return;
+    }
+    const result = onRestoreBackup(backupId);
+    setRestoreTargetId(null);
+    setBackups(loadSaveBackups());
+    if (result.ok) {
+      setAutoStatus({ kind: 'ok', text: 'Backup restored. Your earlier saves are back.' });
+    } else {
+      setAutoStatus({ kind: 'error', text: result.error });
     }
   };
 
@@ -147,9 +219,95 @@ export function BackupModal({ meta, run, onClose, onImport }: BackupModalProps) 
     <Modal title="Back up & restore" onClose={onClose} className="modal-panel--backup">
       <div className="backup">
         <p className="backup-lede">
-          Your saves live only in this browser. Back them up to keep your records, unlocks and active climb safe, or
+          Your saves live only in this browser. Back them up to keep your records, unlocks and all saved climbs safe, or
           move them to another browser or device.
         </p>
+
+        <section className="backup-section backup-auto" aria-labelledby="backup-auto-title">
+          <div className="backup-section__head">
+            <span className="backup-section__icon" aria-hidden="true">
+              <History size={19} />
+            </span>
+            <div>
+              <h3 id="backup-auto-title">Automatic backups</h3>
+              <p>The last 3 automatic saves. Restore one if a climb goes wrong.</p>
+            </div>
+          </div>
+
+          {backups.length === 0 ? (
+            <p className="backup-note backup-auto-empty">
+              No automatic backups yet. Backups are kept when you start, replace, abandon or import a climb.
+            </p>
+          ) : (
+            <ul className="backup-auto-list">
+              {backups.map((backup) => {
+                const confirmingRestore = restoreTargetId === backup.id;
+                const activeClimb = backupActiveClimb(backup);
+                return (
+                  <li className="backup-auto-row" key={backup.id} data-backup-id={backup.id} data-reason={backup.reason}>
+                    <div className="backup-auto-row__top">
+                      <div className="backup-auto-row__who">
+                        <strong>{describeBackupReason(backup.reason)}</strong>
+                        <span className="backup-auto-row__time">{formatBackupTime(backup.savedAt)}</span>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm backup-auto-restore"
+                        aria-expanded={confirmingRestore}
+                        disabled={!onRestoreBackup}
+                        onClick={() => handleAutoRestoreClick(backup.id)}
+                      >
+                        <RotateCcw size={14} aria-hidden="true" /> Restore previous save
+                      </button>
+                    </div>
+                    <p className="backup-auto-row__meta">
+                      {backupSummary(backup)}
+                      {activeClimb ? ` · Active: ${activeClimb}` : ''}
+                    </p>
+                    {confirmingRestore ? (
+                      <div className="backup-auto-confirm" role="group" aria-label="Confirm backup restore">
+                        <p>
+                          <AlertTriangle size={15} aria-hidden="true" />
+                          <span>Restore this backup? Your current saves are snapshotted first, then replaced.</span>
+                        </p>
+                        <div className="backup-auto-confirm__actions">
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm backup-auto-confirm-cancel"
+                            onClick={() => setRestoreTargetId(null)}
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-danger btn-sm backup-auto-confirm-yes"
+                            onClick={() => handleAutoRestoreConfirm(backup.id)}
+                          >
+                            Replace &amp; restore
+                          </button>
+                        </div>
+                      </div>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+
+          {autoStatus ? (
+            <p
+              className={`backup-status backup-status--${autoStatus.kind} backup-auto-status`}
+              role={autoStatus.kind === 'ok' ? 'status' : 'alert'}
+            >
+              {autoStatus.kind === 'ok' ? (
+                <Check size={16} aria-hidden="true" />
+              ) : (
+                <AlertTriangle size={16} aria-hidden="true" />
+              )}
+              <span>{autoStatus.text}</span>
+            </p>
+          ) : null}
+        </section>
 
         <section className="backup-section" aria-labelledby="backup-out-title">
           <div className="backup-section__head">
@@ -203,8 +361,8 @@ export function BackupModal({ meta, run, onClose, onImport }: BackupModalProps) 
           </div>
 
           <p className="backup-note">
-            The code holds your records, unlocks and active climb (if any). Anyone with the code can load your saves, so
-            keep it private.
+            The code holds your records, unlocks and all saved climbs ({activeRuns.length} of 3 slots used). Anyone with the
+            code can load your saves, so keep it private.
           </p>
         </section>
 
@@ -261,7 +419,7 @@ export function BackupModal({ meta, run, onClose, onImport }: BackupModalProps) 
             <div className="backup-confirm" role="group" aria-label="Confirm restore">
               <p>
                 <AlertTriangle size={16} aria-hidden="true" />
-                <span>This replaces your current records and any active climb on this device.</span>
+                <span>This replaces your current records and all saved climbs on this device.</span>
               </p>
               <div className="backup-confirm__actions">
                 <button

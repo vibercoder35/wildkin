@@ -51,6 +51,12 @@ export function getDailySeed(date: Date = new Date()): { dateKey: string; seed: 
   return { dateKey, seed: hashString(DAILY_SEED_PREFIX + dateKey) };
 }
 
+/** Milliseconds from `now` until the next UTC midnight (at least 1 ms). */
+export function msUntilNextUtcMidnight(now: Date = new Date()): number {
+  const next = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
+  return Math.max(1, next - now.getTime());
+}
+
 /** Fresh random uint32 seed. Uses crypto when available. */
 export function randomSeed(): number {
   if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
@@ -72,6 +78,10 @@ export interface ShareResultInput {
   dailyDate?: string;
   /** Summit leg number when the run went past the base Spire (0 or omitted = base Spire). */
   summitLeg?: number;
+  /** True for an unscored Assisted run. */
+  assisted?: boolean;
+  /** True for an unscored Daily practice or archive run. */
+  dailyPractice?: boolean;
 }
 
 /** Short result text for sharing, followed by a play link. */
@@ -86,6 +96,7 @@ export function formatShareText(input: ShareResultInput): string {
         ? 'WIN'
         : `Floor ${input.floor}`;
   const oath = input.oath && input.oath > 0 ? ` (Oath ${oathRoman(input.oath)})` : '';
-  const daily = input.isDaily && input.dailyDate ? ` · Daily ${input.dailyDate}` : '';
-  return `Wildkin — ${outcome} with ${input.starterName}${oath} · ${input.score.toLocaleString('en-US')} pts · Seed ${formatSeed(input.seed)}${daily}\nPlay: ${PLAY_URL}`;
+  const daily = input.isDaily && input.dailyDate ? ` · Daily ${input.dailyDate}${input.dailyPractice ? ' (practice)' : ''}` : '';
+  const assisted = input.assisted ? ' · Assisted' : '';
+  return `Wildkin — ${outcome} with ${input.starterName}${oath} · ${input.score.toLocaleString('en-US')} pts · Seed ${formatSeed(input.seed)}${daily}${assisted}\nPlay: ${PLAY_URL}`;
 }

@@ -10,7 +10,7 @@ import {
 } from '../game/run';
 import type { CardInstance } from '../game/types';
 import { CardView } from './CardView';
-import { keywordHelpSuffix } from './KeywordText';
+import { DeckBrowser } from './DeckBrowser';
 import { Modal } from './Modal';
 import type { RunScreenProps } from './ScreenProps';
 import { RunHud } from './RunHud';
@@ -284,37 +284,20 @@ export function ShopScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu 
           }
         >
           <p className="modal-lede">
-            Choose one card to remove from your deck for the rest of the run. This costs {removalPrice} gold and cannot be
-            undone.
+            Choose one card to remove from your deck for the rest of the run. Identical copies are grouped; removing a
+            group removes one copy. This costs {removalPrice} gold and cannot be undone.
           </p>
-          <div className="card-grid card-grid--remove">
-            {run.deck.map((inst) => {
-              const def = getCardDef(inst.cardId);
-              const selected = inst.uid === removeUid;
-              return (
-                <button
-                  key={inst.uid}
-                  type="button"
-                  className={`card-btn ${selected ? 'is-chosen' : ''}`}
-                  onClick={() => {
-                    if (removeUid !== inst.uid) {
-                      setRemoveUid(inst.uid);
-                      sfx.play('select');
-                    }
-                  }}
-                  aria-pressed={selected}
-                  aria-label={`${def.name}${inst.upgraded ? ' plus' : ''}. ${def.text}${keywordHelpSuffix(def.text)}`}
-                >
-                  <CardView cardId={inst.cardId} upgraded={inst.upgraded} keywordsInButton />
-                  {selected ? (
-                    <span className="reward-card-check" aria-hidden="true">
-                      <Check size={16} strokeWidth={3.2} />
-                    </span>
-                  ) : null}
-                </button>
-              );
-            })}
-          </div>
+          <DeckBrowser
+            deck={run.deck}
+            mode="select"
+            selectedUid={removeUid}
+            onSelect={(uid) => {
+              if (removeUid !== uid) {
+                setRemoveUid(uid);
+                sfx.play('select');
+              }
+            }}
+          />
         </Modal>
       ) : null}
     </div>

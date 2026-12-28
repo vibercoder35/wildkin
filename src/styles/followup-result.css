@@ -1,0 +1,119 @@
+/* ================================================================== *
+ *  WILDKIN — Follow-up result additions: assisted and archive notes
+ *  plus the local milestone unlock section.
+ * ================================================================== */
+
+.result-score__meta--assist,
+.result-score__meta--archive {
+  max-width: min(34rem, 100%);
+  white-space: normal;
+  padding: 3px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(141, 90, 26, 0.28);
+  background: rgba(246, 196, 83, 0.2);
+  color: #5c3c10;
+  font-weight: 850;
+  line-height: 1.35;
+}
+
+.result-score__meta--assist {
+  border-color: rgba(31, 71, 56, 0.28);
+  background: rgba(31, 71, 56, 0.12);
+  color: #1f4738;
+}
+
+.result-milestones {
+  display: flex;
+  flex-direction: column;
+  padding: clamp(14px, 2vw, 20px);
+  border-radius: 22px;
+}
+
+.result-milestones .panel-heading {
+  margin-bottom: 2px;
+}
+
+.result-milestones__intro {
+  margin: 0 0 10px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1.42;
+  color: rgba(245, 234, 208, 0.68);
+}
+
+.result-milestones__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 8px;
+}
+
+.result-milestone {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 9px 10px;
+  border-radius: 14px;
+  border: 1px solid rgba(246, 196, 83, 0.32);
+  background: rgba(246, 196, 83, 0.08);
+}
+
+.result-milestone__icon {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  border: 1px solid rgba(246, 196, 83, 0.4);
+  background: rgba(246, 196, 83, 0.2);
+  color: #ffe0a0;
+}
+
+.result-milestone__body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.result-milestone__body strong {
+  font-family: var(--font-display);
+  font-weight: 750;
+  font-size: 0.96rem;
+  line-height: 1.15;
+  color: #fff7e6;
+}
+
+.result-milestone__body small {
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.35;
+  color: rgba(245, 234, 208, 0.72);
+}
+
+.result-milestone__title {
+  margin-top: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(246, 196, 83, 0.34);
+  background: rgba(0, 0, 0, 0.2);
+  color: #ffe0a0;
+  font-size: 0.62rem;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+}
+
+@media (max-width: 520px) {
+  .result-milestones__list {
+    grid-template-columns: 1fr;
+  }
+  .result-score__side {
+    align-items: flex-start;
+    text-align: left;
+  }
+}

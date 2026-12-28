@@ -291,6 +291,67 @@ export interface MonsterInstance {
 
 export type BattleKind = 'wild' | 'elite' | 'boss';
 export type BattlePhase = 'player' | 'enemy' | 'won' | 'lost';
+export type BattleSpeed = 'normal' | 'fast' | 'instant';
+
+/** Player comfort and audio settings. Saved in meta. */
+export interface GameSettings {
+  battleSpeed: BattleSpeed;
+  largeText: boolean;
+  reducedMotion: boolean;
+  volume: number;
+  /** Show short first-time tips when a new rule appears. */
+  tipsEnabled: boolean;
+}
+
+export type StarterLoadoutId = 'classic' | 'alternate';
+
+/** Optional help toggles for an unscored Assisted run. */
+export interface AssistOptions {
+  /** Party wildkin start with 25% more max HP and current HP. */
+  extraHp: boolean;
+  /** Enemy attacks deal 25% less damage. */
+  softerEnemies: boolean;
+}
+
+export type BattleLogKind = 'card' | 'enemy' | 'damage' | 'block' | 'heal' | 'status' | 'switch' | 'system';
+
+/** One line in the battle log. Entries with `detail` can expand to show the math. */
+export interface BattleLogEntry {
+  id: number;
+  turn: number;
+  kind: BattleLogKind;
+  text: string;
+  detail?: string;
+}
+
+/** Active Wildkin request progress for the current battle. */
+export interface ActiveRequest {
+  defId: string;
+  speciesId: string;
+  progress: number;
+  target: number;
+  /** Request goal reached on this battle's victory; reward is claimed with battle spoils. */
+  ready?: boolean;
+}
+
+export interface RequestResultSummary {
+  defId: string;
+  speciesId: string;
+  title: string;
+  rewardText: string;
+}
+
+export interface RequestState {
+  active: ActiveRequest | null;
+  completed: string[];
+  lastResult?: RequestResultSummary | null;
+}
+
+export interface BondLevelUp {
+  speciesId: string;
+  fromLevel: number;
+  toLevel: number;
+}
 export type StatusName = 'burn' | 'weak' | 'vulnerable' | 'strength';
 
 export interface CombatantStatus {
@@ -310,6 +371,10 @@ export interface BattleEnemy extends CombatantStatus {
   patternIndex: number;
   enraged: boolean;
   floorRow: number;
+  /** Seed-based move-set variant (1 = alternate elite / Warden pattern). */
+  variant?: number;
+  /** Assisted runs: multiplier applied to this enemy's attack damage (0.75 = 25% less). */
+  assistDamageMult?: number;
 }
 
 export interface BattleState {
@@ -331,10 +396,22 @@ export interface BattleState {
   cardsPlayed: number;
   attacksPlayed: number;
   captured: boolean;
+  /** Turn-by-turn battle log with expandable damage math. */
+  log?: BattleLogEntry[];
 }
 
 /** UI-facing events emitted by combat actions (for FX, sound, and the combat log). */
 export type CombatEvent =
+  | {
+      type: 'cardPlayed';
+      cardId: string;
+      cardName: string;
+      cost: number;
+      element: Element | 'none';
+      cardType: CardType;
+      monsterId?: string;
+      upgraded: boolean;
+    }
   | {
       type: 'damage';
       target: 'enemy' | 'player';
@@ -358,7 +435,8 @@ export type CombatEvent =
   | { type: 'relic'; relicId: string; text: string }
   | { type: 'exhaust'; cardName: string }
   | { type: 'victory'; reason: 'defeat' | 'capture' }
-  | { type: 'defeat' };
+  | { type: 'defeat' }
+  | { type: 'bond'; speciesId: string; amount: number; label?: string };
 
 export interface EnemyIntentPreview {
   moveId: string;
@@ -395,6 +473,8 @@ export interface RewardState {
   };
   cardChoiceMade: boolean;
   chosenCardId: string | null;
+  /** Wildkin request completed by winning this battle, if any. */
+  requestResult?: RequestResultSummary;
 }
 
 export interface ShopStock {
@@ -426,6 +506,35 @@ export interface RunState {
   isDaily: boolean;
   /** UTC date key (YYYY-MM-DD) for a Daily Spire run. */
   dailyDate?: string;
+  /** Optional challenge run id (separate from Oath). */
+  challengeId?: string | null;
+  /** Daily Spire rotating rule id chosen from the date. */
+  dailyRuleId?: string;
+  /** True for later Daily attempts after the first scored try. */
+  dailyPractice?: boolean;
+  /** True when this Daily run replays an earlier date from the 7-day archive as practice. */
+  dailyArchive?: boolean;
+  /** Opening deck choice for the starter ('classic' or bond-unlocked 'alternate'). */
+  starterLoadout?: StarterLoadoutId;
+  /** Optional help toggles. Any active assist makes the run unscored. */
+  assists?: AssistOptions;
+  /** Current Wildkin request, completed requests and last result. */
+  requests?: RequestState;
+  /** Bond points earned during the battle that just ended (shown on rewards). */
+  recentBondGains?: Record<string, number>;
+  /** Bond levels reached during this run, newest last. */
+  bondLevelUps?: BondLevelUp[];
+  /** Milestones unlocked when this run finished. */
+  newMilestones?: string[];
+  /** Bond levels snapshotted at run start for signature card upgrades. */
+  bondLevels?: Record<string, number>;
+  /** Bonus choices claimed after each cleared Summit leg. */
+  summitBoons?: string[];
+  /** True when a Summit leg was cleared and a boon must be picked before continuing. */
+  pendingSummitBoon?: boolean;
+  /** Cards and relics seen during this run (merged into Field Guide codex). */
+  seenCards?: string[];
+  seenRelics?: string[];
   /** Extra Summit climbs started after beating the Warden (0 = base Spire). */
   summitLeg: number;
   /** Chosen option per event id, so later events can react to earlier choices. */
@@ -527,6 +636,18 @@ export interface RunLogEntry {
   party: string[];
   /** 0 = base Spire; 1+ = this run ended during that Summit leg. */
   summitLeg: number;
+  /** Challenge run id, when this climb used an optional challenge. */
+  challengeId?: string | null;
+  /** True for an unscored Daily practice attempt. */
+  dailyPractice?: boolean;
+  /** True when this Daily practice replayed a date from the Daily archive. */
+  dailyArchive?: boolean;
+  /** True for an unscored Assisted run. */
+  assisted?: boolean;
+  /** Cards in the deck when the climb ended (for milestones). */
+  deckSize?: number;
+  /** Wildkin in the active party when the climb ended (for milestones). */
+  partySize?: number;
 }
 
 export interface MetaState {
@@ -542,6 +663,8 @@ export interface MetaState {
   seenSpecies: string[];
   /** Species caught at least once (for the Field Guide). */
   caughtSpecies: string[];
+  /** Species caught in scored runs only (for catch milestones). */
+  scoredCaughtSpecies: string[];
   /** Per-starter records (for the Field Guide). */
   starterRecords: Record<string, StarterRecord>;
   /** Highest Warden's Oath rank unlocked (0–5). */
@@ -556,6 +679,24 @@ export interface MetaState {
   runHistory: RunLogEntry[];
   /** Deepest total floor reached after entering the Summit (0 if never entered). */
   bestSummitFloor: number;
+  /** Comfort and audio preferences. */
+  settings: GameSettings;
+  /** True after the first-run tutorial is finished or skipped. */
+  tutorialDone: boolean;
+  /** First-time tips the player has already seen. */
+  seenTips: string[];
+  /** Local milestones unlocked, keyed by milestone id with unlock timestamp. */
+  milestones: Record<string, number>;
+  /** Chosen profile title, as a milestone id. */
+  equippedMilestone?: string;
+  /** Bond progress per species id: total bond points earned. */
+  bonds: Record<string, number>;
+  /** Card ids seen at least once (Field Guide codex). */
+  seenCards: string[];
+  /** Relic ids seen at least once (Field Guide codex). */
+  seenRelics: string[];
+  /** Number of Daily attempts per UTC date; only the first attempt is scored. */
+  dailyAttempts: Record<string, number>;
 }
 
 /** New run options. Omitted fields use random seed, no Oath and no daily flag. */
@@ -564,16 +705,35 @@ export interface StartRunOptions {
   oath?: number;
   isDaily?: boolean;
   dailyDate?: string;
+  /** Optional challenge id (see challenges.ts). */
+  challengeId?: string | null;
+  /** Set by useGame for later Daily tries; later tries are practice only. */
+  dailyPractice?: boolean;
+  /** True when replaying an earlier Daily date from the archive as practice. */
+  dailyArchive?: boolean;
+  /** Opening deck choice for the starter. */
+  loadout?: StarterLoadoutId;
+  /** Optional help toggles. Any active assist makes the run unscored. */
+  assists?: AssistOptions;
+  /** Bond levels snapshot from meta, used for improved signature cards. */
+  bondLevels?: Record<string, number>;
 }
 
 /** Data version written inside saves and exports. Storage key names stay v1 for compatibility. */
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 6;
 /** Highest Warden's Oath rank. */
 export const MAX_OATH = 5;
 /** Safety cap for Summit legs in saves and battle scaling. */
 export const MAX_SUMMIT_LEG = 99;
+/** Number of active climb slots a player can keep at once. */
+export const MAX_RUN_SLOTS = 3;
 export const META_KEY = 'wildkin.meta.v1';
+/** Legacy single-run key. Kept as a mirror of the first saved climb for old saves and tools. */
 export const RUN_KEY = 'wildkin.run.v1';
+/** All active climbs, stored as a JSON array of up to MAX_RUN_SLOTS runs. */
+export const RUNS_KEY = 'wildkin.runs.v1';
+/** Run id of the climb the player last had open. */
+export const ACTIVE_RUN_KEY = 'wildkin.active-run.v1';
 export const STARTING_GOLD = 40;
 export const BASE_ENERGY = 3;
 export const HAND_SIZE = 5;

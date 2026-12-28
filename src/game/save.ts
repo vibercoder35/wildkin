@@ -4,9 +4,15 @@ import { MONSTERS, STARTER_IDS } from '../data/monsters';
 import { RELICS } from '../data/relics';
 import { mixSeed } from './rng';
 import { isValidSeed } from './seed';
-import { DAILY_HISTORY_LIMIT, RUN_HISTORY_LIMIT, SEED_RECORD_LIMIT } from './records';
+import { MAX_BATTLE_LOG } from './battleLog';
+import { DAILY_HISTORY_LIMIT, RUN_HISTORY_LIMIT, SEED_RECORD_LIMIT, dateKeyToMs } from './records';
+import { MILESTONE_IDS } from './milestones';
+import { MAX_BOND_LEVEL } from './progression';
+import { REQUEST_IDS, getRequestDef } from './requests';
+import { TIP_IDS } from './tips';
 import type {
   DailyResult,
+  GameSettings,
   MetaState,
   NodeType,
   OathRecord,
@@ -15,18 +21,28 @@ import type {
   SeedRecord,
   StarterRecord,
 } from './types';
-import { ACT_ROWS, MAX_OATH, MAX_SUMMIT_LEG, META_KEY, RUN_KEY, SAVE_VERSION } from './types';
+import {
+  ACTIVE_RUN_KEY,
+  ACT_ROWS,
+  MAX_OATH,
+  MAX_RUN_SLOTS,
+  MAX_SUMMIT_LEG,
+  META_KEY,
+  RUNS_KEY,
+  RUN_KEY,
+  SAVE_VERSION,
+} from './types';
 
 /** Format marker for save files and save codes. */
 export const SAVE_EXPORT_FORMAT = 'wildkin-save';
 
 const DEFAULT_STARTERS = ['emberkit', 'tidepaw', 'mossling'];
 const ACTIVE_PHASES = ['map', 'battle', 'reward', 'rest', 'shop', 'event'];
-const DATE_KEY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const NODE_TYPES: readonly NodeType[] = ['wild', 'elite', 'rest', 'shop', 'event', 'boss'];
 const BATTLE_KINDS = ['wild', 'elite', 'boss'] as const;
 const BATTLE_PHASES = ['player', 'enemy', 'won', 'lost'] as const;
 const STATUS_FIELDS = ['block', 'burn', 'weak', 'vulnerable', 'strength'] as const;
+const BATTLE_LOG_KINDS = ['card', 'enemy', 'damage', 'block', 'heal', 'status', 'switch', 'system'] as const;
 const MAX_BATTLE_FLOOR_ROW = ACT_ROWS + MAX_SUMMIT_LEG * (ACT_ROWS + 1);
 
 function storageAvailable(): boolean {
@@ -43,6 +59,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
+}
+
+function isValidDateKey(value: unknown): value is string {
+  return typeof value === 'string' && dateKeyToMs(value) !== null;
 }
 
 function isNonEmptyString(value: unknown): value is string {
@@ -82,7 +102,100 @@ function isEventId(value: unknown): value is string {
   return typeof value === 'string' && EVENTS.some((event) => event.id === value);
 }
 
+function isRequestDefId(value: unknown): value is string {
+  return typeof value === 'string' && REQUEST_IDS.includes(value);
+}
+
+function isMilestoneId(value: unknown): value is string {
+  return typeof value === 'string' && MILESTONE_IDS.includes(value);
+}
+
+function isTipId(value: unknown): value is string {
+  return typeof value === 'string' && (TIP_IDS as readonly string[]).includes(value);
+}
+
+function isBondMap(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  for (const [speciesId, amount] of Object.entries(value)) {
+    if (!isSpeciesId(speciesId) || !isNonNegInt(amount)) return false;
+  }
+  return true;
+}
+
+function isBondLevelUps(value: unknown): boolean {
+  if (!Array.isArray(value)) return false;
+  return value.every((item) => {
+    if (!isRecord(item) || !isSpeciesId(item.speciesId)) return false;
+    if (!isNonNegInt(item.fromLevel, MAX_BOND_LEVEL) || !isNonNegInt(item.toLevel, MAX_BOND_LEVEL)) return false;
+    return item.toLevel > item.fromLevel;
+  });
+}
+
+function isRequestResultSummary(value: unknown): boolean {
+  if (!isRecord(value) || !isRequestDefId(value.defId) || !isSpeciesId(value.speciesId)) return false;
+  const def = getRequestDef(value.defId);
+  if (!def || def.speciesId !== value.speciesId) return false;
+  return typeof value.title === 'string' && typeof value.rewardText === 'string';
+}
+
+function isRequestState(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  if (value.active !== null) {
+    const active = value.active;
+    if (!isRecord(active) || !isRequestDefId(active.defId) || !isSpeciesId(active.speciesId)) return false;
+    const def = getRequestDef(active.defId);
+    if (!def || def.speciesId !== active.speciesId) return false;
+    if (!isNonNegInt(active.progress) || !isNonNegInt(active.target) || active.target < 1) return false;
+    if (active.progress > active.target || active.target !== def.target) return false;
+    if (active.ready !== undefined && typeof active.ready !== 'boolean') return false;
+  }
+  if (!Array.isArray(value.completed) || !value.completed.every(isRequestDefId)) return false;
+  if (new Set(value.completed as string[]).size !== value.completed.length) return false;
+  if (value.active && isRecord(value.active) && (value.completed as string[]).includes(value.active.defId as string)) {
+    return false;
+  }
+  if (value.lastResult !== null && value.lastResult !== undefined && !isRequestResultSummary(value.lastResult)) {
+    return false;
+  }
+  return true;
+}
+
+function isBattleLog(value: unknown): boolean {
+  if (value === undefined) return true;
+  if (!Array.isArray(value) || value.length > MAX_BATTLE_LOG) return false;
+  let previousId = -1;
+  for (const item of value) {
+    if (!isRecord(item)) return false;
+    if (!isNonNegInt(item.id) || item.id <= previousId || !isNonNegInt(item.turn)) return false;
+    if (!isOneOf(item.kind, BATTLE_LOG_KINDS) || !isNonEmptyString(item.text)) return false;
+    if (item.detail !== undefined && typeof item.detail !== 'string') return false;
+    previousId = item.id;
+  }
+  return true;
+}
+
 /* ----------------------------- Meta ------------------------------- */
+
+export const DEFAULT_SETTINGS: GameSettings = {
+  battleSpeed: 'normal',
+  largeText: false,
+  reducedMotion: false,
+  volume: 0.75,
+  tipsEnabled: true,
+};
+
+export function normalizeSettings(raw: unknown): GameSettings {
+  const record = isRecord(raw) ? raw : {};
+  const speed = record.battleSpeed;
+  const volume = typeof record.volume === 'number' && Number.isFinite(record.volume) ? Math.max(0, Math.min(1, record.volume)) : DEFAULT_SETTINGS.volume;
+  return {
+    battleSpeed: speed === 'fast' || speed === 'instant' || speed === 'normal' ? speed : DEFAULT_SETTINGS.battleSpeed,
+    largeText: Boolean(record.largeText),
+    reducedMotion: Boolean(record.reducedMotion),
+    volume,
+    tipsEnabled: typeof record.tipsEnabled === 'boolean' ? record.tipsEnabled : DEFAULT_SETTINGS.tipsEnabled,
+  };
+}
 
 export function createDefaultMeta(): MetaState {
   return {
@@ -96,6 +209,7 @@ export function createDefaultMeta(): MetaState {
     muted: false,
     seenSpecies: [],
     caughtSpecies: [],
+    scoredCaughtSpecies: [],
     starterRecords: {},
     oathUnlocked: 0,
     dailyResults: {},
@@ -103,6 +217,14 @@ export function createDefaultMeta(): MetaState {
     seedRecords: {},
     runHistory: [],
     bestSummitFloor: 0,
+    settings: { ...DEFAULT_SETTINGS },
+    tutorialDone: false,
+    seenTips: [],
+    milestones: {},
+    bonds: {},
+    seenCards: [],
+    seenRelics: [],
+    dailyAttempts: {},
   };
 }
 
@@ -144,9 +266,17 @@ function normalizeRunLogEntry(raw: unknown): RunLogEntry | null {
     party,
     summitLeg: raw.summitLeg,
   };
-  if (raw.isDaily && typeof raw.dailyDate === 'string' && DATE_KEY_PATTERN.test(raw.dailyDate)) {
+  if (raw.isDaily && isValidDateKey(raw.dailyDate)) {
     entry.dailyDate = raw.dailyDate;
   }
+  if (raw.challengeId === null || isNonEmptyString(raw.challengeId)) {
+    entry.challengeId = raw.challengeId as string | null;
+  }
+  if (raw.dailyPractice === true) entry.dailyPractice = true;
+  if (raw.dailyArchive === true) entry.dailyArchive = true;
+  if (raw.assisted === true) entry.assisted = true;
+  if (isNonNegInt(raw.deckSize)) entry.deckSize = raw.deckSize;
+  if (isNonNegInt(raw.partySize)) entry.partySize = raw.partySize;
   return entry;
 }
 
@@ -172,6 +302,12 @@ export function normalizeMeta(value: unknown): MetaState {
   const caughtList = speciesList(value.caughtSpecies).filter(isRecruitableWild);
   const seenSpecies = Array.from(new Set([...speciesList(value.seenSpecies), ...caughtList]));
   const caughtSpecies = caughtList;
+  const scoredCaughtSpecies =
+    value.scoredCaughtSpecies === undefined
+      ? caughtList
+      : (Array.isArray(value.scoredCaughtSpecies) ? speciesList(value.scoredCaughtSpecies) : [])
+          .filter(isRecruitableWild)
+          .filter((id) => caughtList.includes(id));
 
   const starterRecords: Record<string, StarterRecord> = {};
   if (isRecord(value.starterRecords)) {
@@ -231,7 +367,7 @@ export function normalizeMeta(value: unknown): MetaState {
   const dailyResults: Record<string, DailyResult> = {};
   if (isRecord(value.dailyResults)) {
     for (const [key, raw] of Object.entries(value.dailyResults)) {
-      if (!DATE_KEY_PATTERN.test(key) || !isRecord(raw)) continue;
+      if (!isValidDateKey(key) || !isRecord(raw)) continue;
       const starterId =
         typeof raw.starterId === 'string' && STARTER_IDS.includes(raw.starterId) ? raw.starterId : base.lastStarterId;
       dailyResults[key] = {
@@ -256,6 +392,36 @@ export function normalizeMeta(value: unknown): MetaState {
 
   const oathUnlocked = Math.max(0, Math.min(MAX_OATH, nonNegativeInt(value.oathUnlocked)));
 
+  const bonds: Record<string, number> = {};
+  if (isRecord(value.bonds)) {
+    for (const id of Object.keys(MONSTERS)) {
+      const amount = nonNegativeInt(value.bonds[id]);
+      if (amount > 0) bonds[id] = amount;
+    }
+  }
+  const seenCards = Array.isArray(value.seenCards) ? Array.from(new Set(value.seenCards.filter(isCardId))) : [];
+  const seenRelics = Array.isArray(value.seenRelics) ? Array.from(new Set(value.seenRelics.filter(isRelicId))) : [];
+  const dailyAttempts: Record<string, number> = {};
+  if (isRecord(value.dailyAttempts)) {
+    for (const [key, raw] of Object.entries(value.dailyAttempts)) {
+      if (!isValidDateKey(key)) continue;
+      const count = nonNegativeInt(raw);
+      if (count > 0) dailyAttempts[key] = count;
+    }
+  }
+  const seenTips = Array.isArray(value.seenTips) ? Array.from(new Set(value.seenTips.filter(isTipId))) : [];
+  const milestones: Record<string, number> = {};
+  if (isRecord(value.milestones)) {
+    for (const id of MILESTONE_IDS) {
+      const stamp = value.milestones[id];
+      if (isNonNegInt(stamp)) milestones[id] = stamp;
+    }
+  }
+  const equippedMilestone =
+    typeof value.equippedMilestone === 'string' && milestones[value.equippedMilestone] !== undefined
+      ? value.equippedMilestone
+      : undefined;
+
   return {
     unlockedStarters,
     bestScore: nonNegativeInt(value.bestScore, base.bestScore),
@@ -267,6 +433,7 @@ export function normalizeMeta(value: unknown): MetaState {
     muted: Boolean(value.muted),
     seenSpecies,
     caughtSpecies,
+    scoredCaughtSpecies,
     starterRecords,
     oathUnlocked,
     dailyResults,
@@ -274,6 +441,15 @@ export function normalizeMeta(value: unknown): MetaState {
     seedRecords,
     runHistory,
     bestSummitFloor: nonNegativeInt(value.bestSummitFloor, base.bestSummitFloor),
+    settings: normalizeSettings(value.settings),
+    tutorialDone: Boolean(value.tutorialDone),
+    seenTips,
+    milestones,
+    ...(equippedMilestone ? { equippedMilestone } : {}),
+    bonds,
+    seenCards,
+    seenRelics,
+    dailyAttempts,
   };
 }
 
@@ -427,6 +603,14 @@ function isBattle(value: unknown, partyUids: Set<string>, map: ValidMap): boolea
   if (!isNonNegInt(enemy.patternIndex) || typeof enemy.enraged !== 'boolean' || !isNonNegInt(enemy.floorRow, MAX_BATTLE_FLOOR_ROW)) {
     return false;
   }
+  if (enemy.variant !== undefined && !isNonNegInt(enemy.variant, 3)) return false;
+  if (
+    enemy.assistDamageMult !== undefined &&
+    (!isFiniteNumber(enemy.assistDamageMult) || enemy.assistDamageMult <= 0 || enemy.assistDamageMult > 1)
+  ) {
+    return false;
+  }
+  if (!isBattleLog(value.log)) return false;
   return isStatusRecord(enemy);
 }
 
@@ -448,6 +632,7 @@ function isReward(value: unknown, map: ValidMap): boolean {
   if (value.chosenCardId !== null) {
     if (!isCardId(value.chosenCardId) || !(value.cardChoices as unknown[]).includes(value.chosenCardId)) return false;
   }
+  if (value.requestResult !== undefined && !isRequestResultSummary(value.requestResult)) return false;
   return true;
 }
 
@@ -503,6 +688,35 @@ function validateRun(run: Record<string, unknown>): boolean {
   if (run.score !== undefined && !isFiniteNumber(run.score)) return false;
   if (run.defeatReason !== undefined && typeof run.defeatReason !== 'string') return false;
   if (run.newOath !== undefined && !isNonNegInt(run.newOath, MAX_OATH)) return false;
+  if (run.challengeId !== undefined && run.challengeId !== null && (typeof run.challengeId !== 'string' || run.challengeId.length > 40)) return false;
+  if (run.dailyRuleId !== undefined && (typeof run.dailyRuleId !== 'string' || run.dailyRuleId.length > 40)) return false;
+  if (run.dailyPractice !== undefined && typeof run.dailyPractice !== 'boolean') return false;
+  if (run.dailyArchive !== undefined && typeof run.dailyArchive !== 'boolean') return false;
+  if (run.starterLoadout !== undefined && run.starterLoadout !== 'classic' && run.starterLoadout !== 'alternate') return false;
+  if (run.assists !== undefined) {
+    if (!isRecord(run.assists) || typeof run.assists.extraHp !== 'boolean' || typeof run.assists.softerEnemies !== 'boolean') {
+      return false;
+    }
+  }
+  if (run.requests !== undefined && !isRequestState(run.requests)) return false;
+  if (run.recentBondGains !== undefined && !isBondMap(run.recentBondGains)) return false;
+  if (run.bondLevelUps !== undefined && !isBondLevelUps(run.bondLevelUps)) return false;
+  if (
+    run.newMilestones !== undefined &&
+    (!Array.isArray(run.newMilestones) || !run.newMilestones.every(isMilestoneId))
+  ) {
+    return false;
+  }
+  if (run.pendingSummitBoon !== undefined && typeof run.pendingSummitBoon !== 'boolean') return false;
+  if (run.summitBoons !== undefined && (!Array.isArray(run.summitBoons) || !run.summitBoons.every((id) => typeof id === 'string' && id.length <= 40))) return false;
+  if (run.bondLevels !== undefined) {
+    if (!isRecord(run.bondLevels)) return false;
+    for (const [id, level] of Object.entries(run.bondLevels)) {
+      if (!isSpeciesId(id) || !isNonNegInt(level, MAX_BOND_LEVEL)) return false;
+    }
+  }
+  if (run.seenCards !== undefined && (!Array.isArray(run.seenCards) || !run.seenCards.every(isCardId))) return false;
+  if (run.seenRelics !== undefined && (!Array.isArray(run.seenRelics) || !run.seenRelics.every(isRelicId))) return false;
   if (run.unlocks !== undefined && (!Array.isArray(run.unlocks) || !run.unlocks.every((id) => typeof id === 'string'))) return false;
 
   /* Party, reserve, deck, relics */
@@ -560,6 +774,9 @@ function validateRun(run: Record<string, unknown>): boolean {
  *
  * v1 → v2 adds: oath, isDaily, rngState, seenSpecies, caughtSpecies.
  * v2 → v3 adds: summitLeg (0), eventChoices ({}).
+ * v3 → v4 changes only the save format: up to three climbs and an active run id.
+ * v4/v5 → v6 adds: Daily archive, loadouts, assists, Wildkin requests, visible bond
+ * gains, milestones and the battle log.
  */
 export function migrateRun(value: unknown): RunState | null {
   if (!isRecord(value)) return null;
@@ -602,7 +819,7 @@ export function migrateRun(value: unknown): RunState | null {
   if (typeof run.oath !== 'number' || !Number.isFinite(run.oath)) run.oath = 0;
   run.oath = Math.max(0, Math.min(MAX_OATH, Math.floor(run.oath as number)));
   if (typeof run.isDaily !== 'boolean') run.isDaily = false;
-  if (run.dailyDate !== undefined && (typeof run.dailyDate !== 'string' || !DATE_KEY_PATTERN.test(run.dailyDate))) {
+  if (run.dailyDate !== undefined && !isValidDateKey(run.dailyDate)) {
     delete run.dailyDate;
   }
   if (run.isDaily && typeof run.dailyDate !== 'string') run.isDaily = false;
@@ -624,6 +841,30 @@ export function migrateRun(value: unknown): RunState | null {
     run.version = 3;
   }
 
+  // v3/v4 → v5: challenge, Daily rule, bond snapshot, Summit boons and codex lists.
+  if (run.challengeId === undefined) run.challengeId = null;
+  if (run.dailyPractice === undefined) run.dailyPractice = false;
+  if (run.summitBoons === undefined) run.summitBoons = [];
+  if (run.pendingSummitBoon === undefined) run.pendingSummitBoon = false;
+  if (run.seenCards === undefined) run.seenCards = [];
+  if (run.seenRelics === undefined) run.seenRelics = [];
+  if (run.summitBankedCaught === undefined && Array.isArray(run.party)) {
+    // Keep validation unchanged; the field is optional.
+  }
+
+  // v5 → v6: Daily archive, loadouts, assists, Wildkin requests, visible bond gains,
+  // milestones and the battle log. Current-version runs already carry these fields.
+  if (version < 6) {
+    if (run.dailyArchive === undefined) run.dailyArchive = false;
+    if (run.starterLoadout === undefined) run.starterLoadout = 'classic';
+    if (run.assists === undefined) run.assists = { extraHp: false, softerEnemies: false };
+    if (run.requests === undefined) run.requests = { active: null, completed: [], lastResult: null };
+    if (run.recentBondGains === undefined) run.recentBondGains = {};
+    if (run.bondLevelUps === undefined) run.bondLevelUps = [];
+    if (run.newMilestones === undefined) run.newMilestones = [];
+    if (isRecord(run.battle) && run.battle.log === undefined) run.battle.log = [];
+  }
+
   if (!validateRun(run)) return null;
 
   run.version = SAVE_VERSION;
@@ -635,43 +876,120 @@ export function isValidRun(value: unknown): value is RunState {
   return migrateRun(value) !== null;
 }
 
-export function loadRun(): RunState | null {
-  if (!storageAvailable()) return null;
+function isActiveRun(run: RunState): boolean {
+  return run.phase !== 'won' && run.phase !== 'lost';
+}
+
+/** Validate, de-duplicate, and cap a list of stored climbs. Finished runs are dropped. */
+function normalizeRunList(raw: unknown): RunState[] {
+  if (!Array.isArray(raw)) return [];
+  const runs: RunState[] = [];
+  const seenIds = new Set<string>();
+  for (const item of raw) {
+    const migrated = migrateRun(item);
+    if (!migrated || !isActiveRun(migrated) || seenIds.has(migrated.id)) continue;
+    seenIds.add(migrated.id);
+    runs.push(migrated);
+    if (runs.length >= MAX_RUN_SLOTS) break;
+  }
+  return runs;
+}
+
+/**
+ * Load up to MAX_RUN_SLOTS active climbs. A legacy single-run save under RUN_KEY
+ * is read as the first climb until the app writes the multi-run key.
+ */
+export function loadRuns(): RunState[] {
+  if (!storageAvailable()) return [];
   try {
-    const raw = window.localStorage.getItem(RUN_KEY);
-    if (!raw) return null;
-    return migrateRun(JSON.parse(raw));
+    const raw = window.localStorage.getItem(RUNS_KEY);
+    if (raw !== null) {
+      try {
+        return normalizeRunList(JSON.parse(raw));
+      } catch {
+        return [];
+      }
+    }
+    const legacy = window.localStorage.getItem(RUN_KEY);
+    if (!legacy) return [];
+    const run = migrateRun(JSON.parse(legacy));
+    // Keep an unrecorded finished legacy run so its result screen can still open once.
+    return run && (isActiveRun(run) || !run.resultRecorded) ? [run] : [];
   } catch {
-    return null;
+    return [];
   }
 }
 
-export function saveRun(run: RunState | null): void {
+/**
+ * Save all active climbs. RUN_KEY mirrors the active climb (or the first climb)
+ * so older tools and single-run saves keep working.
+ */
+export function saveRuns(runs: RunState[], activeRunId?: string | null): void {
   if (!storageAvailable()) return;
   try {
-    if (!run) {
+    const clean = normalizeRunList(runs);
+    if (clean.length === 0) {
+      window.localStorage.removeItem(RUNS_KEY);
       window.localStorage.removeItem(RUN_KEY);
       return;
     }
-    window.localStorage.setItem(RUN_KEY, JSON.stringify(run));
+    window.localStorage.setItem(RUNS_KEY, JSON.stringify(clean));
+    const active = (activeRunId ? clean.find((run) => run.id === activeRunId) : null) ?? clean[0];
+    window.localStorage.setItem(RUN_KEY, JSON.stringify(active));
   } catch {
     /* Ignore quota / privacy errors. */
   }
 }
 
+export function loadActiveRunId(): string | null {
+  if (!storageAvailable()) return null;
+  try {
+    return window.localStorage.getItem(ACTIVE_RUN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function saveActiveRunId(runId: string | null): void {
+  if (!storageAvailable()) return;
+  try {
+    if (runId) window.localStorage.setItem(ACTIVE_RUN_KEY, runId);
+    else window.localStorage.removeItem(ACTIVE_RUN_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Legacy single-run loader: returns the first saved climb, if any. */
+export function loadRun(): RunState | null {
+  return loadRuns()[0] ?? null;
+}
+
+/** Legacy single-run saver: replaces all climbs with one run (or clears them). */
+export function saveRun(run: RunState | null): void {
+  if (!run || !isActiveRun(run)) {
+    saveRuns([]);
+    return;
+  }
+  saveRuns([run], run.id);
+}
+
+/** Remove every saved climb, but keep meta records. */
 export function clearRun(): void {
   if (!storageAvailable()) return;
   try {
+    window.localStorage.removeItem(RUNS_KEY);
     window.localStorage.removeItem(RUN_KEY);
+    window.localStorage.removeItem(ACTIVE_RUN_KEY);
   } catch {
     /* ignore */
   }
 }
 
 export function clearAllSaves(): void {
+  clearRun();
   if (!storageAvailable()) return;
   try {
-    window.localStorage.removeItem(RUN_KEY);
     window.localStorage.removeItem(META_KEY);
   } catch {
     /* ignore */
@@ -685,24 +1003,29 @@ export interface SaveExportFile {
   version: number;
   exportedAt: string;
   meta: MetaState;
+  /** First active climb, kept for readers of older backup files. */
   run: RunState | null;
+  /** All active climbs, in slot order. */
+  runs: RunState[];
 }
 
-/** One text code that holds meta records and the active climb (if any). */
-export function exportSaveText(meta: MetaState, run: RunState | null): string {
-  const activeRun = run && run.phase !== 'won' && run.phase !== 'lost' ? migrateRun(run) : null;
+/** One text code that holds meta records and all saved climbs (up to three). */
+export function exportSaveText(meta: MetaState, runsOrRun: RunState | RunState[] | null): string {
+  const rawRuns = Array.isArray(runsOrRun) ? runsOrRun : runsOrRun ? [runsOrRun] : [];
+  const activeRuns = normalizeRunList(rawRuns);
   const payload: SaveExportFile = {
     format: SAVE_EXPORT_FORMAT,
     version: SAVE_VERSION,
     exportedAt: new Date().toISOString(),
     meta: normalizeMeta(meta),
-    run: activeRun,
+    run: activeRuns[0] ?? null,
+    runs: activeRuns,
   };
   return JSON.stringify(payload);
 }
 
 export type ImportedSaveResult =
-  | { ok: true; meta: MetaState; run: RunState | null }
+  | { ok: true; meta: MetaState; run: RunState | null; runs: RunState[] }
   | { ok: false; error: string };
 
 /** Parse a pasted save code or uploaded save file. Never throws. */
@@ -723,14 +1046,45 @@ export function parseImportedSave(raw: string): ImportedSaveResult {
     return { ok: false, error: 'This save file is missing its records.' };
   }
 
-  let run: RunState | null = null;
-  if (parsed.run !== null && parsed.run !== undefined) {
-    const migrated = migrateRun(parsed.run);
-    if (!migrated) {
-      return { ok: false, error: 'The active climb in this save is damaged and cannot be restored.' };
+  let list: unknown[] = [];
+  let fromRunsField = false;
+  if (parsed.runs !== undefined) {
+    if (!Array.isArray(parsed.runs)) {
+      return { ok: false, error: 'The saved climbs in this backup are damaged and cannot be restored.' };
     }
-    run = migrated.phase === 'won' || migrated.phase === 'lost' ? null : migrated;
+    if (parsed.runs.length > MAX_RUN_SLOTS) {
+      return { ok: false, error: `This backup has more than ${MAX_RUN_SLOTS} saved climbs and cannot be restored here.` };
+    }
+    if (parsed.runs.length === 0 && parsed.run !== null && parsed.run !== undefined) {
+      // Tolerate a hand-edited or legacy payload that only filled the single-run field.
+      list = [parsed.run];
+    } else {
+      list = parsed.runs;
+      fromRunsField = true;
+    }
+  } else if (parsed.run !== null && parsed.run !== undefined) {
+    list = [parsed.run];
   }
 
-  return { ok: true, meta: normalizeMeta(parsed.meta), run };
+  const runs: RunState[] = [];
+  const seenIds = new Set<string>();
+  for (const item of list) {
+    const migrated = migrateRun(item);
+    if (!migrated) {
+      return {
+        ok: false,
+        error: fromRunsField
+          ? 'A saved climb in this backup is damaged and cannot be restored.'
+          : 'The active climb in this save is damaged and cannot be restored.',
+      };
+    }
+    if (!isActiveRun(migrated)) continue;
+    if (seenIds.has(migrated.id)) {
+      return { ok: false, error: 'This backup lists the same saved climb twice and cannot be restored.' };
+    }
+    seenIds.add(migrated.id);
+    runs.push(migrated);
+  }
+
+  return { ok: true, meta: normalizeMeta(parsed.meta), run: runs[0] ?? null, runs };
 }

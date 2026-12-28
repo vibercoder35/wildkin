@@ -7,6 +7,42 @@ import { getEventOptionAvailable, getVisibleEventOptions } from '../game/run';
 import type { RunScreenProps } from './ScreenProps';
 import { HpBar } from './HpBar';
 import { RunHud } from './RunHud';
+import '../styles/battle-extras.css';
+
+/** Party HP and fainted state, shown before an event choice so risk is clear. */
+function PartyStatusPanel({ run, label }: { run: RunScreenProps['run']; label: string }) {
+  const activeUid = run.battle?.activeUid ?? run.party[0]?.uid ?? null;
+  return (
+    <section className="surface event-party event-party--pre" aria-label={label}>
+      <h3 className="panel-heading">{label}</h3>
+      <div className="event-party__list">
+        {run.party.map((m) => {
+          const def = getMonsterDef(m.speciesId);
+          const fainted = m.hp <= 0;
+          const active = m.uid === activeUid;
+          return (
+            <div
+              key={m.uid}
+              className={`event-member ${active ? 'is-active' : ''} ${fainted ? 'is-fainted' : ''}`}
+            >
+              <div className="event-member__top">
+                <strong>{def.name}</strong>
+                <span>
+                  {fainted ? 'Fainted' : `${m.hp}/${m.maxHp}`}
+                </span>
+              </div>
+              <HpBar value={m.hp} max={m.maxHp} showText={false} />
+              <div className="event-member__tags">
+                {fainted ? <span className="event-member__tag is-fainted">Fainted</span> : null}
+                {active && !fainted ? <span className="event-member__tag is-active">Active</span> : null}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
 
 /** Mystery Event or Wildkin Encounter: read the omen, pick a choice, then continue up the Spire. */
 export function EventScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu }: RunScreenProps) {
@@ -81,6 +117,10 @@ export function EventScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu
           </header>
 
           <p className="event-description">{eventDef.description}</p>
+
+          {!visit.resolved ? (
+            <PartyStatusPanel run={run} label="Your party before you choose" />
+          ) : null}
 
           {!visit.resolved ? (
             <div className="event-options" role="group" aria-label="Choose how to respond">

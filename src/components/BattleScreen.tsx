@@ -3,10 +3,14 @@ import {
   ArrowRight,
   ChevronRight,
   Dumbbell,
+  Eye,
   Flame,
+  Keyboard,
   Layers,
+  PawPrint,
   Play,
   RotateCcw,
+  ScrollText,
   Shield,
   Sparkles,
   Swords,
@@ -14,17 +18,23 @@ import {
 import { sfx, type SfxName } from '../audio/sound';
 import { ElementIcon } from '../art/ElementIcon';
 import { MonsterArt } from '../art/MonsterArt';
+import { BattleLogModal } from './BattleLogModal';
+import { BattlePileModal, type BattlePileKind } from './BattlePileModal';
 import { CardView } from './CardView';
-import { HpBar } from './HpBar';
+import { HpBar, type HpBarMark } from './HpBar';
 import { KeywordText, keywordHelpSuffix, keywordTipsIn } from './KeywordText';
+import { Modal } from './Modal';
 import { RunHud } from './RunHud';
+import { ScoutModal } from './ScoutModal';
 import { StatusChips } from './StatusChips';
 import { Tip } from './Tip';
 import {
   canPlayCardInstance,
   findCaptureCardIndex,
+  findNextLivingUid,
   getActiveMonster,
 } from '../game/combat';
+import { previewCardPlay, previewIncomingDamage, type CardPlayPreview } from '../game/preview';
 import {
   canCaptureEnemy,
   emptyStatus,
@@ -32,13 +42,18 @@ import {
   getCaptureThresholdHp,
   getEnemyIntent,
   getMonsterDef,
+  getUpcomingEnemyIntents,
 } from '../game/rules';
 import { getCardDef, getCardStats } from '../game/rules';
+import { getRequestDef, getRequestOwnerName, getRequestProgressText } from '../game/requests';
 import type { GameActions, GameResult } from '../game/useGame';
-import type { CardInstance, CombatEvent, MonsterInstance, RunState } from '../game/types';
+import type { CardInstance, CombatEvent, GameSettings, MonsterInstance, RunState } from '../game/types';
+import '../styles/battle-extras.css';
 
 export interface BattleScreenProps {
   run: RunState;
+  /** Player settings; controls battle animation speed. */
+  settings?: GameSettings;
   actions: GameActions;
   muted: boolean;
   onMute: () => void;
@@ -105,9 +120,104 @@ function formatStatusName(status: string): string {
   return status.charAt(0).toUpperCase() + status.slice(1);
 }
 
-export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu, modalOpen }: BattleScreenProps) {
+/** Compact live result preview shown under the selected card's rules text. */
+function CardResultPreview({ preview }: { preview: CardPlayPreview }) {
+  const statusChips: Array<{ label: string; tone: string }> = [];
+  if (preview.applyEnemy) {
+    if (preview.applyEnemy.burn) statusChips.push({ label: `Apply ${preview.applyEnemy.burn} Burn`, tone: 'debuff' });
+    if (preview.applyEnemy.weak) statusChips.push({ label: `Apply ${preview.applyEnemy.weak} Weak`, tone: 'debuff' });
+    if (preview.applyEnemy.vulnerable) {
+      statusChips.push({ label: `Apply ${preview.applyEnemy.vulnerable} Vulnerable`, tone: 'debuff' });
+    }
+  }
+  if (preview.applySelf) {
+    if (preview.applySelf.strength) statusChips.push({ label: `Gain ${preview.applySelf.strength} Strength`, tone: 'buff' });
+    if (preview.applySelf.burn) statusChips.push({ label: `Gain ${preview.applySelf.burn} Burn`, tone: 'debuff' });
+    if (preview.applySelf.weak) statusChips.push({ label: `Gain ${preview.applySelf.weak} Weak`, tone: 'debuff' });
+    if (preview.applySelf.vulnerable) {
+      statusChips.push({ label: `Gain ${preview.applySelf.vulnerable} Vulnerable`, tone: 'debuff' });
+    }
+  }
+
+  const hasDamage = preview.totalDamage !== undefined;
+  const statusOnly = !hasDamage && !preview.block && preview.heal === undefined && preview.capture === undefined;
+  const bonusMods = preview.statusBonuses.filter(
+    (mod) => mod !== 'Super effective ×1.5' && mod !== 'Resisted ×0.75',
+  );
+
+  return (
+    <div
+      className="dock-preview"
+      role="group"
+      aria-label={`Play result: ${preview.lines.join('. ')}`}
+      title={preview.statusBonuses.length > 0 ? preview.statusBonuses.join(' · ') : undefined}
+    >
+      <div className="dock-preview__chips">
+        {preview.lethal && hasDamage ? <span className="dock-pv dock-pv--lethal">Lethal</span> : null}
+        {preview.effectiveness === 'super' ? <span className="dock-pv dock-pv--super">Super effective ×1.5</span> : null}
+        {preview.effectiveness === 'resisted' ? <span className="dock-pv dock-pv--resisted">Resisted ×0.75</span> : null}
+        {hasDamage ? (
+          <span className="dock-pv dock-pv--damage">
+            {preview.hits && preview.hits > 1
+              ? `${preview.damagePerHit} × ${preview.hits} = ${preview.totalDamage} dmg`
+              : `${preview.totalDamage} dmg`}
+            {preview.blocked ? ` · ${preview.hpDamage} HP after Block` : ''}
+          </span>
+        ) : null}
+        {preview.block ? (
+          <span className="dock-pv dock-pv--block">
+            +{preview.block} Block
+            {preview.switchTo && preview.blockRecipient ? ` (${preview.blockRecipient})` : ''}
+          </span>
+        ) : null}
+        {preview.heal !== undefined ? (
+          <span className={`dock-pv dock-pv--heal ${preview.heal === 0 ? 'is-muted' : ''}`}>
+            {preview.heal > 0 ? `Heal ${preview.heal} HP` : 'Heal 0 (full HP)'}
+          </span>
+        ) : null}
+        {preview.energyGain ? <span className="dock-pv dock-pv--energy">+{preview.energyGain} Energy</span> : null}
+        {preview.draw !== undefined ? (
+          <span className={`dock-pv dock-pv--draw ${preview.draw === 0 ? 'is-muted' : ''}`}>
+            {preview.draw > 0 ? `Draw ${preview.draw}` : 'No cards to draw'}
+          </span>
+        ) : null}
+        {preview.loseHp !== undefined ? (
+          <span className={`dock-pv dock-pv--self ${preview.loseHp === 0 ? 'is-muted' : ''}`}>
+            {preview.loseHp > 0 ? `Lose ${preview.loseHp} HP` : 'Lose 0 HP'}
+          </span>
+        ) : null}
+        {preview.switchTo ? <span className="dock-pv dock-pv--switch">Switch → {preview.switchTo.name}</span> : null}
+        {preview.capture ? (
+          <span
+            className={`dock-pv ${
+              preview.capture.canCatch ? 'dock-pv--catch' : 'dock-pv--muted'
+            }`}
+          >
+            {preview.capture.canCatch
+              ? `Catch! → ${preview.capture.destination === 'party' ? 'party' : 'reserve'}`
+              : preview.capture.wild
+                ? `Catch at ${preview.capture.thresholdHp} HP or less`
+                : 'Cannot be caught'}
+          </span>
+        ) : null}
+        {statusChips.map((chip) => (
+          <span key={chip.label} className={`dock-pv dock-pv--${chip.tone}`}>
+            {chip.label}
+          </span>
+        ))}
+        {statusOnly && statusChips.length === 0 ? <span className="dock-pv">{preview.lines[0]}</span> : null}
+      </div>
+      {bonusMods.length > 0 ? <p className="dock-preview__mods">{bonusMods.join(' · ')}</p> : null}
+    </div>
+  );
+}
+
+export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu, modalOpen, settings }: BattleScreenProps) {
   const battle = run.battle;
   const { vw, vh } = useViewportSize();
+  const battleSpeed = settings?.battleSpeed ?? 'normal';
+  const speedScale = battleSpeed === 'instant' ? 0 : battleSpeed === 'fast' ? 0.45 : 1;
+  const enemyTurnDelay = battleSpeed === 'instant' ? 0 : battleSpeed === 'fast' ? 300 : 900;
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
 
@@ -118,15 +228,33 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
   const [shake, setShake] = useState(false);
   const [banner, setBanner] = useState<BannerFx | null>(null);
   const [hint, setHint] = useState<SelectionHint | null>(null);
+  const [pileOpen, setPileOpen] = useState<BattlePileKind | null>(null);
+  const [scoutOpen, setScoutOpen] = useState(false);
+  const [keysOpen, setKeysOpen] = useState(false);
+  const [logOpen, setLogOpen] = useState(false);
+  const localModalOpen = pileOpen !== null || scoutOpen || keysOpen || logOpen;
 
   const timersRef = useRef<number[]>([]);
   const floatIdRef = useRef(0);
   const bannerIdRef = useRef(0);
 
-  const schedule = useCallback((fn: () => void, ms: number) => {
-    const timer = window.setTimeout(fn, ms);
-    timersRef.current.push(timer);
-  }, []);
+  const schedule = useCallback(
+    (fn: () => void, ms: number) => {
+      // Normal: full animation time. Fast: about half. Instant: no waits, but keep
+      // result previews readable long enough to notice.
+      const delay =
+        speedScale === 0
+          ? ms >= 1800
+            ? 550
+            : ms >= 1000
+              ? 850
+              : 0
+          : Math.max(120, Math.round(ms * speedScale));
+      const timer = window.setTimeout(fn, delay);
+      timersRef.current.push(timer);
+    },
+    [speedScale],
+  );
 
   useEffect(() => {
     return () => {
@@ -335,14 +463,14 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
   const phase = battle?.phase;
   const turn = battle?.turn;
   useEffect(() => {
-    // Wait for any open modal (deck, bag, menu, help) before the enemy acts.
-    if (phase !== 'enemy' || modalOpen) return;
+    // Wait for any open app or battle modal (deck, bag, menu, piles, scout, keys) before the enemy acts.
+    if (phase !== 'enemy' || modalOpen || localModalOpen) return;
     const timer = window.setTimeout(() => {
       const res = actionsRef.current.resolveEnemyTurn();
       processEvents(res.events);
-    }, 900);
+    }, enemyTurnDelay);
     return () => window.clearTimeout(timer);
-  }, [phase, turn, modalOpen, processEvents]);
+  }, [phase, turn, modalOpen, localModalOpen, processEvents, enemyTurnDelay]);
 
   const activeMonster = getActiveMonster(run);
   const enemyDef = battle ? getMonsterDef(battle.enemy.speciesId) : null;
@@ -382,6 +510,19 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
     }
   }, [battle, selectedUid]);
 
+  /* ---- K or ? closes the keys legend while it is open ---- */
+  useEffect(() => {
+    if (!keysOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() === 'k' || event.key === '?') {
+        event.preventDefault();
+        setKeysOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [keysOpen]);
+
   if (!battle || !activeMonster || !enemyDef) return null;
 
   const enemy = battle.enemy;
@@ -390,6 +531,8 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
   const activeInfo = ELEMENT_INFO[activeDef.element];
   const activeStatus = battle.partyStatus[activeMonster.uid] ?? emptyStatus();
   const intent = getEnemyIntent(enemy, activeDef, activeStatus);
+  const upcomingIntents = getUpcomingEnemyIntents(enemy, activeDef, activeStatus, 2);
+  const incoming = previewIncomingDamage(run);
   const isPlayerTurn = battle.phase === 'player';
   const catchable = canCaptureEnemy(enemy);
   const captureIndex = isPlayerTurn ? findCaptureCardIndex(run) : -1;
@@ -401,6 +544,29 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
   const selectedPlayable = selectedIndex >= 0 ? canPlayCardInstance(run, battle.hand[selectedIndex]) : false;
   const selectedReason = selectedInst && !selectedPlayable ? unplayableReason(run, selectedInst) : '';
   const selectedTips = selectedStats ? keywordTipsIn(selectedStats.text).slice(0, 2) : [];
+  const selectedPreview = selectedInst ? previewCardPlay(run, selectedInst) : null;
+  const activeRequest = run.requests?.active ?? null;
+  const activeRequestDef = activeRequest ? getRequestDef(activeRequest.defId) : null;
+  const enemyHpMarks: HpBarMark[] =
+    enemy.kind === 'wild'
+      ? [
+          {
+            percent: 30,
+            label: 'Catch 30%',
+            tone: 'catch',
+            description: `Catch line at 30% HP (${thresholdHp} HP or less).`,
+          },
+        ]
+      : enemy.kind === 'boss'
+        ? [
+            {
+              percent: 50,
+              label: 'Enrage 50% · +2 Strength',
+              tone: 'enrage',
+              description: 'At 50% HP or less the Warden enrages once and gains +2 Strength.',
+            },
+          ]
+        : [];
 
   const arenaStyle = {
     '--arena': enemyInfo.color,
@@ -466,6 +632,16 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
   const handleCatch = () => {
     const current = battleRef.current;
     if (!current || current.phase !== 'player') return;
+    if (current.enemy.kind !== 'wild') {
+      sfx.play('error');
+      showHint('Trainer partners and wardens cannot be caught.');
+      return;
+    }
+    if (!canCaptureEnemy(current.enemy)) {
+      sfx.play('error');
+      showHint(`Too healthy — weaken it to ${getCaptureThresholdHp(current.enemy.maxHp)} HP or less first.`);
+      return;
+    }
     const idx = findCaptureCardIndex({ ...run, battle: current });
     if (idx < 0) {
       sfx.play('error');
@@ -475,6 +651,41 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
     sfx.play('select');
     const res = actionsRef.current.catchMonster();
     processEvents(res.events);
+  };
+
+  const handleSwitchNext = () => {
+    const current = battleRef.current;
+    if (!current || current.phase !== 'player') return;
+    const nextUid = findNextLivingUid(run.party, current.activeUid);
+    const target = nextUid ? run.party.find((m) => m.uid === nextUid) : undefined;
+    if (!target) {
+      sfx.play('error');
+      showHint('No other living wildkin can swap in.');
+      return;
+    }
+    handleSwitch(target);
+  };
+
+  const openPile = (pile: BattlePileKind) => {
+    sfx.play('click');
+    setPileOpen(pile);
+  };
+
+  const openLog = () => {
+    sfx.play('click');
+    setLogOpen(true);
+  };
+
+  const openScout = () => {
+    const current = battleRef.current;
+    if (!current) return;
+    if (current.enemy.kind !== 'wild') {
+      sfx.play('error');
+      showHint('Scout works only on wild wildkin.');
+      return;
+    }
+    sfx.play('select');
+    setScoutOpen(true);
   };
 
   const handleEndTurn = () => {
@@ -489,33 +700,103 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
 
   /* ------------------------- Keyboard shortcuts ---------------------- */
   useEffect(() => {
-    if (modalOpen) return;
+    if (modalOpen || localModalOpen) return;
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
-      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+      if (
+        target &&
+        (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)
+      ) {
+        return;
+      }
       if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.repeat) return;
       const current = battleRef.current;
-      if (!current || current.phase !== 'player') return;
-      if (event.key >= '1' && event.key <= '9') {
-        const idx = Number(event.key) - 1;
+      if (!current) return;
+      const key = event.key;
+      const lower = key.toLowerCase();
+      const onButton = Boolean(target?.closest('button, a, [role="button"], [role="link"]'));
+
+      // The keys legend and battle log open in any phase and can pause an enemy turn.
+      if (lower === 'k' || key === '?') {
+        event.preventDefault();
+        setKeysOpen(true);
+        return;
+      }
+
+      if (lower === 'l') {
+        event.preventDefault();
+        openLog();
+        return;
+      }
+
+      if (key === 'Escape') {
+        setSelectedUid(null);
+        setHint(null);
+        return;
+      }
+
+      if (current.phase !== 'player') return;
+
+      if (key >= '1' && key <= '9') {
+        const idx = Number(key) - 1;
         if (idx < current.hand.length) {
           setSelectedUid(current.hand[idx].uid);
           setHint(null);
           sfx.play('select');
         }
-      } else if (event.key === 'Escape') {
-        setSelectedUid(null);
-      } else if (event.key.toLowerCase() === 'e' && !event.repeat) {
-        if (target && target.tagName === 'BUTTON' && target.closest('.battle-screen')) {
-          // 'e' typed while a button is focused still ends the turn; harmless.
+        return;
+      }
+
+      if (lower === 'p' || (key === 'Enter' && !onButton)) {
+        const idx = selectedUid ? current.hand.findIndex((c) => c.uid === selectedUid) : -1;
+        if (idx < 0) {
+          if (lower === 'p') showHint('Select a card first.', 'info');
+          return;
         }
         event.preventDefault();
-        handleEndTurn();
+        attemptPlay(idx);
+        return;
+      }
+
+      switch (lower) {
+        case 'c':
+          event.preventDefault();
+          handleCatch();
+          break;
+        case 'x':
+          event.preventDefault();
+          handleSwitchNext();
+          break;
+        case 'd':
+          event.preventDefault();
+          openPile('draw');
+          break;
+        case 'f':
+          event.preventDefault();
+          openPile('discard');
+          break;
+        case 'h':
+          event.preventDefault();
+          openPile('exhaust');
+          break;
+        case 's':
+          event.preventDefault();
+          openScout();
+          break;
+        case 'e':
+          event.preventDefault();
+          handleEndTurn();
+          break;
+        default:
+          break;
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [modalOpen]);
+    // Handlers read the latest run/battle and selection for each key press.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modalOpen, localModalOpen, selectedUid, run, battle]);
 
   /* ------------------------------ Render ----------------------------- */
 
@@ -535,6 +816,9 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
       {intent.isAttack
         ? `It will deal ${intent.damagePerHit} damage${(intent.hits ?? 1) > 1 ? ` per hit, ${intent.hits} hits` : ''} before Block.`
         : 'This move does not deal direct damage.'}{' '}
+      {incoming?.isAttack
+        ? `${incoming.totalDamage} incoming damage, ${incoming.blocked} absorbed by Block, ${incoming.hpLoss} HP lost. ${incoming.activeName} would have ${incoming.hpLeft} HP left.${incoming.lethal ? ' Lethal!' : ''}`
+        : ''}{' '}
       {intent.effectiveness === 'super'
         ? 'It is super effective against your active wildkin (1.5×).'
         : intent.effectiveness === 'resisted'
@@ -569,39 +853,51 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
               {enemyInfo.label}
             </span>
           </div>
-          <HpBar value={enemy.hp} max={enemy.maxHp} enemy />
+          <HpBar value={enemy.hp} max={enemy.maxHp} enemy marks={enemyHpMarks} />
           <div className="enemy-subrow">
             <StatusChips status={enemy} />
             {enemy.kind === 'wild' ? (
-              catchable ? (
+              <div className="enemy-subrow__actions">
                 <button
                   type="button"
-                  className={`catch-btn ${captureIndex >= 0 && isPlayerTurn ? 'is-ready' : ''}`}
-                  onClick={handleCatch}
-                  disabled={!isPlayerTurn || captureIndex < 0}
-                  title={
-                    captureIndex >= 0
-                      ? 'Play a Capture Orb to recruit this wildkin'
-                      : 'You need a Capture Orb in your hand'
-                  }
+                  className="scout-btn"
+                  onClick={openScout}
+                  aria-label={`Scout ${enemyDef.name} (S)`}
+                  title={`Scout ${enemyDef.name}: catch cards and destination (S)`}
                 >
-                  <Sparkles size={16} strokeWidth={2.6} aria-hidden="true" />
-                  {captureIndex >= 0 && isPlayerTurn ? 'Catch · 1 Energy' : 'Needs Capture Orb in hand'}
+                  <Eye size={14} strokeWidth={2.6} aria-hidden="true" />
+                  Scout
                 </button>
-              ) : (
-                <span className="catch-note">
-                  Catch below 30% HP <span>({thresholdHp} HP or less)</span>
-                </span>
-              )
+                {catchable ? (
+                  <button
+                    type="button"
+                    className={`catch-btn ${captureIndex >= 0 && isPlayerTurn ? 'is-ready' : ''}`}
+                    onClick={handleCatch}
+                    disabled={!isPlayerTurn || captureIndex < 0}
+                    title={
+                      captureIndex >= 0
+                        ? 'Play a Capture Orb to recruit this wildkin'
+                        : 'You need a Capture Orb in your hand'
+                    }
+                  >
+                    <Sparkles size={16} strokeWidth={2.6} aria-hidden="true" />
+                    {captureIndex >= 0 && isPlayerTurn ? 'Catch · 1 Energy' : 'Needs Capture Orb in hand'}
+                  </button>
+                ) : (
+                  <span className="catch-note">
+                    Catch below 30% HP <span>({thresholdHp} HP or less)</span>
+                  </span>
+                )}
+              </div>
             ) : null}
           </div>
         </div>
 
-        <div className="enemy-intent-wrap">
+        <div className="enemy-intent-wrap" data-tutorial="intent">
           <Tip
             tip={intentTip}
             label={`Enemy intent: ${intent.text}. Show details`}
-            triggerClassName={`intent-bubble ${battle.phase === 'enemy' ? 'is-acting' : ''} ${intent.effectiveness === 'super' ? 'is-danger' : intent.effectiveness === 'resisted' ? 'is-safe' : ''}`}
+            triggerClassName={`intent-bubble ${battle.phase === 'enemy' ? 'is-acting' : ''} ${incoming?.lethal ? 'is-lethal' : ''} ${intent.effectiveness === 'super' ? 'is-danger' : intent.effectiveness === 'resisted' ? 'is-safe' : ''}`}
           >
             <span className="intent-icon">{intentIcon}</span>
             <span className="intent-copy">
@@ -617,6 +913,59 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
               </span>
             ) : null}
           </Tip>
+          {upcomingIntents.length > 0 ? (
+            <div className="intent-next" aria-label="Enemy moves after this one">
+              {upcomingIntents.map((next, idx) => (
+                <span
+                  key={`${next.moveId}-${idx}`}
+                  className={`intent-next__item ${next.effectiveness === 'super' ? 'is-danger' : next.effectiveness === 'resisted' ? 'is-safe' : ''}`}
+                  title={`${idx === 0 ? 'Next move' : 'Move after that'}: ${next.moveName} — ${next.text}`}
+                >
+                  <span className="intent-next__step">{idx === 0 ? 'Then' : 'After'}</span>
+                  <strong>{next.moveName}</strong>
+                  <span className="intent-next__text">{next.text}</span>
+                </span>
+              ))}
+            </div>
+          ) : null}
+          {incoming ? (
+            <div
+              className={`incoming-preview ${incoming.lethal ? 'is-lethal' : incoming.isAttack ? '' : 'is-safe'}`}
+              role="status"
+              aria-live="polite"
+              aria-label={
+                incoming.isAttack
+                  ? `Incoming damage: ${incoming.totalDamage}. ${incoming.blocked} blocked. ${incoming.activeName} loses ${incoming.hpLoss} HP and has ${incoming.hpLeft} left.${incoming.lethal ? ' Lethal!' : ''}`
+                  : 'Next enemy move deals no direct damage.'
+              }
+            >
+              {incoming.isAttack ? (
+                <>
+                  <span className="incoming-preview__kicker">Incoming</span>
+                  <strong className="incoming-preview__total">{incoming.totalDamage} dmg</strong>
+                  {incoming.blocked > 0 ? (
+                    <span className="incoming-preview__step">− {incoming.blocked} Block</span>
+                  ) : null}
+                  <ArrowRight size={12} aria-hidden="true" />
+                  <span className="incoming-preview__step">
+                    HP {activeMonster.hp} → {incoming.hpLeft}
+                  </span>
+                  {incoming.lethal ? (
+                    <span className="incoming-preview__lethal">Lethal!</span>
+                  ) : incoming.hpLoss > 0 ? (
+                    <span className="incoming-preview__loss">−{incoming.hpLoss} HP</span>
+                  ) : (
+                    <span className="incoming-preview__safe">No HP loss</span>
+                  )}
+                </>
+              ) : (
+                <>
+                  <span className="incoming-preview__kicker">Incoming</span>
+                  <span className="incoming-preview__safe">No direct damage</span>
+                </>
+              )}
+            </div>
+          ) : null}
         </div>
 
         <div className={`enemy-art-wrap ${enemyHit ? 'fx-hit' : ''}`}>
@@ -681,6 +1030,19 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
           </div>
           <HpBar value={activeMonster.hp} max={activeMonster.maxHp} />
           <StatusChips status={activeStatus} />
+          {activeRequest && activeRequestDef ? (
+            <div
+              className="battle-request"
+              aria-label={`${getRequestOwnerName(activeRequestDef)} request: ${activeRequestDef.description} Progress ${getRequestProgressText(activeRequest)}. Reward: ${activeRequestDef.rewardLabel}.`}
+              title={`${getRequestOwnerName(activeRequestDef)} — ${activeRequestDef.title}: ${activeRequestDef.description} Reward: ${activeRequestDef.rewardLabel}.`}
+            >
+              <PawPrint size={12} aria-hidden="true" />
+              <span className="battle-request__text">
+                <strong>{getRequestOwnerName(activeRequestDef)}</strong> · {activeRequestDef.title}
+              </span>
+              <span className="battle-request__progress">{getRequestProgressText(activeRequest)}</span>
+            </div>
+          ) : null}
         </div>
 
         <div className="energy-wrap">
@@ -694,7 +1056,17 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
             <span className="energy-orb__label">Energy</span>
             <span className="energy-orb__max">/ {battle.maxEnergy}</span>
           </div>
-          {battle.exhaustPile.length > 0 ? <span className="exhaust-chip">Exhausted {battle.exhaustPile.length}</span> : null}
+          {battle.exhaustPile.length > 0 ? (
+            <button
+              type="button"
+              className="exhaust-chip"
+              onClick={() => openPile('exhaust')}
+              aria-label={`Open exhaust pile, ${battle.exhaustPile.length} card${battle.exhaustPile.length === 1 ? '' : 's'}`}
+              title="View exhaust pile (H)"
+            >
+              Exhausted {battle.exhaustPile.length}
+            </button>
+          ) : null}
         </div>
 
         <div className="bench-wrap" aria-label="Your party">
@@ -762,6 +1134,7 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
                   <p className="dock-text">
                     <KeywordText text={selectedStats.text} />
                   </p>
+                  {selectedPreview ? <CardResultPreview preview={selectedPreview} /> : null}
                   {selectedTips.length > 0 ? (
                     <p className="dock-tips">{selectedTips.map((t) => t.short).join(' · ')}</p>
                   ) : null}
@@ -771,11 +1144,34 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
                   <p className={`dock-hint ${hint ? `dock-hint--${hint.tone}` : ''}`}>
                     {hint ? hint.text : isPlayerTurn ? 'Tap a card to read it. Tap it again to play.' : 'The enemy is acting…'}
                   </p>
-                  <p className="dock-keys hide-sm">Keys 1–5 select a card · E ends the turn</p>
+                  <p className="dock-keys hide-sm">
+                    1–9 select · P play · C catch · X swap · D/F/H piles · L log · S scout · E end · K keys
+                  </p>
                 </>
               )}
             </div>
             <div className="dock-actions">
+              <button
+                type="button"
+                className="icon-btn icon-btn--sm battle-log-btn"
+                onClick={openLog}
+                aria-label="Open battle log (L)"
+                title="Battle log (L)"
+              >
+                <ScrollText size={17} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="icon-btn icon-btn--sm dock-keys-btn"
+                onClick={() => {
+                  sfx.play('click');
+                  setKeysOpen(true);
+                }}
+                aria-label="Show battle keys (K)"
+                title="Battle keys (K)"
+              >
+                <Keyboard size={17} aria-hidden="true" />
+              </button>
               {selectedInst ? (
                 <button
                   type="button"
@@ -793,6 +1189,12 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
                 className="btn btn-gold btn-sm dock-endturn"
                 onClick={handleEndTurn}
                 disabled={!isPlayerTurn}
+                data-tutorial="end-turn"
+                title={
+                  incoming?.isAttack
+                    ? `End turn. Incoming ${incoming.totalDamage} dmg: ${incoming.blocked} blocked, ${incoming.hpLoss} HP lost, ${incoming.hpLeft} HP left.${incoming.lethal ? ' Lethal!' : ''}`
+                    : 'End turn. Next enemy move deals no direct damage.'
+                }
               >
                 End turn
                 <ChevronRight size={17} strokeWidth={2.8} aria-hidden="true" />
@@ -801,22 +1203,17 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
           </div>
 
           <div className="hand-stage">
-            <Tip
-              tip={
-                <>
-                  <strong>Draw pile.</strong> {battle.drawPile.length} cards left. When it runs out, the discard pile
-                  shuffles back in.
-                </>
-              }
-              label={`Draw pile: ${battle.drawPile.length} cards`}
-              className="pile-wrap pile-wrap--left"
-              triggerClassName="pile-stack"
-              align="left"
+            <button
+              type="button"
+              className="pile-wrap pile-wrap--left pile-stack"
+              onClick={() => openPile('draw')}
+              aria-label={`Open draw pile, ${battle.drawPile.length} cards`}
+              title={`View draw pile (D). ${battle.drawPile.length} cards left; order hidden.`}
             >
               <Layers size={18} aria-hidden="true" />
               <strong>{battle.drawPile.length}</strong>
               <span>Draw</span>
-            </Tip>
+            </button>
 
             <div className="hand-fan" style={fanStyle} role="group" aria-label="Cards in hand">
               {battle.hand.length === 0 ? (
@@ -874,22 +1271,17 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
               )}
             </div>
 
-            <Tip
-              tip={
-                <>
-                  <strong>Discard pile.</strong> {battle.discardPile.length} cards. {battle.exhaustPile.length} card
-                  {battle.exhaustPile.length === 1 ? '' : 's'} exhausted this battle.
-                </>
-              }
-              label={`Discard pile: ${battle.discardPile.length} cards`}
-              className="pile-wrap pile-wrap--right"
-              triggerClassName="pile-stack"
-              align="right"
+            <button
+              type="button"
+              className="pile-wrap pile-wrap--right pile-stack"
+              onClick={() => openPile('discard')}
+              aria-label={`Open discard pile, ${battle.discardPile.length} cards`}
+              title={`View discard pile (F). ${battle.discardPile.length} cards; ${battle.exhaustPile.length} exhausted this battle.`}
             >
               <RotateCcw size={18} aria-hidden="true" />
               <strong>{battle.discardPile.length}</strong>
               <span>Discard</span>
-            </Tip>
+            </button>
           </div>
         </div>
       </section>
@@ -898,6 +1290,97 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
         <div key={banner.id} className={`battle-banner battle-banner--${banner.tone}`} role="status">
           {banner.text}
         </div>
+      ) : null}
+
+      {pileOpen ? (
+        <BattlePileModal
+          pile={pileOpen}
+          cards={
+            pileOpen === 'draw'
+              ? battle.drawPile
+              : pileOpen === 'discard'
+                ? battle.discardPile
+                : battle.exhaustPile
+          }
+          onClose={() => setPileOpen(null)}
+        />
+      ) : null}
+
+      {scoutOpen ? <ScoutModal run={run} onClose={() => setScoutOpen(false)} /> : null}
+
+      {logOpen ? <BattleLogModal log={battle.log} onClose={() => setLogOpen(false)} /> : null}
+
+      {keysOpen ? (
+        <Modal title="Battle keys" onClose={() => setKeysOpen(false)} narrow>
+          <div className="battle-keys">
+            <p className="modal-lede">Play a whole turn from the keyboard. Shortcuts pause while any dialog is open.</p>
+            <dl className="battle-keys__list">
+              <div>
+                <dt>
+                  <kbd>1</kbd>–<kbd>9</kbd>
+                </dt>
+                <dd>Select a card in hand (1 is the leftmost card).</dd>
+              </div>
+              <div>
+                <dt>
+                  <kbd>P</kbd> or <kbd>Enter</kbd>
+                </dt>
+                <dd>Play the selected card. Enter works when focus is not on a button or link.</dd>
+              </div>
+              <div>
+                <dt>
+                  <kbd>C</kbd>
+                </dt>
+                <dd>Catch the wild enemy when it is below 30% HP and a Capture Orb is in hand.</dd>
+              </div>
+              <div>
+                <dt>
+                  <kbd>X</kbd>
+                </dt>
+                <dd>Swap to the next living party member (costs 1 Energy).</dd>
+              </div>
+              <div>
+                <dt>
+                  <kbd>D</kbd> <kbd>F</kbd> <kbd>H</kbd>
+                </dt>
+                <dd>Open the draw, discard, or exhaust pile.</dd>
+              </div>
+              <div>
+                <dt>
+                  <kbd>S</kbd>
+                </dt>
+                <dd>Scout a wild enemy: catch cards and where it joins.</dd>
+              </div>
+              <div>
+                <dt>
+                  <kbd>L</kbd>
+                </dt>
+                <dd>Open the battle log. Damage lines expand to show their math.</dd>
+              </div>
+              <div>
+                <dt>
+                  <kbd>E</kbd>
+                </dt>
+                <dd>End your turn.</dd>
+              </div>
+              <div>
+                <dt>
+                  <kbd>K</kbd> or <kbd>?</kbd>
+                </dt>
+                <dd>Open or close this keys legend.</dd>
+              </div>
+              <div>
+                <dt>
+                  <kbd>Esc</kbd>
+                </dt>
+                <dd>Clear the selected card or close an open dialog.</dd>
+              </div>
+            </dl>
+            <p className="battle-keys__note">
+              Card shortcuts only act on your turn. Shortcuts are ignored while typing or when Ctrl, Alt, or ⌘ is held.
+            </p>
+          </div>
+        </Modal>
       ) : null}
 
     </div>

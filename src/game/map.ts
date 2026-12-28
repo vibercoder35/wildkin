@@ -229,6 +229,76 @@ export function getAvailableNodes(run: RunState): MapNode[] {
   return last.next.map((id) => run.map.nodes[id]).filter(Boolean);
 }
 
+export interface RoutePreview {
+  target: MapNode;
+  reachable: boolean;
+  /** Shortest path from an available next stop to the target, inclusive. */
+  route: MapNode[];
+  /** The available next stop where the route begins, if reachable. */
+  startAvailable: MapNode | null;
+}
+
+/**
+ * Preview the route from one of the currently available next stops to any node.
+ * An available target is its own one-stop route. Otherwise this finds the shortest
+ * path that follows `next` edges from an available stop, breaking ties by the
+ * order of getAvailableNodes (then each node's `next` order).
+ */
+export function getRoutePreview(run: RunState, targetId: string): RoutePreview | null {
+  const target = run.map.nodes[targetId];
+  if (!target) return null;
+
+  const available = getAvailableNodes(run);
+  const direct = available.find((node) => node.id === targetId);
+  if (direct) {
+    return { target, reachable: true, route: [direct], startAvailable: direct };
+  }
+
+  let best: MapNode[] | null = null;
+  let bestStart: MapNode | null = null;
+
+  for (const start of available) {
+    if (start.id === targetId) continue;
+    const queue: MapNode[] = [start];
+    const parent = new Map<string, string | null>([[start.id, null]]);
+
+    for (let head = 0; head < queue.length; head += 1) {
+      const node = queue[head];
+      if (!node || node.id === targetId) continue;
+      for (const nextId of node.next) {
+        if (parent.has(nextId)) continue;
+        const next = run.map.nodes[nextId];
+        if (!next) continue;
+        parent.set(nextId, node.id);
+        queue.push(next);
+      }
+    }
+
+    if (!parent.has(targetId)) continue;
+
+    const path: MapNode[] = [];
+    let cursor: string | null = targetId;
+    while (cursor !== null) {
+      const node = run.map.nodes[cursor];
+      if (!node) break;
+      path.push(node);
+      cursor = parent.get(cursor) ?? null;
+    }
+    path.reverse();
+    if (path.length === 0 || path[0].id !== start.id) continue;
+    if (best === null || path.length < best.length) {
+      best = path;
+      bestStart = start;
+      if (path.length === 2) break; // Cannot get shorter than one edge from an available stop.
+    }
+  }
+
+  if (!best) {
+    return { target, reachable: false, route: [], startAvailable: null };
+  }
+  return { target, reachable: true, route: best, startAvailable: bestStart };
+}
+
 export function getCurrentNode(run: RunState): MapNode | null {
   if (!run.currentNodeId) return null;
   return run.map.nodes[run.currentNodeId] ?? null;

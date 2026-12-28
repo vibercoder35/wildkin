@@ -1,21 +1,36 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
+  AlertTriangle,
   ArrowUpRight,
   Check,
   Crown,
   Flame,
+  Info,
+  MapPin,
   PawPrint,
+  ShieldCheck,
   ShoppingBag,
   Sparkles,
   Swords,
 } from 'lucide-react';
 import { sfx } from '../audio/sound';
-import { getAvailableNodes, getFloorNumber, getNodeHint, getNodeLabel, getTotalFloorNumber } from '../game/map';
+import {
+  getAvailableNodes,
+  getFloorNumber,
+  getNodeHint,
+  getNodeLabel,
+  getRoutePreview,
+  getTotalFloorNumber,
+} from '../game/map';
+import { getNodePreview } from '../game/nodePreview';
+import { getRequestDef, getRequestOwnerName, getRequestProgressText } from '../game/requests';
+import { ELEMENT_INFO } from '../game/rules';
 import type { GameActions } from '../game/useGame';
 import type { MapNode, NodeType, RunState } from '../game/types';
 import { ACT_ROWS } from '../game/types';
 import { PartyPanel } from './PartyViews';
 import { RunHud } from './RunHud';
+import '../styles/followup-map.css';
 
 export interface MapScreenProps {
   run: RunState;
@@ -89,6 +104,37 @@ export function MapScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu }
   const selectedNode = selectedId ? run.map.nodes[selectedId] ?? null : null;
   const selectedAvailable = selectedNode ? availableIds.has(selectedNode.id) : false;
   const selectedVisited = selectedNode ? selectedNode.id in pathIndex : false;
+  const selectedFuture = Boolean(selectedNode && !selectedAvailable && !selectedVisited);
+  const routePreview = useMemo(
+    () => (selectedNode ? getRoutePreview(run, selectedNode.id) : null),
+    [run, selectedNode],
+  );
+  const nodePreview = useMemo(
+    () => (selectedNode && !selectedVisited ? getNodePreview(run, selectedNode) : null),
+    [run, selectedNode, selectedVisited],
+  );
+  const activeRequest = run.requests?.active ?? null;
+  const requestDef = activeRequest ? getRequestDef(activeRequest.defId) : null;
+  const routeNodeIds = useMemo(() => {
+    if (!routePreview?.reachable) return new Set<string>();
+    return new Set(routePreview.route.map((node) => node.id));
+  }, [routePreview]);
+  const routeEdgeKeys = useMemo(() => {
+    const keys = new Set<string>();
+    if (!selectedNode || selectedVisited || !routePreview?.reachable) return keys;
+    const route = routePreview.route;
+    if (route.length >= 2) {
+      for (let i = 0; i < route.length - 1; i += 1) {
+        keys.add(`${route[i].id}->${route[i + 1].id}`);
+      }
+    } else if (route.length === 1 && selectedAvailable) {
+      // An available stop is its own one-stop route: highlight the step into it
+      // and its outgoing branches so the route start reads clearly on the map.
+      if (lastCompletedId) keys.add(`${lastCompletedId}->${selectedNode.id}`);
+      for (const nextId of selectedNode.next) keys.add(`${selectedNode.id}->${nextId}`);
+    }
+    return keys;
+  }, [selectedNode, selectedVisited, selectedAvailable, routePreview, lastCompletedId]);
 
   /* Reset selection and bring the active part of the Spire into view when the path changes. */
   useEffect(() => {
@@ -112,6 +158,7 @@ export function MapScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu }
       key: string;
       d: string;
       status: 'visited' | 'open' | 'future';
+      onRoute: boolean;
     }> = [];
     for (const node of Object.values(run.map.nodes)) {
       for (const nextId of node.next) {
@@ -126,11 +173,12 @@ export function MapScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu }
         const fromIdx = pathIndex[node.id];
         if (fromIdx !== undefined && run.path[fromIdx + 1] === nextId) status = 'visited';
         else if (node.id === lastCompletedId && availableIds.has(nextId)) status = 'open';
-        list.push({ key: `${node.id}->${nextId}`, d, status });
+        const key = `${node.id}->${nextId}`;
+        list.push({ key, d, status, onRoute: routeEdgeKeys.has(key) });
       }
     }
     return list;
-  }, [run.map.nodes, pathIndex, lastCompletedId, availableIds]);
+  }, [run.map.nodes, pathIndex, lastCompletedId, availableIds, routeEdgeKeys]);
 
   const handleNodeClick = (node: MapNode) => {
     setSelectedId(node.id);
@@ -147,6 +195,11 @@ export function MapScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu }
   const summitLeg = run.summitLeg ?? 0;
   const isSummit = summitLeg > 0;
   const totalFloor = getTotalFloorNumber(run);
+  const route = routePreview?.reachable ? routePreview.route : [];
+  const routeSummary = route
+    .map((node) => `${getNodeLabel(node.type)} (Floor ${Math.min(ACT_ROWS + 1, node.row + 1)})`)
+    .join(' → ');
+  const routeStartId = routePreview?.reachable ? routePreview.startAvailable?.id ?? null : null;
 
   const allNodesChronological = useMemo(() => {
     const out: MapNode[] = [];
@@ -188,7 +241,12 @@ export function MapScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu }
                 aria-hidden="true"
               >
                 {edges.map((edge) => (
-                  <path key={edge.key} d={edge.d} className={`map-edge map-edge--${edge.status}`} />
+                  <path
+                    key={edge.key}
+                    d={edge.d}
+                    className={`map-edge map-edge--${edge.status} ${edge.onRoute ? 'map-edge--route' : ''}`}
+                    data-route={edge.onRoute ? 'true' : undefined}
+                  />
                 ))}
               </svg>
 
@@ -199,9 +257,20 @@ export function MapScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu }
                 const isLast = node.id === lastCompletedId;
                 const isBoss = node.type === 'boss';
                 const stateClass = isVisited ? 'is-visited' : isAvailable ? 'is-available' : 'is-future';
+                const isOnRoute = routeNodeIds.has(node.id);
+                const isRouteStart = isOnRoute && routeStartId === node.id;
+                const isRouteTarget = isOnRoute && selectedFuture && selectedNode?.id === node.id;
                 const left = `${(nodeX(node) / VB_W) * 100}%`;
                 const top = `${(nodeY(node.row) / VB_H) * 100}%`;
-                const stateText = isVisited ? 'cleared' : isAvailable ? 'available' : 'locked path';
+                const stateText = isVisited
+                  ? 'cleared'
+                  : isAvailable
+                    ? 'available next stop'
+                    : isRouteTarget
+                      ? routePreview?.reachable
+                        ? 'future stop, reachable on the preview route'
+                        : 'future stop, no route from your next stops'
+                      : 'future stop';
                 return (
                   <button
                     key={node.id}
@@ -209,7 +278,7 @@ export function MapScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu }
                       nodeRefs.current[node.id] = el;
                     }}
                     type="button"
-                    className={`map-node map-node--${node.type} ${stateClass} ${isSelected ? 'is-selected' : ''} ${isLast ? 'is-current' : ''} ${isBoss ? 'map-node--boss' : ''}`}
+                    className={`map-node map-node--${node.type} ${stateClass} ${isSelected ? 'is-selected' : ''} ${isLast ? 'is-current' : ''} ${isOnRoute ? 'is-route' : ''} ${isRouteStart ? 'is-route-start' : ''} ${isRouteTarget ? 'is-route-target' : ''} ${isBoss ? 'map-node--boss' : ''}`}
                     style={{ left, top } as CSSProperties}
                     onClick={() => handleNodeClick(node)}
                     aria-label={`${getNodeLabel(node.type)}, ${isSummit ? `Summit ${summitLeg}, ` : ''}floor ${Math.min(ACT_ROWS + 1, node.row + 1)}, ${stateText}`}
@@ -282,14 +351,120 @@ export function MapScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu }
                   ? getNodeHint(selectedNode.type)
                   : selectedVisited
                     ? 'You already cleared this stop. Pick a glowing node to move on.'
-                    : 'This stop is not connected to your current path. Pick a glowing node instead.'
-                : 'The Spire forks ahead. Tap a glowing node to preview the encounter waiting there.'}
+                    : getNodeHint(selectedNode.type)
+                : 'Select a node to scout it before entering. Glowing stops can be entered now.'}
             </p>
-            {selectedNode?.type === 'elite' ? (
+            {selectedNode?.type === 'elite' && !nodePreview ? (
               <p className="map-stop__extra">Rewards: extra gold, a held item, and a rarer card choice.</p>
             ) : null}
-            {selectedNode?.type === 'shop' ? (
+            {selectedNode?.type === 'shop' && !nodePreview ? (
               <p className="map-stop__extra">Stock is fixed for this stop. Card removal is limited to once per shop.</p>
+            ) : null}
+            {nodePreview ? (
+              <section className="map-intel" data-node-type={nodePreview.type} aria-label="Node preview">
+                <div className="map-intel__head">
+                  <h3 className="map-intel__heading">{nodePreview.heading}</h3>
+                  <span className="map-intel__count">Before you enter</span>
+                </div>
+                <p className="map-intel__summary">{nodePreview.summary}</p>
+                {nodePreview.elements.length > 0 ? (
+                  <div className="map-intel__section">
+                    <span className="map-intel__label">Elements here</span>
+                    <div className="map-intel__elements">
+                      {nodePreview.elements.map((element) => (
+                        <span
+                          key={element}
+                          className={`map-intel__element map-intel__element--${element}`}
+                        >
+                          <i className="map-intel__dot" aria-hidden="true" />
+                          {ELEMENT_INFO[element].label}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+                {nodePreview.encounters.length > 0 ? (
+                  <div className="map-intel__section">
+                    <span className="map-intel__label">
+                      {nodePreview.type === 'wild'
+                        ? 'Likely wildkin'
+                        : nodePreview.type === 'elite'
+                          ? 'Possible opponents'
+                          : 'Warden'}
+                    </span>
+                    <ul className="map-intel__encounters">
+                      {nodePreview.encounters.map((encounter) => (
+                        <li
+                          key={encounter.speciesId}
+                          className={`map-intel__enc map-intel__enc--${encounter.role}`}
+                        >
+                          {encounter.name}
+                          <small>{ELEMENT_INFO[encounter.element].label}</small>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+                {nodePreview.notes.length > 0 ? (
+                  <ul className="map-intel__notes">
+                    {nodePreview.notes.map((note) => {
+                      const kind = note.startsWith('Weak to')
+                        ? 'warn'
+                        : note.startsWith('Your party resists')
+                          ? 'good'
+                          : 'info';
+                      return (
+                        <li key={note} className={`map-intel__note map-intel__note--${kind}`}>
+                          {kind === 'warn' ? (
+                            <AlertTriangle size={13} aria-hidden="true" />
+                          ) : kind === 'good' ? (
+                            <ShieldCheck size={13} aria-hidden="true" />
+                          ) : (
+                            <Info size={13} aria-hidden="true" />
+                          )}
+                          <span>{note}</span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : null}
+                {nodePreview.rewards.map((reward) => (
+                  <p key={reward} className="map-intel__rewards">
+                    {reward}
+                  </p>
+                ))}
+              </section>
+            ) : null}
+            {selectedFuture && selectedNode ? (
+              routePreview?.reachable && route.length > 0 ? (
+                <div
+                  className="map-route"
+                  role="status"
+                  aria-live="polite"
+                  aria-label={`Route from your next stop: ${routeSummary}`}
+                >
+                  <span className="map-route__label">
+                    <MapPin size={12} aria-hidden="true" /> Route from your next stop
+                  </span>
+                  <p className="map-route__path">{routeSummary}</p>
+                  <p className="map-route__note">
+                    Preview only. You can travel this route once you reach a glowing stop on it.
+                  </p>
+                </div>
+              ) : (
+                <p className="map-route map-route--none" role="status" aria-live="polite">
+                  <MapPin size={12} aria-hidden="true" /> No route from your next stops to this stop.
+                </p>
+              )
+            ) : selectedAvailable ? (
+              <div className="map-route map-route--next" role="status" aria-live="polite">
+                <span className="map-route__label">
+                  <MapPin size={14} aria-hidden="true" /> Your next stop · route start
+                </span>
+                <p className="map-route__note">
+                  Tap any future stop to preview a highlighted route from your next stops to it.
+                </p>
+              </div>
             ) : null}
             <button
               type="button"
@@ -302,11 +477,29 @@ export function MapScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu }
                   Enter {NODE_SHORT[selectedNode.type]}
                   <ArrowUpRight size={18} aria-hidden="true" />
                 </>
+              ) : selectedNode && selectedVisited ? (
+                'Stop cleared'
+              ) : selectedNode ? (
+                'Pick a glowing stop to travel'
               ) : (
                 'Select a glowing node'
               )}
             </button>
           </div>
+
+          {activeRequest && requestDef ? (
+            <div className="map-request" aria-label="Wildkin request">
+              <div className="map-request__head">
+                <span className="map-request__kicker">
+                  <Sparkles size={12} aria-hidden="true" /> Wildkin request · {getRequestOwnerName(requestDef)}
+                </span>
+                <span className="map-request__progress">{getRequestProgressText(activeRequest)}</span>
+              </div>
+              <p className="map-request__title">{requestDef.title}</p>
+              <p className="map-request__desc">{requestDef.description} Win the battle to claim it.</p>
+              <p className="map-request__reward">Reward: {requestDef.rewardLabel}</p>
+            </div>
+          ) : null}
 
           <div className="map-side-info surface">
             <div className="map-side-info__top">

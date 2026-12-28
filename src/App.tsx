@@ -1,5 +1,21 @@
-import { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, BookOpen, DatabaseBackup, Play, Trash2, Volume2, VolumeX } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  BookOpen,
+  CalendarDays,
+  Crown,
+  DatabaseBackup,
+  PawPrint,
+  Play,
+  Settings,
+  Sparkles,
+  Trash2,
+  Trophy,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
 import { sfx } from './audio/sound';
 import { useGame } from './game/useGame';
 import { BattleScreen } from './components/BattleScreen';
@@ -9,29 +25,53 @@ import { DeckModal } from './components/DeckModal';
 import { EventScreen } from './components/EventScreen';
 import { FieldGuideModal } from './components/FieldGuideModal';
 import { HelpContent } from './components/HelpContent';
+import { FirstTimeTip } from './components/FirstTimeTip';
 import { MapScreen } from './components/MapScreen';
 import { Modal } from './components/Modal';
 import { RestScreen } from './components/RestScreen';
 import { ResultScreen } from './components/ResultScreen';
 import { RewardScreen } from './components/RewardScreen';
+import { InstallHelp } from './components/InstallHelp';
+import { SettingsModal } from './components/SettingsModal';
 import { ShopScreen } from './components/ShopScreen';
 import { TitleScreen } from './components/TitleScreen';
+import { TutorialCoach } from './components/TutorialCoach';
+import { UpdateToast } from './components/UpdateToast';
+import './styles/shell-extras.css';
 
 import { formatSeed } from './game/seed';
-import { oathLabel } from './game/oath';
+import {
+  canPromptInstall,
+  promptInstall,
+  requestPersistentStorage,
+  storageAvailable,
+  subscribeToInstall,
+  subscribeToTabConflict,
+  subscribeToUpdate,
+  isUpdateReady,
+  reloadForUpdate,
+} from './pwa';
+import { getActiveOathRules, oathLabel } from './game/oath';
+import { getChallenge } from './game/challenges';
+import { getDailyRule } from './game/daily';
+import { describeActiveAssists, isAssistedRun } from './game/assists';
+import { getRequestDef, getRequestOwnerName, getRequestProgressText } from './game/requests';
+import { getContextTipIds, getTip } from './game/tips';
 import { MONSTERS } from './data/monsters';
 import type { StartRunOptions } from './game/types';
+import { MAX_RUN_SLOTS } from './game/types';
 
 type View = 'title' | 'game';
 
 interface PendingReplay {
   starterId: string;
   options?: StartRunOptions;
+  replaceRunId?: string;
 }
 
 export default function App() {
   const { state, actions } = useGame();
-  const { meta, run } = state;
+  const { meta, runs, run } = state;
   const [view, setView] = useState<View>(() => (run ? 'game' : 'title'));
 
   const [helpOpen, setHelpOpen] = useState(false);
@@ -41,7 +81,61 @@ export default function App() {
   const [confirmAbandon, setConfirmAbandon] = useState(false);
   const [fieldGuideOpen, setFieldGuideOpen] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [installOpen, setInstallOpen] = useState(false);
+  const [tutorialOpen, setTutorialOpen] = useState(false);
   const [pendingReplay, setPendingReplay] = useState<PendingReplay | null>(null);
+  const [updateDismissed, setUpdateDismissed] = useState(false);
+  const [tabConflict, setTabConflict] = useState(false);
+  const [tabNoticeDismissed, setTabNoticeDismissed] = useState(false);
+  const [storageOk] = useState(() => storageAvailable());
+  const [dismissedTipKey, setDismissedTipKey] = useState<string | null>(null);
+  const persistedRequested = useRef(false);
+  const updateReady = useSyncExternalStore(subscribeToUpdate, isUpdateReady);
+  const installAvailable = useSyncExternalStore(subscribeToInstall, canPromptInstall);
+
+  /* Warn when Wildkin is open in another tab, since both tabs share one save. */
+  useEffect(() => {
+    return subscribeToTabConflict((conflict) => {
+      setTabConflict(conflict);
+      if (!conflict) setTabNoticeDismissed(false);
+    });
+  }, []);
+
+  /* Ask for persistent storage after the first user action that touches a save. */
+  const ensurePersistentStorage = useCallback(() => {
+    if (persistedRequested.current) return;
+    persistedRequested.current = true;
+    void requestPersistentStorage();
+  }, []);
+
+  const openSettings = useCallback(() => {
+    sfx.play('click');
+    setMenuOpen(false);
+    setSettingsOpen(true);
+  }, []);
+
+  const handleInstall = useCallback(() => {
+    sfx.play('click');
+    if (installAvailable) {
+      void promptInstall().then((outcome) => {
+        if (outcome === 'unavailable') setInstallOpen(true);
+      });
+      return;
+    }
+    setInstallOpen(true);
+  }, [installAvailable]);
+
+  const startTutorialReplay = useCallback(() => {
+    setSettingsOpen(false);
+    setMenuOpen(false);
+    setTutorialOpen(true);
+  }, []);
+
+  const finishTutorial = useCallback(() => {
+    setTutorialOpen(false);
+    actions.setTutorialDone(true);
+  }, [actions]);
 
   /* Unlock Web Audio on the first user gesture (browser autoplay policy). */
   useEffect(() => {
@@ -98,13 +192,16 @@ export default function App() {
     setBackupOpen(true);
   }, []);
 
-  const handleStart = (starterId: string, options?: StartRunOptions) => {
-    actions.newRun(starterId, options);
+  const handleStart = (starterId: string, options?: StartRunOptions, replaceRunId?: string) => {
+    ensurePersistentStorage();
+    actions.newRun(starterId, options, replaceRunId);
     setView('game');
   };
 
-  const handleContinue = () => {
+  const handleContinue = (runId: string) => {
     sfx.play('click');
+    ensurePersistentStorage();
+    actions.selectRun(runId);
     setView('game');
   };
 
@@ -133,18 +230,32 @@ export default function App() {
   };
 
   const handleNewRunFromResult = (starterId: string, options?: StartRunOptions) => {
+    ensurePersistentStorage();
     actions.newRun(starterId, options);
     setView('game');
   };
 
+  const activeRuns = runs.filter((item) => item.phase !== 'won' && item.phase !== 'lost');
   const activeRun = run && run.phase !== 'won' && run.phase !== 'lost' ? run : null;
+  const activeRequest = activeRun?.requests?.active ?? null;
+  const activeRequestDef = activeRequest ? getRequestDef(activeRequest.defId) : null;
   const modalOpen =
-    helpOpen || deckOpen || bagOpen || menuOpen || confirmAbandon || fieldGuideOpen || backupOpen || pendingReplay !== null;
+    helpOpen ||
+    deckOpen ||
+    bagOpen ||
+    menuOpen ||
+    confirmAbandon ||
+    fieldGuideOpen ||
+    backupOpen ||
+    settingsOpen ||
+    installOpen ||
+    pendingReplay !== null;
 
   const handleReplayFromGuide = (starterId: string, options?: StartRunOptions) => {
     setFieldGuideOpen(false);
-    if (activeRun) {
-      setPendingReplay({ starterId, options });
+    ensurePersistentStorage();
+    if (activeRuns.length >= MAX_RUN_SLOTS) {
+      setPendingReplay({ starterId, options, replaceRunId: activeRun?.id ?? activeRuns[0].id });
       return;
     }
     actions.newRun(starterId, options);
@@ -154,14 +265,58 @@ export default function App() {
   const handleConfirmReplay = () => {
     if (!pendingReplay) return;
     sfx.play('click');
+    ensurePersistentStorage();
     const next = pendingReplay;
     setPendingReplay(null);
-    actions.newRun(next.starterId, next.options);
+    actions.newRun(next.starterId, next.options, next.replaceRunId);
     setView('game');
   };
 
+  const pendingReplayTarget = pendingReplay
+    ? runs.find((item) => item.id === pendingReplay.replaceRunId) ?? activeRun ?? activeRuns[0] ?? null
+    : null;
+
   const handleSummitFromResult = () => {
     actions.continueSummit();
+  };
+
+  const handleUpdateNow = () => {
+    sfx.play('click');
+    reloadForUpdate();
+  };
+
+  const handleDismissUpdate = () => {
+    sfx.play('click');
+    setUpdateDismissed(true);
+  };
+
+  const tutorialVisible = (tutorialOpen || (Boolean(activeRun) && !meta.tutorialDone)) && !modalOpen;
+  const tutorialInitialStep = !tutorialOpen && activeRun?.phase === 'battle' ? 1 : 0;
+
+  /* ---- One contextual first-time tip at a time ---- */
+  const contextTipIds = view === 'game' && run ? getContextTipIds(run) : [];
+  const tipOfferKey = run
+    ? `${run.id}:${run.phase}:${run.currentNodeId ?? ''}:${run.requests?.active?.defId ?? ''}:${contextTipIds.join(',')}`
+    : '';
+  const seenTips = meta.seenTips ?? [];
+  const nextTipId = contextTipIds.find((tipId) => !seenTips.includes(tipId)) ?? null;
+  const currentTip =
+    nextTipId &&
+    meta.settings.tipsEnabled !== false &&
+    meta.tutorialDone &&
+    !tutorialOpen &&
+    !tutorialVisible &&
+    !modalOpen &&
+    dismissedTipKey !== tipOfferKey
+      ? getTip(nextTipId)
+      : null;
+
+  const dismissCurrentTip = (disableAll: boolean) => {
+    if (!currentTip) return;
+    sfx.play('click');
+    if (disableAll) actions.updateSettings({ tipsEnabled: false });
+    actions.markTipSeen(currentTip.id);
+    setDismissedTipKey(tipOfferKey);
   };
 
   let content: React.ReactNode;
@@ -169,14 +324,20 @@ export default function App() {
     content = (
       <TitleScreen
         meta={meta}
-        savedRun={activeRun}
+        savedRuns={activeRuns}
+        activeRunId={activeRun?.id ?? null}
         onContinue={handleContinue}
         onStart={handleStart}
+        onDeleteRun={actions.deleteRun}
         muted={meta.muted}
         onMute={actions.toggleMute}
         onHelp={openHelp}
         onFieldGuide={openFieldGuide}
         onBackup={openBackup}
+        settings={meta.settings}
+        onSettings={openSettings}
+        onInstall={handleInstall}
+        onReplayTutorial={startTutorialReplay}
       />
     );
   } else {
@@ -204,6 +365,7 @@ export default function App() {
             onDeck={openDeck}
             onBag={openBag}
             onMenu={openMenu}
+            settings={meta.settings}
             modalOpen={modalOpen}
           />
         );
@@ -212,12 +374,14 @@ export default function App() {
         content = (
           <RewardScreen
             run={run}
+            meta={meta}
             actions={actions}
             muted={meta.muted}
             onMute={actions.toggleMute}
             onDeck={openDeck}
             onBag={openBag}
             onMenu={openMenu}
+            settings={meta.settings}
           />
         );
         break;
@@ -231,6 +395,7 @@ export default function App() {
             onDeck={openDeck}
             onBag={openBag}
             onMenu={openMenu}
+            settings={meta.settings}
           />
         );
         break;
@@ -244,6 +409,7 @@ export default function App() {
             onDeck={openDeck}
             onBag={openBag}
             onMenu={openMenu}
+            settings={meta.settings}
           />
         );
         break;
@@ -257,6 +423,7 @@ export default function App() {
             onDeck={openDeck}
             onBag={openBag}
             onMenu={openMenu}
+            settings={meta.settings}
           />
         );
         break;
@@ -269,6 +436,7 @@ export default function App() {
             onTitle={handleTitleFromResult}
             onNewRun={handleNewRunFromResult}
             onSummit={handleSummitFromResult}
+            onChooseBoon={actions.chooseSummitBoon}
           />
         );
         break;
@@ -278,8 +446,48 @@ export default function App() {
   }
 
   return (
-    <div className="app">
+    <div
+      className={`app ${meta.settings.largeText ? 'game-large-text' : ''} ${meta.settings.reducedMotion ? 'game-reduced-motion' : ''}`.trim()}
+    >
+      {!storageOk || (tabConflict && !tabNoticeDismissed) ? (
+        <div className="shell-alerts">
+          {!storageOk ? (
+            <div className="shell-alert shell-alert--danger" role="alert">
+              <AlertTriangle size={16} aria-hidden="true" />
+              <span>
+                <strong>Saving is unavailable in this browser.</strong> Progress will be lost when you close this tab. Turn off
+                private browsing or allow site storage to save your climbs.
+              </span>
+            </div>
+          ) : null}
+          {tabConflict && !tabNoticeDismissed ? (
+            <div className="shell-alert shell-alert--warn" role="alert">
+              <AlertTriangle size={16} aria-hidden="true" />
+              <span>
+                <strong>Wildkin is open in another tab.</strong> Progress from this tab may overwrite the other tab&apos;s
+                save. Use one tab at a time.
+              </span>
+              <button
+                type="button"
+                className="shell-alert__close"
+                onClick={() => setTabNoticeDismissed(true)}
+                aria-label="Dismiss two-tab warning"
+              >
+                <X size={15} aria-hidden="true" />
+              </button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
       {content}
+
+      {currentTip ? (
+        <FirstTimeTip
+          tip={currentTip}
+          onGotIt={() => dismissCurrentTip(false)}
+          onDisable={() => dismissCurrentTip(true)}
+        />
+      ) : null}
 
       {run && deckOpen ? <DeckModal run={run} onClose={() => setDeckOpen(false)} /> : null}
       {run && bagOpen ? <BagModal run={run} onClose={() => setBagOpen(false)} /> : null}
@@ -293,12 +501,20 @@ export default function App() {
       {fieldGuideOpen ? (
         <FieldGuideModal
           meta={meta}
+          runs={runs}
           onClose={() => setFieldGuideOpen(false)}
           onReplay={handleReplayFromGuide}
+          onSetTitle={actions.setTitle}
         />
       ) : null}
       {backupOpen ? (
-        <BackupModal meta={meta} run={run} onClose={() => setBackupOpen(false)} onImport={actions.importSave} />
+        <BackupModal
+          meta={meta}
+          runs={activeRuns}
+          onClose={() => setBackupOpen(false)}
+          onImport={actions.importSave}
+          onRestoreBackup={actions.restoreBackup}
+        />
       ) : null}
 
       {run && menuOpen && activeRun ? (
@@ -308,9 +524,99 @@ export default function App() {
               Current run
             </span>
             <p>
-              Your climb saves after every action. Leave now and the title screen will offer <strong>Continue</strong>.
+              Your climb saves after every action. You can keep up to <strong>{MAX_RUN_SLOTS} climbs</strong> and switch
+              between them on the title screen.
             </p>
           </div>
+          {activeRun.oath > 0 ? (
+            <div className="menu-rules" aria-label="Active Oath rules">
+              <p className="menu-rules__title">
+                <Crown size={14} aria-hidden="true" /> {oathLabel(activeRun.oath)} active
+              </p>
+              <ul>
+                {getActiveOathRules(activeRun.oath).map((rule) => (
+                  <li key={rule.rank}>
+                    <strong>{rule.name}</strong> — {rule.description}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {activeRun.isDaily ? (
+            <div
+              className="menu-rules menu-rules--daily"
+              aria-label={activeRun.dailyArchive ? 'Daily archive active' : 'Daily Spire active'}
+            >
+              <p className="menu-rules__title">
+                <CalendarDays size={14} aria-hidden="true" />{' '}
+                {activeRun.dailyArchive ? 'Daily archive' : 'Daily Spire active'}
+                {activeRun.dailyPractice ? ' · Practice' : ''}
+              </p>
+              <p className="menu-rules__line">
+                {activeRun.dailyArchive ? 'Archive replay' : 'Shared seed'} <strong>{formatSeed(activeRun.seed)}</strong>
+                {activeRun.dailyDate ? (
+                  <>
+                    {' '}
+                    for <strong>{activeRun.dailyDate}</strong> (UTC)
+                  </>
+                ) : null}
+                {activeRun.dailyArchive
+                  ? '. Unscored practice from the Daily archive.'
+                  : '. Every player climbs the same Spire today.'}
+              </p>
+              {getDailyRule(activeRun.dailyRuleId) ? (
+                <p className="menu-rules__line">
+                  {activeRun.dailyArchive ? 'Rule' : 'Today’s rule'}:{' '}
+                  <strong>{getDailyRule(activeRun.dailyRuleId)?.name}</strong> — {getDailyRule(activeRun.dailyRuleId)?.description}
+                </p>
+              ) : null}
+              {activeRun.dailyArchive ? (
+                <p className="menu-rules__line">
+                  Daily archive practice — streaks, records, milestones and attempts do not change.
+                </p>
+              ) : activeRun.dailyPractice ? (
+                <p className="menu-rules__line">Practice run — today&apos;s first try was scored and records do not change.</p>
+              ) : null}
+            </div>
+          ) : null}
+          {getChallenge(activeRun.challengeId) ? (
+            <div className="menu-rules menu-rules--challenge" aria-label="Challenge active">
+              <p className="menu-rules__title">
+                <Trophy size={14} aria-hidden="true" /> Challenge · {getChallenge(activeRun.challengeId)?.name}
+              </p>
+              <p className="menu-rules__line">
+                {getChallenge(activeRun.challengeId)?.description}{' '}
+                <strong>{getChallenge(activeRun.challengeId)?.bonusLabel}</strong>
+              </p>
+            </div>
+          ) : null}
+          {isAssistedRun(activeRun) ? (
+            <div className="menu-rules menu-rules--assist" aria-label="Assist mode active">
+              <p className="menu-rules__title">
+                <Sparkles size={14} aria-hidden="true" /> Assisted · Unscored
+              </p>
+              <p className="menu-rules__line">
+                Active helps: <strong>{describeActiveAssists(activeRun.assists).join(', ')}</strong>.
+              </p>
+              <p className="menu-rules__line">
+                Best scores, records, unlocks and milestones do not change on an assisted climb.
+              </p>
+            </div>
+          ) : null}
+          {activeRequest && activeRequestDef ? (
+            <div className="menu-rules menu-rules--request" aria-label="Wildkin request">
+              <p className="menu-rules__title">
+                <PawPrint size={14} aria-hidden="true" /> Wildkin request · {getRequestOwnerName(activeRequestDef)}
+                <span style={{ marginLeft: 'auto' }}>{getRequestProgressText(activeRequest)}</span>
+              </p>
+              <p className="menu-rules__line">
+                <strong>{activeRequestDef.title}</strong> — {activeRequestDef.description}
+              </p>
+              <p className="menu-rules__line">
+                Win the battle to claim: <strong>{activeRequestDef.rewardLabel}</strong>.
+              </p>
+            </div>
+          ) : null}
           <div className="menu-list">
             <button
               type="button"
@@ -335,6 +641,32 @@ export default function App() {
               <span>
                 <strong>How to play</strong>
                 <small>Rules, keywords and the type chart</small>
+              </span>
+            </button>
+            <button type="button" className="menu-item" onClick={openSettings}>
+              <span className="menu-item__icon">
+                <Settings size={18} aria-hidden="true" />
+              </span>
+              <span>
+                <strong>Settings</strong>
+                <small>Battle speed, larger text, reduced motion, tips and volume</small>
+              </span>
+            </button>
+            <button
+              type="button"
+              className="menu-item"
+              onClick={() => {
+                sfx.play('click');
+                setMenuOpen(false);
+                setTutorialOpen(true);
+              }}
+            >
+              <span className="menu-item__icon">
+                <BookOpen size={18} aria-hidden="true" />
+              </span>
+              <span>
+                <strong>Replay tutorial</strong>
+                <small>Map, cards, intent, end turn and catching</small>
               </span>
             </button>
             <button
@@ -429,7 +761,7 @@ export default function App() {
         </Modal>
       ) : null}
 
-      {pendingReplay && activeRun ? (
+      {pendingReplay && pendingReplayTarget ? (
         <Modal
           title="Replace your climb with this replay?"
           onClose={() => {
@@ -456,8 +788,9 @@ export default function App() {
           }
         >
           <p className="confirm-copy">
-            Your active climb with <strong>{MONSTERS[activeRun.starterId]?.name ?? activeRun.starterId}</strong> will be
-            replaced by this replay. Your records, starters and caught wildkin stay saved.
+            All {MAX_RUN_SLOTS} climb slots are full. Your saved climb with{' '}
+            <strong>{MONSTERS[pendingReplayTarget.starterId]?.name ?? pendingReplayTarget.starterId}</strong> will be
+            replaced by this replay. Your other climbs, records, starters and caught wildkin stay saved.
           </p>
           <p className="confirm-copy confirm-copy__options">
             Replay: <strong>{MONSTERS[pendingReplay.starterId]?.name ?? pendingReplay.starterId}</strong>, seed{' '}
@@ -476,6 +809,27 @@ export default function App() {
           </p>
         </Modal>
       ) : null}
+
+      {settingsOpen ? (
+        <SettingsModal
+          settings={meta.settings}
+          onChange={actions.updateSettings}
+          onClose={() => setSettingsOpen(false)}
+        />
+      ) : null}
+
+      {installOpen ? <InstallHelp onClose={() => setInstallOpen(false)} /> : null}
+
+      {tutorialVisible ? (
+        <TutorialCoach
+          key={tutorialOpen ? 'replay' : activeRun?.id ?? 'tutorial'}
+          initialStep={tutorialInitialStep}
+          onDone={finishTutorial}
+          onSkip={finishTutorial}
+        />
+      ) : null}
+
+      {updateReady && !updateDismissed ? <UpdateToast onUpdate={handleUpdateNow} onDismiss={handleDismissUpdate} /> : null}
     </div>
   );
 }

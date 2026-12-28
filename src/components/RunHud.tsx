@@ -1,7 +1,12 @@
-import { Backpack, Coins, Layers, Menu as MenuIcon, Volume2, VolumeX } from 'lucide-react';
+import { Backpack, CalendarDays, Coins, Crown, Layers, Menu as MenuIcon, Sparkles, Trophy, Volume2, VolumeX } from 'lucide-react';
+import { describeActiveAssists, isAssistedRun } from '../game/assists';
 import { RelicArt } from '../art/RelicArt';
 import { getCurrentNode, getFloorNumber, getNodeLabel } from '../game/map';
+import { clampOath, getActiveOathRules, oathLabel } from '../game/oath';
 import { getRelicDef } from '../game/rules';
+import { formatSeed } from '../game/seed';
+import { getChallenge } from '../game/challenges';
+import { getDailyRule } from '../game/daily';
 import type { RunState } from '../game/types';
 import { ACT_ROWS } from '../game/types';
 
@@ -22,6 +27,21 @@ export function RunHud({ run, subtitle, onDeck, onBag, onMenu, muted, onMute }: 
   const node = getCurrentNode(run);
   const place = subtitle ?? (node ? getNodeLabel(node.type) : run.phase === 'map' ? 'Choose your path' : 'Expedition');
   const relicPreview = run.relics.slice(0, 4);
+  const oathRank = clampOath(run.oath ?? 0);
+  const activeOathRules = getActiveOathRules(oathRank);
+  const oathBadgeTitle =
+    oathRank > 0
+      ? `${oathLabel(oathRank)}: ${activeOathRules.map((rule) => `${rule.name} — ${rule.description}`).join(' ')}`
+      : 'Standard climb';
+  const dailyRule = run.isDaily ? getDailyRule(run.dailyRuleId) : null;
+  const challenge = getChallenge(run.challengeId);
+  const dailyArchive = Boolean(run.dailyArchive);
+  const dailyBadgeTitle = run.isDaily
+    ? `${dailyArchive ? 'Daily archive' : 'Daily Spire'}${run.dailyDate ? ` · ${run.dailyDate}` : ''} · Seed ${formatSeed(run.seed)}${dailyRule ? ` · ${dailyRule.name}: ${dailyRule.description}` : ''}${dailyArchive ? ' · Archive replay, unscored practice' : run.dailyPractice ? ' · Practice attempt' : ''}`
+    : 'Daily Spire';
+  const assisted = isAssistedRun(run);
+  const assistLabels = describeActiveAssists(run.assists);
+  const assistBadgeTitle = `Assisted run: ${assistLabels.join(', ')}. Unscored.`;
 
   return (
     <header className="run-hud">
@@ -48,6 +68,46 @@ export function RunHud({ run, subtitle, onDeck, onBag, onMenu, muted, onMute }: 
       <div className="run-hud__spacer" />
 
       <div className="run-hud__chips">
+        {oathRank > 0 || run.isDaily || challenge || assisted ? (
+          <div className="hud-badges" aria-label="Active climb modifiers">
+            {oathRank > 0 ? (
+              <span
+                className="hud-badge hud-badge--oath"
+                title={oathBadgeTitle}
+                aria-label={`${oathLabel(oathRank)} active: ${activeOathRules.map((rule) => rule.name).join(', ')}`}
+              >
+                <Crown size={12} aria-hidden="true" />
+                {oathLabel(oathRank)}
+              </span>
+            ) : null}
+            {run.isDaily ? (
+              <span
+                className="hud-badge hud-badge--daily"
+                title={dailyBadgeTitle}
+                aria-label={`${dailyArchive ? 'Daily archive active' : 'Daily Spire active'}${run.dailyDate ? `, ${run.dailyDate}` : ''}${dailyRule ? `, rule ${dailyRule.name}` : ''}${run.dailyPractice ? ', practice' : ''}`}
+              >
+                <CalendarDays size={12} aria-hidden="true" />
+                {dailyArchive ? 'Daily archive' : `Daily${run.dailyPractice ? ' practice' : ''}`}
+              </span>
+            ) : null}
+            {challenge ? (
+              <span
+                className="hud-badge hud-badge--challenge"
+                title={`${challenge.name}: ${challenge.description} (${challenge.bonusLabel})`}
+                aria-label={`Challenge ${challenge.name}: ${challenge.description}`}
+              >
+                <Trophy size={12} aria-hidden="true" />
+                {challenge.name}
+              </span>
+            ) : null}
+            {assisted ? (
+              <span className="hud-badge hud-badge--assist" title={assistBadgeTitle} aria-label={assistBadgeTitle}>
+                <Sparkles size={12} aria-hidden="true" />
+                Assisted
+              </span>
+            ) : null}
+          </div>
+        ) : null}
         {relicPreview.length > 0 ? (
           <div className="hud-relics hide-sm" aria-label="Held items">
             {relicPreview.map((id) => (

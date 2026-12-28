@@ -1,0 +1,419 @@
+/* ================================================================== *
+ *  WILDKIN — Milestones tab, climb-log tags, and automatic backups
+ * ================================================================== */
+
+/* --------------------------- Milestones tab ----------------------- */
+
+.fg-milestones {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.fg-milestone-profile {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 15px;
+  border-radius: 16px;
+  border: 1px solid rgba(25, 41, 32, 0.16);
+  background:
+    radial-gradient(circle at 92% 10%, rgba(246, 196, 83, 0.34), transparent 45%),
+    rgba(250, 242, 222, 0.94);
+  color: #192920;
+}
+.fg-milestone-profile__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.fg-milestone-profile__body .label {
+  color: rgba(25, 41, 32, 0.6);
+}
+.fg-milestone-profile__body strong {
+  font-family: var(--font-display);
+  font-size: 1.32rem;
+  line-height: 1.12;
+  color: #192920;
+  overflow-wrap: anywhere;
+}
+.fg-milestone-profile__body p {
+  margin-top: 3px;
+  font-size: 0.78rem;
+  font-weight: 650;
+  line-height: 1.42;
+  color: rgba(25, 41, 32, 0.72);
+}
+.fg-milestone-profile .fg-milestone-clear.btn {
+  flex: none;
+  color: #1f3a2c;
+  border-color: rgba(25, 41, 32, 0.28);
+  background: rgba(255, 255, 255, 0.48);
+}
+.fg-milestone-profile .fg-milestone-clear.btn:hover {
+  color: #192920;
+  border-color: #b07814;
+  background: #fff7e2;
+}
+
+.fg-milestone-note {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: rgba(246, 196, 83, 0.08);
+  border: 1px solid rgba(246, 196, 83, 0.22);
+  font-size: 0.76rem;
+  font-weight: 700;
+  line-height: 1.45;
+  color: rgba(255, 236, 194, 0.84);
+}
+
+.fg-milestone-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  min-width: 0;
+}
+
+.fg-milestone {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px 13px;
+  border-radius: 16px;
+  border: 1px solid rgba(25, 41, 32, 0.16);
+  background: rgba(250, 242, 222, 0.92);
+  color: #192920;
+  box-shadow: 0 5px 14px rgba(0, 0, 0, 0.16);
+}
+.fg-milestone.is-locked {
+  background: rgba(250, 242, 222, 0.8);
+  border-style: dashed;
+}
+.fg-milestone.is-unlocked {
+  border-color: rgba(176, 120, 20, 0.55);
+  box-shadow: 0 0 0 1px rgba(246, 196, 83, 0.34), 0 7px 16px rgba(0, 0, 0, 0.2);
+}
+
+.fg-milestone__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.fg-milestone__icon {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 11px;
+  background: rgba(25, 41, 32, 0.08);
+  border: 1px solid rgba(25, 41, 32, 0.14);
+  color: rgba(25, 41, 32, 0.62);
+}
+.fg-milestone.is-unlocked .fg-milestone__icon {
+  background: linear-gradient(150deg, #ffe08c, #eab047);
+  border-color: rgba(76, 47, 5, 0.24);
+  color: #4c2f05;
+}
+.fg-milestone__who {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+}
+.fg-milestone__name {
+  font-size: 0.62rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  line-height: 1.2;
+  color: rgba(25, 41, 32, 0.58);
+  overflow-wrap: anywhere;
+}
+.fg-milestone__title {
+  font-family: var(--font-display);
+  font-size: 1.02rem;
+  line-height: 1.14;
+  color: #192920;
+  overflow-wrap: anywhere;
+}
+.fg-milestone__badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(25, 41, 32, 0.16);
+  background: rgba(25, 41, 32, 0.07);
+  font-size: 0.58rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: rgba(25, 41, 32, 0.64);
+}
+.fg-milestone__badge.is-unlocked {
+  background: #ffe3a0;
+  border-color: rgba(90, 58, 8, 0.25);
+  color: #5a3a08;
+}
+
+.fg-milestone__desc {
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 650;
+  line-height: 1.42;
+  color: rgba(25, 41, 32, 0.8);
+  overflow-wrap: anywhere;
+}
+
+.fg-milestone__bar {
+  height: 7px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(25, 41, 32, 0.14);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+.fg-milestone__bar > span {
+  display: block;
+  height: 100%;
+  min-width: 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #d99a2b, #ffd76a 70%, #fff0b8);
+  transition: width 0.3s ease;
+}
+
+.fg-milestone__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 8px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  line-height: 1.35;
+  color: rgba(25, 41, 32, 0.64);
+}
+.fg-milestone__meta small {
+  font-size: 0.64rem;
+  font-weight: 800;
+  color: rgba(25, 41, 32, 0.5);
+  white-space: nowrap;
+}
+
+.fg-milestone__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 2px;
+}
+.fg-milestone-title-btn {
+  min-height: 32px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(25, 41, 32, 0.24);
+  background: rgba(255, 255, 255, 0.45);
+  color: #1f3a2c;
+  font-size: 0.72rem;
+  font-weight: 900;
+  line-height: 1.2;
+  touch-action: manipulation;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+.fg-milestone-title-btn:hover:not(:disabled) {
+  background: #fff7e2;
+  border-color: #b07814;
+  transform: translateY(-1px);
+}
+.fg-milestone-title-btn:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+.fg-milestone-title-btn.is-active {
+  background: linear-gradient(180deg, #ffe6a6, #f3bf58);
+  border-color: rgba(122, 82, 16, 0.45);
+  color: #3d2808;
+  opacity: 1;
+}
+.fg-milestone__locked-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: rgba(25, 41, 32, 0.52);
+}
+
+/* -------------------------- Climb log tags ------------------------ */
+
+.fg-log-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(245, 234, 208, 0.18);
+  background: rgba(245, 234, 208, 0.08);
+  color: rgba(245, 234, 208, 0.78);
+  font-size: 0.6rem;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.fg-log-tag--archive {
+  border-color: rgba(128, 194, 238, 0.34);
+  background: rgba(128, 194, 238, 0.12);
+  color: #cfe8ff;
+}
+.fg-log-tag--assist {
+  border-color: rgba(246, 196, 83, 0.34);
+  background: rgba(246, 196, 83, 0.12);
+  color: #ffe4a3;
+}
+
+/* ------------------------- Automatic backups ---------------------- */
+
+.backup-auto-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.backup-auto-row {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 11px;
+  border-radius: 13px;
+  border: 1px solid rgba(245, 234, 208, 0.13);
+  background: rgba(245, 234, 208, 0.045);
+}
+
+.backup-auto-row__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 8px;
+}
+
+.backup-auto-row__who {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.backup-auto-row__who strong {
+  font-size: 0.86rem;
+  font-weight: 850;
+  line-height: 1.25;
+  color: #fff3d8;
+  overflow-wrap: anywhere;
+}
+.backup-auto-row__time {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: rgba(245, 234, 208, 0.52);
+}
+
+.backup-auto-row__meta {
+  margin: 0;
+  font-size: 0.73rem;
+  font-weight: 650;
+  line-height: 1.4;
+  color: rgba(245, 234, 208, 0.64);
+  overflow-wrap: anywhere;
+}
+
+.backup-auto-restore {
+  flex: none;
+}
+
+.backup-auto-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 10px;
+  border-radius: 11px;
+  border: 1px solid rgba(240, 138, 138, 0.34);
+  background: rgba(240, 138, 138, 0.1);
+}
+.backup-auto-confirm p {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.42;
+  font-weight: 700;
+  color: #ffd6ce;
+}
+.backup-auto-confirm p svg {
+  margin-top: 2px;
+  color: #ffb1a6;
+}
+.backup-auto-confirm__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  /* Five Field Guide tabs fit in two rows on phones. */
+  .fg .fg-top .fg-tabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+    gap: 3px;
+    padding: 4px;
+  }
+  .fg .fg-top .fg-tab {
+    gap: 4px;
+    padding: 7px 4px;
+    font-size: 0.74rem;
+  }
+  .fg .fg-top .fg-tab__count {
+    display: none;
+  }
+  .fg-milestone-grid {
+    grid-template-columns: 1fr;
+  }
+  .fg-milestone-profile {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
+@media (max-width: 420px) {
+  .backup-auto-row__top {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .backup-auto-restore {
+    width: 100%;
+  }
+  .backup-auto-confirm__actions .btn {
+    flex: 1 1 auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fg-milestone__bar > span,
+  .fg-milestone-title-btn {
+    transition: none;
+  }
+}

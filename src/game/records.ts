@@ -111,5 +111,7 @@ export function formatRunLogShareText(entry: RunLogEntry): string {
     isDaily: entry.isDaily,
     dailyDate: entry.dailyDate,
     summitLeg: entry.summitLeg,
+    assisted: entry.assisted,
+    dailyPractice: entry.dailyPractice,
   });
 }

@@ -18,7 +18,6 @@ import {
   leaveEvent,
   leaveReward,
   leaveShop,
-  mergeDiscoveries,
   playCardAction,
   resolveEnemyTurnAction,
   restHeal,
@@ -119,7 +118,7 @@ describe('createRun options', () => {
   it('creates a seeded, daily, Oath run with the expected starter setup', () => {
     const run = createRun('emberkit', { seed: 12345, oath: 2, isDaily: true, dailyDate: '2026-12-27' });
     expect(run.version).toBe(SAVE_VERSION);
-    expect(run.version).toBe(3);
+    expect(run.version).toBe(6);
     expect(run.seed).toBe(12345);
     expect(run.summitLeg).toBe(0);
     expect(run.eventChoices).toEqual({});
@@ -366,31 +365,6 @@ describe('rest healing with Oath and relics', () => {
 
     const oath5Tea = { ...createRun('emberkit', { seed: 7, oath: 5 }), relics: ['hearth_tea'] };
     expect(getRestHealPercent(oath5Tea)).toBeCloseTo(0.3, 10);
-  });
-});
-
-/* ------------------------ Field Guide merges ---------------------- */
-
-describe('mergeDiscoveries', () => {
-  it('returns the same meta object when nothing is new', () => {
-    const meta = createDefaultMeta();
-    const run = createRun('emberkit', { seed: 1 });
-    expect(mergeDiscoveries(meta, run)).toBe(meta);
-
-    run.seenSpecies = ['cindercub', 'magmaw'];
-    run.caughtSpecies = ['cindercub'];
-    const once = mergeDiscoveries(meta, run);
-    expect(once).not.toBe(meta);
-    expect(once.seenSpecies).toEqual(['cindercub', 'magmaw']);
-    expect(once.caughtSpecies).toEqual(['cindercub']);
-    expect(meta.seenSpecies).toEqual([]);
-
-    expect(mergeDiscoveries(once, run)).toBe(once);
-
-    const again = mergeDiscoveries(once, { ...run, seenSpecies: ['cindercub', 'magmaw', 'sparkit'], caughtSpecies: ['cindercub', 'sparkit'] });
-    expect(again).not.toBe(once);
-    expect(again.seenSpecies).toEqual(['cindercub', 'magmaw', 'sparkit']);
-    expect(again.caughtSpecies).toEqual(['cindercub', 'sparkit']);
   });
 });
 

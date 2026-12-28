@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { BOSS_NODE_ID, generateMap, generateRowTypes, getAvailableNodes } from '../src/game/map';
+import { BOSS_NODE_ID, generateMap, generateRowTypes, getAvailableNodes, getRoutePreview } from '../src/game/map';
 import { createRun } from '../src/game/run';
-import type { GameMap, NodeType } from '../src/game/types';
+import type { GameMap, MapNode, NodeType, RunState } from '../src/game/types';
 import { ACT_ROWS } from '../src/game/types';
 
 const SEEDS = [
@@ -164,6 +164,123 @@ describe('Verdant Spire map generation', () => {
       expect(available).toHaveLength(3);
       expect(available.map((node) => node.id).sort()).toEqual(run.map.rows[0].map((node) => node.id).sort());
       expect(available.every((node) => node.type === 'wild' && node.row === 0)).toBe(true);
+    }
+  });
+});
+
+function makeNode(id: string, row: number, col: number, next: string[]): MapNode {
+  return { id, row, col, type: row === 3 ? 'boss' : 'wild', next, prev: [] };
+}
+
+function routeTestRun(): RunState {
+  const base = createRun('emberkit', { seed: 1 });
+  const a = makeNode('a', 0, 0, ['b', 'c']);
+  const b = makeNode('b', 1, 0, ['d']);
+  const c = makeNode('c', 1, 1, ['e']);
+  const d = makeNode('d', 2, 0, ['f']);
+  const e = makeNode('e', 2, 1, ['f']);
+  const f = makeNode('f', 3, 0, []);
+  const u = makeNode('u', 2, 2, []);
+  for (const node of [a, b, c, d, e, f, u]) {
+    node.prev = Object.values({ a, b, c, d, e, f, u })
+      .filter((candidate) => candidate.next.includes(node.id))
+      .map((candidate) => candidate.id);
+  }
+  return {
+    ...base,
+    path: ['a'],
+    phase: 'map',
+    currentNodeId: null,
+    map: {
+      rows: [[a], [b, c], [d, e, u], [f]],
+      nodes: { a, b, c, d, e, f, u },
+      bossId: 'f',
+    },
+  };
+}
+
+describe('map route preview', () => {
+  it('returns a one-stop route for an available next node', () => {
+    const run = createRun('emberkit', { seed: 7 });
+    const available = getAvailableNodes(run);
+    const preview = getRoutePreview(run, available[1].id);
+    expect(preview).not.toBeNull();
+    expect(preview?.target.id).toBe(available[1].id);
+    expect(preview?.reachable).toBe(true);
+    expect(preview?.startAvailable?.id).toBe(available[1].id);
+    expect(preview?.route.map((node) => node.id)).toEqual([available[1].id]);
+  });
+
+  it('finds the shortest route and breaks ties by available-stop order', () => {
+    const run = routeTestRun();
+    const preview = getRoutePreview(run, 'f');
+    expect(preview?.reachable).toBe(true);
+    expect(preview?.startAvailable?.id).toBe('b');
+    expect(preview?.route.map((node) => node.id)).toEqual(['b', 'd', 'f']);
+    // Repeated calls are deterministic and do not mutate the run.
+    expect(getRoutePreview(run, 'f')).toEqual(preview);
+
+    // With the same-length route removed from the first start, the second start wins.
+    const shorter = routeTestRun();
+    const b = shorter.map.nodes.b;
+    b.next = [];
+    const second = getRoutePreview(shorter, 'f');
+    expect(second?.startAvailable?.id).toBe('c');
+    expect(second?.route.map((node) => node.id)).toEqual(['c', 'e', 'f']);
+  });
+
+  it('reports unreachable future nodes and visited nodes without inventing a route', () => {
+    const run = routeTestRun();
+    const preview = getRoutePreview(run, 'u');
+    expect(preview).toMatchObject({ reachable: false, route: [], startAvailable: null });
+    expect(preview?.target.id).toBe('u');
+
+    const visitedRun: RunState = { ...run, path: ['a', 'b'] };
+    expect(getAvailableNodes(visitedRun).map((node) => node.id)).toEqual(['d']);
+    const visitedPreview = getRoutePreview(visitedRun, 'b');
+    expect(visitedPreview?.reachable).toBe(false);
+    expect(visitedPreview?.route).toEqual([]);
+    expect(visitedPreview?.startAvailable).toBeNull();
+  });
+
+  it('returns null for a node id that is not on the map', () => {
+    const run = routeTestRun();
+    expect(getRoutePreview(run, 'missing')).toBeNull();
+  });
+
+  it('builds valid, minimal routes on generated maps', () => {
+    for (const seed of [0, 1, 2, 7, 42, 1337]) {
+      const base = createRun('emberkit', { seed });
+      const first = base.map.rows[0][1];
+      const second = base.map.nodes[first.next[0]];
+      const run: RunState = { ...base, path: [first.id, second.id], phase: 'map', currentNodeId: null };
+      const available = getAvailableNodes(run);
+      const availableIds = new Set(available.map((node) => node.id));
+
+      for (const node of Object.values(run.map.nodes)) {
+        const preview = getRoutePreview(run, node.id);
+        expect(preview).not.toBeNull();
+        expect(preview?.target.id).toBe(node.id);
+        if (!preview?.reachable) {
+          expect(preview?.route).toEqual([]);
+          expect(preview?.startAvailable).toBeNull();
+          continue;
+        }
+        expect(preview.route.length).toBeGreaterThan(0);
+        expect(preview.startAvailable).not.toBeNull();
+        expect(availableIds.has(preview.route[0].id)).toBe(true);
+        expect(preview.route[0].id).toBe(preview.startAvailable?.id);
+        expect(preview.route[preview.route.length - 1].id).toBe(node.id);
+        for (let i = 0; i < preview.route.length - 1; i += 1) {
+          expect(preview.route[i].next).toContain(preview.route[i + 1].id);
+        }
+        if (availableIds.has(node.id)) {
+          expect(preview.route.map((step) => step.id)).toEqual([node.id]);
+        }
+        if (node.id === run.path[0] || node.id === run.path[1]) {
+          expect(preview.reachable).toBe(false);
+        }
+      }
     }
   });
 });

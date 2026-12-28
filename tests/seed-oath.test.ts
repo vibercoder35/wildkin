@@ -4,6 +4,7 @@ import {
   MAX_SEED,
   formatSeed,
   formatShareText,
+  msUntilNextUtcMidnight,
   getDailySeed,
   getUtcDateKey,
   hashString,
@@ -170,6 +171,26 @@ describe('seed helpers', () => {
     expect(
       formatShareText({ starterName: 'Tidepaw', seed: 36, score: 2000, floor: 26, won: true, summitLeg: 1 }),
     ).toBe(`Wildkin — Summit 1 WIN with Tidepaw · 2,000 pts · Seed 10${play}`);
+
+    expect(msUntilNextUtcMidnight(new Date(Date.UTC(2026, 11, 28, 23, 59, 59, 500)))).toBe(500);
+    expect(msUntilNextUtcMidnight(new Date(Date.UTC(2026, 11, 28, 0, 0, 0)))).toBe(86_400_000);
+
+    // Unscored runs keep their Assisted or practice marker in shared text.
+    expect(
+      formatShareText({
+        starterName: 'Emberkit',
+        seed: 123456789,
+        score: 900,
+        floor: 8,
+        won: false,
+        isDaily: true,
+        dailyDate: '2026-12-27',
+        dailyPractice: true,
+      }),
+    ).toBe(`Wildkin — Floor 8 with Emberkit · 900 pts · Seed 21I3V9 · Daily 2026-12-27 (practice)${play}`);
+    expect(
+      formatShareText({ starterName: 'Emberkit', seed: 123456789, score: 900, floor: 8, won: false, assisted: true }),
+    ).toBe(`Wildkin — Floor 8 with Emberkit · 900 pts · Seed 21I3V9 · Assisted${play}`);
   });
 });
 

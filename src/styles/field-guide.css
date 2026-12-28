@@ -435,43 +435,15 @@
   background: rgba(25, 41, 32, 0.07);
 }
 .fg-cards {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-.fg-card {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 5px 9px;
-  border-radius: 10px;
-  border: 1px solid rgba(25, 41, 32, 0.12);
-  background: rgba(25, 41, 32, 0.07);
-  color: #192920;
-  font-size: 0.8rem;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 10px;
+  align-items: start;
   min-width: 0;
 }
-.fg-card svg {
-  flex: none;
-  width: 15px;
-  height: 15px;
-}
-.fg-card strong {
-  flex: 1;
+.fg-cards__item {
+  width: 100%;
   min-width: 0;
-  font-weight: 850;
-  overflow-wrap: anywhere;
-}
-.fg-card small {
-  font-size: 0.68rem;
-  font-weight: 800;
-  color: rgba(25, 41, 32, 0.58);
-  white-space: nowrap;
-}
-.fg-card.is-locked {
-  background: rgba(25, 41, 32, 0.045);
-  border-style: dashed;
-  color: rgba(25, 41, 32, 0.66);
 }
 
 /* ---------------------------- Records tab ------------------------- */

@@ -169,6 +169,127 @@ svg {
   border: 0;
 }
 
+/* --------------------------- Update toast ------------------------- */
+
+.update-toast-layer {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 190;
+  display: flex;
+  justify-content: center;
+  padding: 0 0.75rem max(0.85rem, var(--safe-bottom));
+  pointer-events: none;
+}
+
+.update-toast {
+  pointer-events: auto;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.65rem;
+  width: min(620px, 100%);
+  padding: 0.55rem 0.6rem 0.55rem 0.75rem;
+  border-radius: 18px;
+  border: 1.5px solid rgba(246, 196, 83, 0.55);
+  background:
+    radial-gradient(120% 140% at 0% 0%, rgba(246, 196, 83, 0.16), transparent 46%),
+    linear-gradient(180deg, #1c4435 0%, #102a22 100%);
+  color: #fff4da;
+  box-shadow: 0 5px 0 rgba(4, 13, 10, 0.55), 0 18px 40px rgba(0, 0, 0, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  animation: update-toast-in 0.32s cubic-bezier(0.2, 0.9, 0.3, 1.12) both;
+}
+
+.update-toast__icon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  border: 1.5px solid #13251f;
+  background: linear-gradient(150deg, #ffe08c, #f39b3f 60%, #d45f2b);
+  color: #2a1609;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+}
+
+.update-toast__copy {
+  min-width: 0;
+  display: grid;
+  gap: 0.08rem;
+  line-height: 1.25;
+}
+
+.update-toast__copy strong {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 0.98rem;
+  letter-spacing: 0.005em;
+  color: #fff6e2;
+}
+
+.update-toast__copy span {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: rgba(245, 234, 208, 0.74);
+  overflow-wrap: anywhere;
+}
+
+.update-toast .update-toast__action {
+  min-height: 40px;
+  padding-inline: 0.85rem;
+}
+
+@keyframes update-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (max-width: 560px) {
+  .update-toast-layer {
+    padding-inline: 0.55rem;
+    padding-bottom: max(0.6rem, var(--safe-bottom));
+  }
+  .update-toast {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "icon copy close"
+      "action action action";
+    gap: 0.5rem 0.55rem;
+    padding: 0.6rem;
+    border-radius: 16px;
+  }
+  .update-toast__icon {
+    grid-area: icon;
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+  }
+  .update-toast__copy {
+    grid-area: copy;
+  }
+  .update-toast__copy strong {
+    font-size: 0.92rem;
+  }
+  .update-toast__copy span {
+    font-size: 0.74rem;
+  }
+  .update-toast__action {
+    grid-area: action;
+    width: 100%;
+  }
+  .update-toast__close {
+    grid-area: close;
+    align-self: start;
+  }
+}
+
 /* ----------------------------- Buttons ---------------------------- */
 
 .btn {

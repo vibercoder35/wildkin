@@ -19,6 +19,8 @@ import type {
 } from './types';
 import { BASE_ENERGY, CAPTURE_THRESHOLD, HAND_SIZE } from './types';
 import { oathEnemyHpMultiplier, oathEnemyStartStrength } from './oath';
+import { challengeEliteHpMultiplier, challengeEnemyStartStrength } from './challenges';
+import { findEnemyMove, getEnemyPattern } from './summit';
 
 /* ----------------------------- Elements --------------------------- */
 
@@ -163,17 +165,32 @@ export function scaleEnemyAmount(base: number, kind: BattleKind, floorRow: numbe
   return Math.max(1, Math.round(base * enemyStatScale(kind, floorRow)));
 }
 
+export interface BuildEnemyOptions {
+  challengeId?: string | null;
+  dailyEnemyHpMultiplier?: number;
+  variant?: number;
+  /** Assisted runs: attack damage multiplier (0.75 = 25% less). */
+  assistDamageMult?: number;
+}
+
 export function buildEnemy(
   kind: BattleKind,
   floorRow: number,
   speciesId: string,
   trainerName?: string,
   oath = 0,
+  extra?: BuildEnemyOptions,
 ): BattleEnemy {
   const def = getMonsterDef(speciesId);
   const maxHp = Math.max(
     1,
-    Math.round(def.enemyHp * enemyHpScale(kind, floorRow) * oathEnemyHpMultiplier(kind, oath)),
+    Math.round(
+      def.enemyHp *
+        enemyHpScale(kind, floorRow) *
+        oathEnemyHpMultiplier(kind, oath) *
+        challengeEliteHpMultiplier(extra?.challengeId, kind) *
+        (extra?.dailyEnemyHpMultiplier ?? 1),
+    ),
   );
   return {
     speciesId,
@@ -185,18 +202,44 @@ export function buildEnemy(
     burn: 0,
     weak: 0,
     vulnerable: 0,
-    strength: oathEnemyStartStrength(kind, oath),
+    strength: oathEnemyStartStrength(kind, oath) + challengeEnemyStartStrength(extra?.challengeId, kind),
     patternIndex: 0,
     enraged: false,
     floorRow,
+    ...(extra?.variant ? { variant: extra.variant } : {}),
+    ...(extra?.assistDamageMult !== undefined && extra.assistDamageMult > 0 && extra.assistDamageMult < 1
+      ? { assistDamageMult: extra.assistDamageMult }
+      : {}),
   };
 }
 
-export function getCurrentMove(enemy: BattleEnemy): EnemyMove {
+/**
+ * Base damage for one hit of an enemy move after floor scaling and the Assisted
+ * damage multiplier. Used by both the intent preview and the enemy turn so the
+ * shown number always matches the damage dealt.
+ */
+export function enemyMoveBaseDamage(enemy: BattleEnemy, move: EnemyMove): number {
+  if (!move.damage || move.damage <= 0) return 0;
+  const scaled = scaleEnemyAmount(move.damage, enemy.kind, enemy.floorRow);
+  const mult = enemy.assistDamageMult;
+  if (mult !== undefined && mult > 0 && mult < 1) return Math.max(1, Math.round(scaled * mult));
+  return scaled;
+}
+
+function getMoveAt(enemy: BattleEnemy, index: number): EnemyMove {
   const def = getMonsterDef(enemy.speciesId);
-  const pattern = def.movePattern.length > 0 ? def.movePattern : def.moves.map((m) => m.id);
-  const id = pattern[enemy.patternIndex % pattern.length];
-  return def.moves.find((move) => move.id === id) ?? def.moves[0];
+  const pattern = getEnemyPattern(def, enemy.variant);
+  return findEnemyMove(def, pattern[((index % pattern.length) + pattern.length) % pattern.length]);
+}
+
+export function getCurrentMove(enemy: BattleEnemy): EnemyMove {
+  return getMoveAt(enemy, enemy.patternIndex);
+}
+
+/** Moves queued after the current telegraphed move, in order. */
+export function getUpcomingMoves(enemy: BattleEnemy, count = 2): EnemyMove[] {
+  const total = Math.max(0, Math.floor(count));
+  return Array.from({ length: total }, (_, i) => getMoveAt(enemy, enemy.patternIndex + 1 + i));
 }
 
 export interface DamageCalcInput {
@@ -253,13 +296,13 @@ export function calcPlayerCardHit(input: {
   return { ...calc, base };
 }
 
-export function getEnemyIntent(
+function buildEnemyIntent(
   enemy: BattleEnemy,
+  move: EnemyMove,
   activeDef: MonsterDef,
   activeStatus: CombatantStatus,
 ): EnemyIntentPreview {
   const def = getMonsterDef(enemy.speciesId);
-  const move = getCurrentMove(enemy);
   const element = move.element ?? def.element;
   const parts: string[] = [];
   let damagePerHit: number | undefined;
@@ -267,9 +310,9 @@ export function getEnemyIntent(
   const hits = move.hits ?? 1;
 
   if (move.damage && move.damage > 0) {
-    const scaled = scaleEnemyAmount(move.damage, enemy.kind, enemy.floorRow);
+    const base = enemyMoveBaseDamage(enemy, move);
     const calc = calcAttackDamage({
-      base: scaled,
+      base,
       attackerStrength: enemy.strength,
       attackerWeak: enemy.weak > 0,
       defenderVulnerable: activeStatus.vulnerable > 0,
@@ -303,6 +346,24 @@ export function getEnemyIntent(
     description: move.description,
     isAttack: Boolean(move.damage && move.damage > 0),
   };
+}
+
+export function getEnemyIntent(
+  enemy: BattleEnemy,
+  activeDef: MonsterDef,
+  activeStatus: CombatantStatus,
+): EnemyIntentPreview {
+  return buildEnemyIntent(enemy, getCurrentMove(enemy), activeDef, activeStatus);
+}
+
+/** Intents for the next moves in the enemy's pattern, after the current move. */
+export function getUpcomingEnemyIntents(
+  enemy: BattleEnemy,
+  activeDef: MonsterDef,
+  activeStatus: CombatantStatus,
+  count = 2,
+): EnemyIntentPreview[] {
+  return getUpcomingMoves(enemy, count).map((move) => buildEnemyIntent(enemy, move, activeDef, activeStatus));
 }
 
 /** Whether a wild enemy is below the capture threshold (strictly under 30% HP). */

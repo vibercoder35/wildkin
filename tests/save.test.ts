@@ -9,16 +9,29 @@ import {
   createDefaultMeta,
   exportSaveText,
   isValidRun,
+  loadActiveRunId,
   loadMeta,
   loadRun,
+  loadRuns,
   migrateRun,
   normalizeMeta,
   parseImportedSave,
+  saveActiveRunId,
   saveMeta,
   saveRun,
+  saveRuns,
 } from '../src/game/save';
 import type { MetaState, RunState } from '../src/game/types';
-import { MAX_OATH, MAX_SUMMIT_LEG, META_KEY, RUN_KEY, SAVE_VERSION } from '../src/game/types';
+import {
+  ACTIVE_RUN_KEY,
+  MAX_OATH,
+  MAX_RUN_SLOTS,
+  MAX_SUMMIT_LEG,
+  META_KEY,
+  RUNS_KEY,
+  RUN_KEY,
+  SAVE_VERSION,
+} from '../src/game/types';
 
 /* ----------------------------- Helpers ---------------------------- */
 
@@ -100,6 +113,14 @@ function makeV1Run(): Record<string, unknown> {
   const source = selectNode(createRun('emberkit', { seed: 777 }), 'n-0-0').run;
   if (!source.battle) throw new Error('Expected a battle');
   source.battle.enemy.speciesId = 'sparkit';
+  delete source.battle.log;
+  delete source.dailyArchive;
+  delete source.starterLoadout;
+  delete source.assists;
+  delete source.requests;
+  delete source.recentBondGains;
+  delete source.bondLevelUps;
+  delete source.newMilestones;
   source.party.push({ uid: 'm900', speciesId: 'cindercub', hp: 23, maxHp: 46 });
   source.reserve.push({ uid: 'm901', speciesId: 'magmaw', hp: 58, maxHp: 58 });
 
@@ -136,6 +157,7 @@ describe('meta defaults and normalization', () => {
       muted: false,
       seenSpecies: [],
       caughtSpecies: [],
+      scoredCaughtSpecies: [],
       starterRecords: {},
       oathUnlocked: 0,
       dailyResults: {},
@@ -143,6 +165,14 @@ describe('meta defaults and normalization', () => {
       seedRecords: {},
       runHistory: [],
       bestSummitFloor: 0,
+      settings: { battleSpeed: 'normal', largeText: false, reducedMotion: false, volume: 0.75, tipsEnabled: true },
+      tutorialDone: false,
+      seenTips: [],
+      milestones: {},
+      bonds: {},
+      seenCards: [],
+      seenRelics: [],
+      dailyAttempts: {},
     });
   });
 
@@ -252,7 +282,7 @@ describe('meta defaults and normalization', () => {
 /* --------------------------- migrateRun --------------------------- */
 
 describe('migrateRun and isValidRun', () => {
-  it('round-trips a current v3 run unchanged', () => {
+  it('round-trips a current save-version run unchanged', () => {
     const run = createRun('emberkit', { seed: 98765, oath: 3 });
     const migrated = migrateRun(structuredCloneRecord(run));
     expect(migrated).not.toBeNull();
@@ -261,14 +291,14 @@ describe('migrateRun and isValidRun', () => {
     expect(isValidRun(run)).toBe(true);
   });
 
-  it('upgrades a v1 run to v3 with Oath/day defaults, RNG state, and Field Guide discoveries', () => {
+  it('upgrades a v1 run to the current save version with Oath/day defaults, RNG state, and Field Guide discoveries', () => {
     const v1 = makeV1Run();
     const migrated = migrateRun(v1);
 
     expect(migrated).not.toBeNull();
     if (!migrated) return;
     expect(migrated.version).toBe(SAVE_VERSION);
-    expect(migrated.version).toBe(3);
+    expect(migrated.version).toBe(6);
     expect(migrated.summitLeg).toBe(0);
     expect(migrated.eventChoices).toEqual({});
     expect(migrated.oath).toBe(0);
@@ -277,6 +307,14 @@ describe('migrateRun and isValidRun', () => {
     expect(typeof migrated.rngState).toBe('number');
     expect(Number.isFinite(migrated.rngState)).toBe(true);
     expect(migrated.seed).toBe(777);
+    expect(migrated.dailyArchive).toBe(false);
+    expect(migrated.starterLoadout).toBe('classic');
+    expect(migrated.assists).toEqual({ extraHp: false, softerEnemies: false });
+    expect(migrated.requests).toEqual({ active: null, completed: [], lastResult: null });
+    expect(migrated.recentBondGains).toEqual({});
+    expect(migrated.bondLevelUps).toEqual([]);
+    expect(migrated.newMilestones).toEqual([]);
+    expect(migrated.battle?.log).toEqual([]);
 
     // Seen: battle enemy + non-starter party/reserve members. Caught: recruitable wilds only.
     expect([...migrated.seenSpecies].sort()).toEqual(['cindercub', 'magmaw', 'sparkit']);
@@ -469,7 +507,7 @@ describe('run validation hardening', () => {
 });
 
 describe('records and Summit save validation', () => {
-  it('migrates a v2 run to v3 with Summit and event-choice defaults', () => {
+  it('migrates a v2 run to the current save version with Summit and event-choice defaults', () => {
     const v2 = structuredCloneRecord(createRun('emberkit', { seed: 99 })) as unknown as Record<string, unknown>;
     v2.version = 2;
     delete v2.summitLeg;
@@ -677,6 +715,62 @@ describe('exportSaveText and parseImportedSave', () => {
     expect(parsed.run).toBeNull();
   });
 
+  it('round-trips all saved climbs in slot order and drops finished ones', () => {
+    const meta = sampleMeta();
+    const one = createRun('emberkit', { seed: 11 });
+    const two = createRun('tidepaw', { seed: 22, oath: 2 });
+    const three = createRun('mossling', { seed: 33, isDaily: true, dailyDate: '2026-12-27' });
+    const finished = { ...createRun('emberkit', { seed: 44 }), phase: 'lost' as const };
+
+    const text = exportSaveText(meta, [one, finished, two, three]);
+    const payload = JSON.parse(text) as { version: number; run: RunState; runs: RunState[] };
+    expect(payload.version).toBe(SAVE_VERSION);
+    expect(payload.run.id).toBe(one.id);
+    expect(payload.runs.map((run) => run.seed)).toEqual([11, 22, 33]);
+
+    const parsed = parseImportedSave(text);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.runs.map((run) => run.seed)).toEqual([11, 22, 33]);
+    expect(parsed.run?.id).toBe(one.id);
+    expect(parsed.meta).toEqual(meta);
+  });
+
+  it('imports legacy single-run backups without a runs list', () => {
+    const meta = createDefaultMeta();
+    const run = createRun('emberkit', { seed: 55 });
+    const payload = JSON.parse(exportSaveText(meta, run)) as Record<string, unknown>;
+    delete payload.runs;
+    const parsed = parseImportedSave(JSON.stringify(payload));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.run).toEqual(run);
+    expect(parsed.runs).toEqual([run]);
+  });
+
+  it('rejects too many, damaged, or duplicate climbs in a backup', () => {
+    const meta = createDefaultMeta();
+    const base = JSON.parse(exportSaveText(meta, createRun('emberkit', { seed: 1 }))) as {
+      format: string;
+      version: number;
+      meta: unknown;
+      runs: unknown[];
+    };
+    const runs = Array.from({ length: MAX_RUN_SLOTS + 1 }, (_, index) => createRun('emberkit', { seed: 100 + index }));
+
+    const tooMany = parseImportedSave(JSON.stringify({ ...base, runs }));
+    expect(tooMany.ok).toBe(false);
+    if (!tooMany.ok) expect(tooMany.error).toContain('more than');
+
+    const damaged = parseImportedSave(JSON.stringify({ ...base, runs: [{ broken: true }] }));
+    expect(damaged.ok).toBe(false);
+    if (!damaged.ok) expect(damaged.error).toContain('damaged');
+
+    const duplicate = parseImportedSave(JSON.stringify({ ...base, runs: [runs[0], structuredCloneRecord(runs[0])] }));
+    expect(duplicate.ok).toBe(false);
+    if (!duplicate.ok) expect(duplicate.error).toContain('twice');
+  });
+
   it('rejects malformed codes, wrong formats, future versions, and damaged runs', () => {
     const base = { format: SAVE_EXPORT_FORMAT, version: SAVE_VERSION, meta: {} };
 
@@ -812,7 +906,252 @@ describe('localStorage save helpers', () => {
     expect(() => saveMeta(sampleMeta())).not.toThrow();
   });
 
+  it('saves up to three climbs, mirrors the active climb, and remembers the active id', () => {
+    const storage = createMemoryStorage();
+    vi.stubGlobal('window', { localStorage: storage });
+
+    const one = createRun('emberkit', { seed: 101, oath: 1 });
+    const two = createRun('tidepaw', { seed: 202 });
+    const three = createRun('mossling', { seed: 303 });
+    const four = createRun('emberkit', { seed: 404 });
+
+    saveRuns([one, two, three, four], two.id);
+    expect(loadRuns().map((run) => run.seed)).toEqual([101, 202, 303]);
+    expect(JSON.parse(storage.getItem(RUN_KEY) ?? 'null').seed).toBe(202);
+    saveActiveRunId(two.id);
+    expect(loadActiveRunId()).toBe(two.id);
+
+    // Replacing a slot keeps the slot order and updates the mirror.
+    saveRuns([one, three], three.id);
+    expect(loadRuns().map((run) => run.seed)).toEqual([101, 303]);
+    expect(JSON.parse(storage.getItem(RUN_KEY) ?? 'null').seed).toBe(303);
+    expect(JSON.parse(storage.getItem(RUNS_KEY) ?? '[]')).toHaveLength(2);
+
+    // Finished climbs are never stored, and an empty list clears both run keys.
+    const finished = { ...structuredCloneRecord(one), phase: 'won' as const };
+    saveRuns([finished], one.id);
+    expect(loadRuns()).toEqual([]);
+    expect(storage.getItem(RUNS_KEY)).toBeNull();
+    expect(storage.getItem(RUN_KEY)).toBeNull();
+
+    saveActiveRunId(null);
+    expect(storage.getItem(ACTIVE_RUN_KEY)).toBeNull();
+    expect(loadActiveRunId()).toBeNull();
+  });
+
+  it('falls back to a legacy single run and ignores corrupt run lists', () => {
+    const storage = createMemoryStorage();
+    vi.stubGlobal('window', { localStorage: storage });
+
+    const legacy = createRun('tidepaw', { seed: 909 });
+    storage.setItem(RUN_KEY, JSON.stringify(legacy));
+    expect(loadRuns()).toEqual([legacy]);
+
+    storage.setItem(RUNS_KEY, '{broken json');
+    expect(loadRuns()).toEqual([]);
+
+    storage.setItem(RUNS_KEY, JSON.stringify([{ broken: true }, legacy]));
+    expect(loadRuns()).toEqual([legacy]);
+  });
+
   it('keeps starter ids aligned with the monster data used by meta validation', () => {
     expect([...STARTER_IDS]).toEqual(['emberkit', 'tidepaw', 'mossling', 'voltfin']);
+  });
+});
+
+describe('follow-up persistence (v6)', () => {
+  it('keeps scored catches separate and falls back to all catches for older saves', () => {
+    const legacy = normalizeMeta({ caughtSpecies: ['cindercub', 'bubblefin'] });
+    expect(legacy.scoredCaughtSpecies).toEqual(['cindercub', 'bubblefin']);
+
+    const current = normalizeMeta({
+      caughtSpecies: ['cindercub', 'bubblefin', 'gloomstag'],
+      scoredCaughtSpecies: ['cindercub', 'sparkit', 'gloomstag'],
+    });
+    expect(current.caughtSpecies).toEqual(['cindercub', 'bubblefin']);
+    expect(current.scoredCaughtSpecies).toEqual(['cindercub']);
+  });
+
+  it('normalizes tips, milestones, equipped titles and the tips setting', () => {
+    const meta = normalizeMeta({
+      seenTips: ['burn', 'fake', 'burn', 3, 'shop'],
+      milestones: { first_win: 100, all_wilds: 200, collector: 250.7, fake: 10, oath_iii: -1 },
+      equippedMilestone: 'collector',
+      settings: { tipsEnabled: false, battleSpeed: 'fast' },
+    });
+    expect(meta.seenTips).toEqual(['burn', 'shop']);
+    expect(meta.milestones).toEqual({ first_win: 100, all_wilds: 200 });
+    // collector is not a valid unlocked milestone (bad timestamp), so the title is dropped.
+    expect(meta.equippedMilestone).toBeUndefined();
+    expect(meta.settings.tipsEnabled).toBe(false);
+    expect(meta.settings.battleSpeed).toBe('fast');
+
+    const titled = normalizeMeta({
+      milestones: { first_win: 100, all_wilds: 200 },
+      equippedMilestone: 'all_wilds',
+      settings: { tipsEnabled: 'yes' },
+    });
+    expect(titled.equippedMilestone).toBe('all_wilds');
+    expect(titled.settings.tipsEnabled).toBe(true);
+
+    const lockedTitle = normalizeMeta({ milestones: { first_win: 100 }, equippedMilestone: 'all_wilds' });
+    expect(lockedTitle.equippedMilestone).toBeUndefined();
+  });
+
+  it('keeps optional follow-up fields on climb log entries', () => {
+    const meta = normalizeMeta({
+      runHistory: [
+        {
+          id: 'run-followup',
+          finishedAt: 1_700_000_000_000,
+          starterId: 'emberkit',
+          seed: 42,
+          oath: 0,
+          isDaily: true,
+          dailyDate: '2026-12-27',
+          won: false,
+          floor: 5,
+          score: 300,
+          caught: 1,
+          relics: [],
+          party: ['emberkit'],
+          summitLeg: 0,
+          dailyPractice: true,
+          dailyArchive: true,
+          assisted: true,
+          deckSize: 18,
+          partySize: 2,
+        },
+      ],
+    });
+    expect(meta.runHistory[0]).toMatchObject({
+      dailyPractice: true,
+      dailyArchive: true,
+      assisted: true,
+      deckSize: 18,
+      partySize: 2,
+    });
+  });
+
+  it('migrates a v5 run to v6 with safe defaults, including battle log', () => {
+    const source = selectNode(createRun('emberkit', { seed: 42 }), 'n-0-0').run;
+    const v5 = structuredCloneRecord(source) as unknown as Record<string, unknown>;
+    v5.version = 5;
+    delete v5.dailyArchive;
+    delete v5.starterLoadout;
+    delete v5.assists;
+    delete v5.requests;
+    delete v5.recentBondGains;
+    delete v5.bondLevelUps;
+    delete v5.newMilestones;
+    const battle = v5.battle as Record<string, unknown>;
+    delete battle.log;
+
+    const migrated = migrateRun(v5);
+    expect(migrated).not.toBeNull();
+    if (!migrated) return;
+    expect(migrated.version).toBe(SAVE_VERSION);
+    expect(migrated.dailyArchive).toBe(false);
+    expect(migrated.starterLoadout).toBe('classic');
+    expect(migrated.assists).toEqual({ extraHp: false, softerEnemies: false });
+    expect(migrated.requests).toEqual({ active: null, completed: [], lastResult: null });
+    expect(migrated.recentBondGains).toEqual({});
+    expect(migrated.bondLevelUps).toEqual([]);
+    expect(migrated.newMilestones).toEqual([]);
+    expect(migrated.battle?.log).toEqual([]);
+    expect(v5.version).toBe(5);
+  });
+
+  it('round-trips valid follow-up run state through export and import', () => {
+    const run = selectNode(createRun('emberkit', { seed: 77 }), 'n-0-0').run;
+    const custom = structuredCloneRecord(run) as RunState;
+    custom.dailyArchive = false;
+    custom.starterLoadout = 'alternate';
+    custom.assists = { extraHp: true, softerEnemies: true };
+    custom.requests = {
+      active: { defId: 'emberkit_three_flames', speciesId: 'emberkit', progress: 2, target: 3, ready: false },
+      completed: [],
+      lastResult: null,
+    };
+    custom.recentBondGains = { emberkit: 2 };
+    custom.bondLevelUps = [{ speciesId: 'emberkit', fromLevel: 0, toLevel: 1 }];
+    custom.newMilestones = ['first_win'];
+    if (custom.battle) {
+      custom.battle.enemy.assistDamageMult = 0.75;
+      custom.battle.log = [
+        { id: 1, turn: 1, kind: 'system', text: 'Battle start.' },
+        { id: 2, turn: 1, kind: 'damage', text: 'Ember Pounce deals 7 damage.', detail: 'Base 7 → 7.' },
+      ];
+    }
+
+    const parsed = parseImportedSave(exportSaveText(sampleMeta(), custom));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.run).toEqual(custom);
+  });
+
+  it('rejects damaged follow-up fields but accepts valid request, bond, assist and log state', () => {
+    const good = structuredCloneRecord(selectNode(createRun('emberkit', { seed: 42 }), 'n-0-0').run) as RunState;
+    const withState = (mutate: (run: RunState) => void): RunState => {
+      const copy = structuredCloneRecord(good);
+      mutate(copy);
+      return copy;
+    };
+
+    const valid = withState((run) => {
+      run.starterLoadout = 'alternate';
+      run.assists = { extraHp: true, softerEnemies: false };
+      run.requests = {
+        active: { defId: 'emberkit_three_flames', speciesId: 'emberkit', progress: 1, target: 3 },
+        completed: [],
+        lastResult: null,
+      };
+      run.recentBondGains = { emberkit: 1 };
+      run.bondLevelUps = [{ speciesId: 'emberkit', fromLevel: 1, toLevel: 2 }];
+      run.newMilestones = ['first_win'];
+      if (run.battle) run.battle.enemy.assistDamageMult = 0.75;
+    });
+    expect(migrateRun(structuredCloneRecord(valid))).not.toBeNull();
+
+    const badCases: Array<[string, RunState]> = [
+      ['bad loadout', withState((run) => { run.starterLoadout = 'turbo' as never; })],
+      ['bad assists', withState((run) => { run.assists = { extraHp: true } as never; })],
+      ['bad assist multiplier', withState((run) => { if (run.battle) run.battle.enemy.assistDamageMult = 1.5; })],
+      ['unknown request def', withState((run) => { run.requests = { active: { defId: 'fake', speciesId: 'emberkit', progress: 0, target: 1 }, completed: [], lastResult: null }; })],
+      ['request species mismatch', withState((run) => { run.requests = { active: { defId: 'emberkit_three_flames', speciesId: 'tidepaw', progress: 0, target: 3 }, completed: [], lastResult: null }; })],
+      ['request target mismatch', withState((run) => { run.requests = { active: { defId: 'emberkit_three_flames', speciesId: 'emberkit', progress: 0, target: 9 }, completed: [], lastResult: null }; })],
+      ['duplicate completed request', withState((run) => { run.requests = { active: null, completed: ['emberkit_three_flames', 'emberkit_three_flames'], lastResult: null }; })],
+      ['active request also completed', withState((run) => { run.requests = { active: { defId: 'emberkit_three_flames', speciesId: 'emberkit', progress: 0, target: 3 }, completed: ['emberkit_three_flames'], lastResult: null }; })],
+      ['bad bond map', withState((run) => { run.recentBondGains = { emberkit: -1 }; })],
+      ['bond level too high', withState((run) => { run.bondLevels = { emberkit: 4 }; })],
+      ['request progress too high', withState((run) => { run.requests = { active: { defId: 'emberkit_three_flames', speciesId: 'emberkit', progress: 4, target: 3 }, completed: [], lastResult: null }; })],
+      ['battle log ids out of order', withState((run) => { if (run.battle) run.battle.log = [{ id: 2, turn: 1, kind: 'system', text: 'Two.' }, { id: 1, turn: 1, kind: 'system', text: 'One.' }]; })],
+      ['bad bond level ups', withState((run) => { run.bondLevelUps = [{ speciesId: 'emberkit', fromLevel: 2, toLevel: 2 }]; })],
+      ['bad milestone', withState((run) => { run.newMilestones = ['fake_milestone']; })],
+      ['bad battle log', withState((run) => { if (run.battle) run.battle.log = [{ id: 1, turn: 1, kind: 'system', text: '' }]; })],
+      ['bad log kind', withState((run) => { if (run.battle) run.battle.log = [{ id: 1, turn: 1, kind: 'magic' as never, text: 'hi' }]; })],
+      ['bad daily archive flag', withState((run) => { run.dailyArchive = 'yes' as never; })],
+      ['bad reward request result', withState((run) => {
+        run.phase = 'reward';
+        run.battle = null;
+        run.reward = {
+          nodeId: run.map.rows[0][0].id,
+          nodeType: 'wild',
+          gold: 10,
+          cardChoices: ['ember_pounce'],
+          cardChoiceMade: false,
+          chosenCardId: null,
+          requestResult: {
+            defId: 'emberkit_three_flames',
+            speciesId: 'tidepaw',
+            title: 'Keep the Hearth Lit',
+            rewardText: '+3 bond with Emberkit',
+          },
+        };
+      })],
+    ];
+    for (const [label, value] of badCases) {
+      expect(migrateRun(value), label).toBeNull();
+    }
   });
 });

@@ -45,6 +45,7 @@ let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 let noiseBuffer: AudioBuffer | null = null;
 let muted = readMuted();
+let volume = 0.75;
 let lastPlayedAt: Partial<Record<SfxName, number>> = {};
 
 function getAudioContextCtor(): AudioContextCtor | null {
@@ -60,7 +61,7 @@ function ensureContext(): AudioContext | null {
   try {
     const created = new Ctor();
     const bus = created.createGain();
-    bus.gain.value = MASTER_VOLUME;
+    bus.gain.value = MASTER_VOLUME * volume;
     bus.connect(created.destination);
     ctx = created;
     master = bus;
@@ -426,6 +427,8 @@ export const sfx: {
   play(name: SfxName): void;
   setMuted(muted: boolean): void;
   isMuted(): boolean;
+  setVolume(volume: number): void;
+  getVolume(): number;
   unlock(): Promise<void> | void;
 } = {
   play(name: SfxName): void {
@@ -453,6 +456,15 @@ export const sfx: {
 
   isMuted(): boolean {
     return muted;
+  },
+
+  setVolume(nextVolume: number): void {
+    volume = Number.isFinite(nextVolume) ? Math.max(0, Math.min(1, nextVolume)) : 0.75;
+    if (master) master.gain.value = MASTER_VOLUME * volume;
+  },
+
+  getVolume(): number {
+    return volume;
   },
 
   unlock(): Promise<void> | void {
