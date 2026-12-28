@@ -97,10 +97,14 @@ export interface CardDef {
   exhaust?: boolean;
 }
 
+export type UpgradePathId = 'a' | 'b';
+
 export interface CardInstance {
   uid: string;
   cardId: string;
   upgraded: boolean;
+  /** Branching upgrade path chosen when upgraded. Omitted means the classic path ('a'). */
+  upgradePath?: UpgradePathId;
 }
 
 /* --------------------------- Monsters ----------------------------- */
@@ -182,6 +186,8 @@ export interface RelicDef {
   rarity: RelicRarity;
   price: number;
   effect: RelicEffect;
+  /** Extra passive effects for forged held items. */
+  bonusEffects?: RelicEffect[];
 }
 
 /* ---------------------------- Events ------------------------------ */
@@ -240,6 +246,24 @@ export interface MysteryOption {
   resultText: string;
 }
 
+export interface StoryInfo {
+  chainId: string;
+  chainTitle: string;
+  step: number;
+  totalSteps: number;
+  /** Short hint for the active lead shown on the map and in the run menu. */
+  leadHint?: string;
+}
+
+export interface StoryLead {
+  chainId: string;
+  chainTitle: string;
+  nextStep: number;
+  totalSteps: number;
+  nextTitle: string;
+  leadHint: string;
+}
+
 export interface MysteryEventDef {
   id: string;
   title: string;
@@ -250,20 +274,42 @@ export interface MysteryEventDef {
   /** Floor window (1–13) for a signature encounter. */
   minFloor?: number;
   maxFloor?: number;
+  /** Event-level condition for a linked story step: requires an earlier event choice. */
+  requiresChoice?: { eventId: string; optionId: string };
+  /** Multi-step story chain metadata. */
+  story?: StoryInfo;
 }
 
 /* --------------------------- Run / Map ---------------------------- */
 
-export type NodeType = 'wild' | 'elite' | 'rest' | 'shop' | 'event' | 'boss';
+export type LandmarkKind = 'nest' | 'well' | 'shrine';
+export type NodeType = 'wild' | 'elite' | 'rest' | 'shop' | 'event' | 'boss' | LandmarkKind;
 export type RunPhase =
   | 'map'
   | 'battle'
+  | 'victory'
   | 'reward'
   | 'rest'
   | 'shop'
   | 'event'
+  | 'landmark'
   | 'won'
   | 'lost';
+
+/** State of a rare map landmark stop. */
+export interface LandmarkVisit {
+  nodeId: string;
+  kind: LandmarkKind;
+  resolved: boolean;
+  chosenOptionId?: string;
+  /** Card chosen for a Card Shrine duplication or transformation. */
+  cardUid?: string;
+  /** Species offered by a Wildkin Nest, picked when the stop opens. */
+  wildkinOptions?: string[];
+  /** Card id produced by transforming a card at a Card Shrine. */
+  rewardCardId?: string;
+  resultText?: string;
+}
 
 export interface MapNode {
   id: string;
@@ -400,6 +446,37 @@ export interface BattleState {
   log?: BattleLogEntry[];
 }
 
+export type PactBurdenType =
+  | 'enemyStartStrength'
+  | 'restHealPenaltyPercent'
+  | 'enemyHpPercent'
+  | 'battleGoldPercent'
+  | 'shopPricePercent'
+  | 'firstTurnEnergyPenalty';
+
+export interface PactBurden {
+  type: PactBurdenType;
+  amount: number;
+}
+
+export type PactReward =
+  | { type: 'grantRelic'; rarities: RelicRarity[] }
+  | { type: 'upgradeRandomCards'; count: number }
+  | { type: 'gold'; amount: number }
+  | { type: 'maxHpGain'; amount: number }
+  | { type: 'addRandomCard'; rarity: 'common' | 'uncommon' | 'rare' };
+
+export interface SpirePactDef {
+  id: string;
+  name: string;
+  description: string;
+  burdenLabel: string;
+  rewardLabel: string;
+  rewardText: string;
+  burdens: PactBurden[];
+  reward: PactReward;
+}
+
 /** UI-facing events emitted by combat actions (for FX, sound, and the combat log). */
 export type CombatEvent =
   | {
@@ -457,12 +534,20 @@ export interface EnemyIntentPreview {
 
 /* ------------------------ Rewards / Shop -------------------------- */
 
+export interface PactOffer {
+  ids: string[];
+  resolved: boolean;
+  acceptedId?: string;
+}
+
 export interface RewardState {
   nodeId: string;
   nodeType: NodeType;
   gold: number;
   cardChoices: string[];
   relicId?: string;
+  /** Optional Spire Pacts offered after some battles. */
+  pactOffer?: PactOffer;
   /** HP restored to each conscious party member by Dewdrop Moss after the battle. */
   healed?: number;
   /** Monster recruited through Capture this battle, if any. */
@@ -539,6 +624,14 @@ export interface RunState {
   summitLeg: number;
   /** Chosen option per event id, so later events can react to earlier choices. */
   eventChoices: Record<string, string>;
+  /** Active Spire Pact ids accepted during this climb. */
+  pacts?: string[];
+  /** Forged held item ids created during this climb. */
+  forgedRelics?: string[];
+  /** True after the player forges a held item at a shop (once per run). */
+  forgeUsed?: boolean;
+  /** Active rare map landmark visit, if any. */
+  landmarkVisit?: LandmarkVisit | null;
   /** Catches already recorded in meta before the current Summit leg. */
   summitBankedCaught?: number;
   /** Deterministic random state (uint32), advanced by run and battle actions. */
@@ -720,13 +813,15 @@ export interface StartRunOptions {
 }
 
 /** Data version written inside saves and exports. Storage key names stay v1 for compatibility. */
-export const SAVE_VERSION = 6;
+export const SAVE_VERSION = 7;
 /** Highest Warden's Oath rank. */
 export const MAX_OATH = 5;
 /** Safety cap for Summit legs in saves and battle scaling. */
 export const MAX_SUMMIT_LEG = 99;
 /** Number of active climb slots a player can keep at once. */
 export const MAX_RUN_SLOTS = 3;
+export const MAX_PACTS = 6;
+export const MAX_FORGE_USES = 1;
 export const META_KEY = 'wildkin.meta.v1';
 /** Legacy single-run key. Kept as a mirror of the first saved climb for old saves and tools. */
 export const RUN_KEY = 'wildkin.run.v1';

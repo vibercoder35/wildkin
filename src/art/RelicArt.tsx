@@ -633,6 +633,195 @@ function HeartwoodCore({ id }: { id: string }) {
   );
 }
 
+/* --------------------------- Forged held items -------------------------- */
+
+function CinderCrown({ id }: { id: string }) {
+  return (
+    <>
+      <defs>
+        <linearGradient id={`${id}-gold`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#ffe79a" />
+          <stop offset="45%" stopColor="#f2b24b" />
+          <stop offset="100%" stopColor="#9e5c25" />
+        </linearGradient>
+        <radialGradient id={`${id}-coal`} cx="40%" cy="30%" r="75%">
+          <stop offset="0%" stopColor="#ffe6a0" />
+          <stop offset="45%" stopColor="#ff8a3d" />
+          <stop offset="100%" stopColor="#bf3324" />
+        </radialGradient>
+        <radialGradient id={`${id}-glow`} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#ff9f45" stopOpacity="0.55" />
+          <stop offset="100%" stopColor="#ff9f45" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <Shadow />
+      <circle cx="40" cy="43" r="31" fill={`url(#${id}-glow)`} />
+      {/* crown band */}
+      <path d="M16 55 C22 61 30 63 40 63 C50 63 58 61 64 55 L61 42 C54 48 46 50 40 50 C34 50 26 48 19 42 Z" fill={`url(#${id}-gold)`} stroke={INK} strokeWidth="3.2" strokeLinejoin="round" />
+      {/* crown points */}
+      <path d="M18 43 L13 22 L28 34 L40 14 L52 34 L67 22 L62 43 C53 49 27 49 18 43 Z" fill={`url(#${id}-gold)`} stroke={INK} strokeWidth="3.2" strokeLinejoin="round" />
+      <path d="M23 39 C30 43 50 43 57 39" fill="none" stroke="#8a4d21" strokeWidth="2.2" strokeLinecap="round" opacity="0.7" />
+      {/* ember jewels */}
+      <circle cx="40" cy="31" r="6.4" fill={`url(#${id}-coal)`} stroke={INK} strokeWidth="2.6" />
+      <circle cx="25" cy="36" r="3.6" fill="#ffb347" stroke={INK} strokeWidth="2.2" />
+      <circle cx="55" cy="36" r="3.6" fill="#ffb347" stroke={INK} strokeWidth="2.2" />
+      <path d="M23 53 C30 57 50 57 57 53" fill="none" stroke="#fff0b8" strokeWidth="2.4" strokeLinecap="round" opacity="0.75" />
+      <Sparkle x={14} y={13} s={0.62} fill="#ffd071" />
+      <Sparkle x={67} y={14} s={0.48} fill="#ffd071" />
+      <Sparkle x={65} y={62} s={0.38} fill="#ffd071" />
+    </>
+  );
+}
+
+function TidalBloom({ id }: { id: string }) {
+  return (
+    <>
+      <defs>
+        <linearGradient id={`${id}-petal`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#e8fbff" />
+          <stop offset="48%" stopColor="#8adbe8" />
+          <stop offset="100%" stopColor="#2b82ad" />
+        </linearGradient>
+        <radialGradient id={`${id}-pearl`} cx="35%" cy="30%" r="75%">
+          <stop offset="0%" stopColor="#ffffff" />
+          <stop offset="55%" stopColor="#fff2dc" />
+          <stop offset="100%" stopColor="#dfa9ae" />
+        </radialGradient>
+      </defs>
+      <Shadow />
+      {/* lily pad base */}
+      <path d="M13 58 C20 50 31 50 40 54 C49 50 60 50 67 58 C61 68 20 68 13 58 Z" fill="#4b9b6a" stroke={INK} strokeWidth="3" strokeLinejoin="round" />
+      <path d="M40 54 L40 65" stroke={INK} strokeWidth="2" opacity="0.5" />
+      {/* petals */}
+      <path d="M40 48 C27 37 25 24 34 15 C43 22 46 35 40 48 Z" fill={`url(#${id}-petal)`} stroke={INK} strokeWidth="3" strokeLinejoin="round" />
+      <path d="M40 49 C28 49 17 42 14 31 C26 30 38 37 40 49 Z" fill={`url(#${id}-petal)`} stroke={INK} strokeWidth="3" strokeLinejoin="round" />
+      <path d="M40 49 C52 49 63 42 66 31 C54 30 42 37 40 49 Z" fill={`url(#${id}-petal)`} stroke={INK} strokeWidth="3" strokeLinejoin="round" />
+      <path d="M40 48 C34 57 25 61 19 57 C22 48 31 44 40 48 Z" fill="#6bc8d8" stroke={INK} strokeWidth="2.8" strokeLinejoin="round" />
+      <path d="M40 48 C46 57 55 61 61 57 C58 48 49 44 40 48 Z" fill="#6bc8d8" stroke={INK} strokeWidth="2.8" strokeLinejoin="round" />
+      {/* pearl heart */}
+      <circle cx="40" cy="45" r="8.4" fill={`url(#${id}-pearl)`} stroke={INK} strokeWidth="2.8" />
+      <ellipse cx="37" cy="42" rx="2.4" ry="1.7" fill="#ffffff" opacity="0.95" transform="rotate(-26 37 42)" />
+      <Drop x={19} y={20} s={0.58} />
+      <Sparkle x={64} y={22} s={0.5} fill="#d7f8ff" />
+      <Sparkle x={66} y={45} s={0.36} fill="#d7f8ff" />
+    </>
+  );
+}
+
+function IronbarkHeart({ id }: { id: string }) {
+  return (
+    <>
+      <defs>
+        <linearGradient id={`${id}-bark`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#c08a52" />
+          <stop offset="52%" stopColor="#7e4d31" />
+          <stop offset="100%" stopColor="#432a24" />
+        </linearGradient>
+        <radialGradient id={`${id}-moss`} cx="35%" cy="28%" r="82%">
+          <stop offset="0%" stopColor="#c2e58c" />
+          <stop offset="55%" stopColor="#6fb05d" />
+          <stop offset="100%" stopColor="#376f4b" />
+        </radialGradient>
+      </defs>
+      <Shadow />
+      {/* shield silhouette of bark */}
+      <path d="M40 11 C51 18 60 19 66 20 C64 41 58 57 40 68 C22 57 16 41 14 20 C20 19 29 18 40 11 Z" fill={`url(#${id}-bark)`} stroke={INK} strokeWidth="3.4" strokeLinejoin="round" />
+      <path d="M24 26 C23 38 26 48 33 57 M56 26 C57 38 54 48 47 57" fill="none" stroke="#d4a06c" strokeWidth="2.2" strokeLinecap="round" opacity="0.65" />
+      {/* moss mantle */}
+      <path d="M22 24 C27 14 35 13 40 18 C45 13 54 14 58 24 C62 32 56 38 49 36 C45 42 35 42 31 36 C24 38 18 32 22 24 Z" fill={`url(#${id}-moss)`} stroke={INK} strokeWidth="2.8" strokeLinejoin="round" />
+      <LeafShape x={40} y={35} r={18} s={0.78} a="#c3e286" b="#5b9b55" />
+      <circle cx="40" cy="24" r="3.2" fill="#ffd76d" stroke={INK} strokeWidth="1.8" />
+      <path d="M40 30 L40 42 M40 35 L45 32 M40 38 L35 35" fill="none" stroke={INK} strokeWidth="1.8" strokeLinecap="round" />
+      <Sparkle x={15} y={47} s={0.48} fill="#ffe9a6" />
+      <Sparkle x={65} y={48} s={0.42} fill="#ffe9a6" />
+    </>
+  );
+}
+
+function StormLantern({ id }: { id: string }) {
+  return (
+    <>
+      <defs>
+        <linearGradient id={`${id}-copper`} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stopColor="#9d5a2b" />
+          <stop offset="42%" stopColor="#f5aa5e" />
+          <stop offset="100%" stopColor="#834322" />
+        </linearGradient>
+        <radialGradient id={`${id}-glass`} cx="44%" cy="38%" r="68%">
+          <stop offset="0%" stopColor="#fff8b0" />
+          <stop offset="45%" stopColor="#ffd347" />
+          <stop offset="100%" stopColor="#e58a25" />
+        </radialGradient>
+        <radialGradient id={`${id}-glow`} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#ffe46b" stopOpacity="0.65" />
+          <stop offset="100%" stopColor="#ffe46b" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <Shadow />
+      <circle cx="40" cy="44" r="32" fill={`url(#${id}-glow)`} />
+      {/* handle */}
+      <path d="M29 24 C29 8 51 8 51 24" fill="none" stroke={INK} strokeWidth="5" strokeLinecap="round" />
+      <path d="M29 24 C29 8 51 8 51 24" fill="none" stroke={`url(#${id}-copper)`} strokeWidth="2.4" strokeLinecap="round" />
+      {/* glass body */}
+      <rect x="25" y="25" width="30" height="36" rx="9" fill={`url(#${id}-glass)`} stroke={INK} strokeWidth="3.2" />
+      {/* bolt inside */}
+      <path d="M43 31 L34 45 L41 45 L36 58 L49 40 L42 40 L47 31 Z" fill="#fff4a3" stroke={INK} strokeWidth="2.2" strokeLinejoin="round" />
+      {/* copper cage */}
+      <path d="M25 33 L55 33 M25 53 L55 53 M39 25 L39 61 M34 26 L34 60 M46 26 L46 60" fill="none" stroke={INK} strokeWidth="3.4" strokeLinecap="round" opacity="0.85" />
+      <path d="M25 33 L55 33 M25 53 L55 53 M39 25 L39 61" fill="none" stroke={`url(#${id}-copper)`} strokeWidth="1.6" strokeLinecap="round" />
+      {/* cap and base */}
+      <path d="M28 25 C32 20 48 20 52 25 Z" fill={`url(#${id}-copper)`} stroke={INK} strokeWidth="2.8" strokeLinejoin="round" />
+      <rect x="24" y="60" width="32" height="7" rx="3.5" fill={`url(#${id}-copper)`} stroke={INK} strokeWidth="3" />
+      <Sparkle x={14} y={31} s={0.58} fill="#ffe680" />
+      <Sparkle x={67} y={46} s={0.46} fill="#ffe680" />
+    </>
+  );
+}
+
+function HearthPearl({ id }: { id: string }) {
+  return (
+    <>
+      <defs>
+        <radialGradient id={`${id}-pearl`} cx="36%" cy="30%" r="76%">
+          <stop offset="0%" stopColor="#fffbe6" />
+          <stop offset="42%" stopColor="#ffd9a1" />
+          <stop offset="100%" stopColor="#e58a61" />
+        </radialGradient>
+        <linearGradient id={`${id}-nest`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#a6d479" />
+          <stop offset="100%" stopColor="#4d8a55" />
+        </linearGradient>
+        <radialGradient id={`${id}-glow`} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#ffd06b" stopOpacity="0.7" />
+          <stop offset="100%" stopColor="#ffd06b" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <Shadow />
+      <circle cx="40" cy="41" r="32" fill={`url(#${id}-glow)`} />
+      {/* steam curls */}
+      <g fill="none" strokeLinecap="round">
+        <path d="M30 24 C26 19 33 15 29 9" stroke={INK} strokeWidth="4.4" opacity="0.3" />
+        <path d="M30 24 C26 19 33 15 29 9" stroke="#fff6df" strokeWidth="2.2" />
+        <path d="M50 23 C47 18 53 14 50 8" stroke={INK} strokeWidth="4.4" opacity="0.3" />
+        <path d="M50 23 C47 18 53 14 50 8" stroke="#fff6df" strokeWidth="2.2" />
+      </g>
+      {/* leaf cradle */}
+      <path d="M12 54 C22 46 31 49 40 53 C49 49 58 46 68 54 C62 66 52 70 40 70 C28 70 18 66 12 54 Z" fill={`url(#${id}-nest)`} stroke={INK} strokeWidth="3.2" strokeLinejoin="round" />
+      <path d="M26 56 C33 61 47 61 54 56" fill="none" stroke="#d5eea5" strokeWidth="2" strokeLinecap="round" opacity="0.8" />
+      {/* pearl */}
+      <circle cx="40" cy="42" r="19" fill={`url(#${id}-pearl)`} stroke={INK} strokeWidth="3.4" />
+      <path d="M28 35 C31 28 37 25 43 25" fill="none" stroke="#ffffff" strokeWidth="3.4" strokeLinecap="round" opacity="0.85" />
+      <path d="M27 49 C31 54 36 57 42 58" fill="none" stroke="#bd6b4f" strokeWidth="2.2" strokeLinecap="round" opacity="0.55" />
+      {/* tiny leaf stamp */}
+      <path d="M40 34 C46 37 46 45 40 49 C34 45 34 37 40 34 Z" fill="#fff4c8" stroke={INK} strokeWidth="2" />
+      <path d="M40 37 L40 47 M40 41 L44 39 M40 43 L36 41" fill="none" stroke={INK} strokeWidth="1.5" strokeLinecap="round" />
+      <Sparkle x={14} y={25} s={0.56} fill="#ffe9a6" />
+      <Sparkle x={67} y={26} s={0.46} fill="#ffe9a6" />
+      <Sparkle x={64} y={60} s={0.36} fill="#fff3c4" />
+    </>
+  );
+}
+
 export function RelicArt({ relicId, className }: { relicId: string; className?: string }) {
   const id = uidOf(useId());
   let art: ReactNode;
@@ -681,6 +870,21 @@ export function RelicArt({ relicId, className }: { relicId: string; className?: 
       break;
     case 'heartwood_core':
       art = <HeartwoodCore id={id} />;
+      break;
+    case 'cinder_crown':
+      art = <CinderCrown id={id} />;
+      break;
+    case 'tidal_bloom':
+      art = <TidalBloom id={id} />;
+      break;
+    case 'ironbark_heart':
+      art = <IronbarkHeart id={id} />;
+      break;
+    case 'storm_lantern':
+      art = <StormLantern id={id} />;
+      break;
+    case 'hearth_pearl':
+      art = <HearthPearl id={id} />;
       break;
     default:
       art = (

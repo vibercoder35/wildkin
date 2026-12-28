@@ -15,6 +15,7 @@ import { BASE_ENERGY, HAND_SIZE } from './types';
 import { MONSTERS } from '../data/monsters';
 import { randomShuffle } from './rng';
 import { dailyStartBlock } from './daily';
+import { pactFirstTurnEnergyPenalty } from './pacts';
 import { getEnemyPattern } from './summit';
 import { appendBattleLog, type BattleLogDraft } from './battleLog';
 import {
@@ -223,7 +224,7 @@ function returnPlayedCard(card: CardInstance, defExhaust: boolean, battle: Battl
   if (defExhaust) {
     battle.exhaustPile.push(card);
     const def = getCardDef(card.cardId);
-    events.push({ type: 'exhaust', cardName: getCardStats(def, card.upgraded).name });
+    events.push({ type: 'exhaust', cardName: getCardStats(def, card.upgraded, card.upgradePath).name });
   } else {
     battle.discardPile.push(card);
   }
@@ -243,6 +244,7 @@ export function createBattle(run: RunState, enemy: BattleEnemy, nodeId: string):
   for (const m of run.party) partyStatus[m.uid] = emptyStatus();
 
   const energyBonus = relicAmount(run, 'turn1Energy');
+  const firstTurnEnergy = Math.max(0, BASE_ENERGY + energyBonus - pactFirstTurnEnergyPenalty(run));
   const startBlock = relicAmount(run, 'startBlock') + dailyStartBlock(run);
   if (startBlock > 0 && active) partyStatus[active.uid].block = startBlock;
 
@@ -252,7 +254,7 @@ export function createBattle(run: RunState, enemy: BattleEnemy, nodeId: string):
     floorRow: enemy.floorRow,
     activeUid: active.uid,
     partyStatus,
-    energy: BASE_ENERGY + energyBonus,
+    energy: firstTurnEnergy,
     maxEnergy: BASE_ENERGY,
     turn: 1,
     drawPile: randomShuffle(run, run.deck.map((c) => ({ ...c }))),
@@ -296,7 +298,7 @@ export function canPlayCardInstance(run: RunState, instance: CardInstance): bool
   const b = run.battle;
   if (!b || b.phase !== 'player') return false;
   const def = getCardDef(instance.cardId);
-  const stats = getCardStats(def, instance.upgraded);
+  const stats = getCardStats(def, instance.upgraded, instance.upgradePath);
   if (stats.cost > b.energy) return false;
   if (stats.effects.capture) return canCaptureEnemy(b.enemy);
   return true;
@@ -315,7 +317,7 @@ export function findCaptureCardIndex(run: RunState): number {
   const b = run.battle;
   if (!b || b.phase !== 'player' || !canCaptureEnemy(b.enemy)) return -1;
   return b.hand.findIndex((inst) => {
-    const stats = getCardStats(getCardDef(inst.cardId), inst.upgraded);
+    const stats = getCardStats(getCardDef(inst.cardId), inst.upgraded, inst.upgradePath);
     return Boolean(stats.effects.capture) && canPlayCardInstance(run, inst);
   });
 }
@@ -419,7 +421,7 @@ export function playCard(run: RunState, handIndex: number): ActionResult {
   const b = next.battle!;
   const card = b.hand[handIndex];
   const def = getCardDef(card.cardId);
-  const stats = getCardStats(def, card.upgraded);
+  const stats = getCardStats(def, card.upgraded, card.upgradePath);
   const effects: CardEffects = stats.effects;
   const events: CombatEvent[] = [];
   const turn = b.turn;

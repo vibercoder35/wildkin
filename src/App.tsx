@@ -36,6 +36,8 @@ import { SettingsModal } from './components/SettingsModal';
 import { ShopScreen } from './components/ShopScreen';
 import { TitleScreen } from './components/TitleScreen';
 import { TutorialCoach } from './components/TutorialCoach';
+import { LandmarkScreen } from './components/LandmarkScreen';
+import { VictoryScreen } from './components/VictoryScreen';
 import { UpdateToast } from './components/UpdateToast';
 import './styles/shell-extras.css';
 
@@ -56,6 +58,8 @@ import { getChallenge } from './game/challenges';
 import { getDailyRule } from './game/daily';
 import { describeActiveAssists, isAssistedRun } from './game/assists';
 import { getRequestDef, getRequestOwnerName, getRequestProgressText } from './game/requests';
+import { getActiveStoryLeads } from './game/stories';
+import { describeActivePacts, getPactDef } from './game/pacts';
 import { getContextTipIds, getTip } from './game/tips';
 import { MONSTERS } from './data/monsters';
 import type { StartRunOptions } from './game/types';
@@ -370,6 +374,19 @@ export default function App() {
           />
         );
         break;
+      case 'victory':
+        content = (
+          <VictoryScreen
+            run={run}
+            actions={actions}
+            muted={meta.muted}
+            onMute={actions.toggleMute}
+            onDeck={openDeck}
+            onBag={openBag}
+            onMenu={openMenu}
+          />
+        );
+        break;
       case 'reward':
         content = (
           <RewardScreen
@@ -424,6 +441,19 @@ export default function App() {
             onBag={openBag}
             onMenu={openMenu}
             settings={meta.settings}
+          />
+        );
+        break;
+      case 'landmark':
+        content = (
+          <LandmarkScreen
+            run={run}
+            actions={actions}
+            muted={meta.muted}
+            onMute={actions.toggleMute}
+            onDeck={openDeck}
+            onBag={openBag}
+            onMenu={openMenu}
           />
         );
         break;
@@ -603,6 +633,38 @@ export default function App() {
               </p>
             </div>
           ) : null}
+          {(activeRun.pacts ?? []).length > 0 ? (
+            <div className="menu-rules menu-rules--pacts" aria-label="Active Spire Pacts">
+              <p className="menu-rules__title">
+                <Sparkles size={14} aria-hidden="true" /> Spire Pacts · {describeActivePacts(activeRun).length} active
+              </p>
+              <ul>
+                {(activeRun.pacts ?? []).map((pactId) => {
+                  const pact = getPactDef(pactId);
+                  if (!pact) return null;
+                  return (
+                    <li key={pactId}>
+                      <strong>{pact.name}</strong> — {pact.burdenLabel}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ) : null}
+          {getActiveStoryLeads(activeRun).length > 0 ? (
+            <div className="menu-rules menu-rules--leads" aria-label="Active story leads">
+              <p className="menu-rules__title">
+                <BookOpen size={14} aria-hidden="true" /> Story leads
+              </p>
+              <ul>
+                {getActiveStoryLeads(activeRun).map((lead) => (
+                  <li key={lead.chainId}>
+                    <strong>{lead.chainTitle}</strong> · Step {lead.nextStep} of {lead.totalSteps} — {lead.leadHint}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
           {activeRequest && activeRequestDef ? (
             <div className="menu-rules menu-rules--request" aria-label="Wildkin request">
               <p className="menu-rules__title">
@@ -631,7 +693,16 @@ export default function App() {
               </span>
               <span>
                 <strong>Resume climb</strong>
-                <small>Back to the {run.phase === 'battle' ? 'battle' : run.phase}</small>
+                <small>
+                  Back to{' '}
+                  {run.phase === 'battle'
+                    ? 'the battle'
+                    : run.phase === 'victory'
+                      ? 'your victory'
+                      : run.phase === 'landmark'
+                        ? 'the landmark'
+                        : `the ${run.phase}`}
+                </small>
               </span>
             </button>
             <button type="button" className="menu-item" onClick={openHelp}>

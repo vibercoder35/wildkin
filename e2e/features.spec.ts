@@ -663,7 +663,7 @@ test('three climb slots, active rule badges, full-slot replacement, and backups 
     run: { id: string } | null;
     runs: Array<{ id: string; starterId: string }>;
   };
-  expect(payload.version).toBe(6);
+  expect(payload.version).toBe(7);
   expect(payload.runs.map((run) => run.starterId)).toEqual(['emberkit', 'tidepaw', 'mossling']);
   expect(payload.run?.id).toBe(first.id);
   await page.keyboard.press('Escape');

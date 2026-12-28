@@ -147,6 +147,28 @@ export function getNodePreview(run: RunState, node: MapNode): NodePreview {
       rewards.push('Outcomes vary. Some cost gold or health; some grant power.');
       break;
     }
+    case 'nest': {
+      heading = 'Wildkin Nest';
+      summary = 'Three wildkin wait in a warm hollow. Choose one to catch, or take a bond blessing or gold.';
+      rewards.push('Catch one of three wildkin, or take +2 bond for each party species or 32 gold.');
+      break;
+    }
+    case 'well': {
+      heading = 'Star Well';
+      summary = 'A fallen star glows under the water. Trade gold or HP for a small lasting boon.';
+      rewards.push(
+        'Give 30 gold for +6 max HP per party member, offer 15% of your active wildkin’s max HP for +8 max HP, or rest for 10% healing.',
+      );
+      break;
+    }
+    case 'shrine': {
+      heading = 'Card Shrine';
+      summary = 'A quiet stone draws out the shape of a card. Duplicate one card or reshape it into another.';
+      rewards.push(
+        'Duplicate a card (upgrades are copied), or transform it into a random card of the same rarity (starter and special cards become a random reward card).',
+      );
+      break;
+    }
   }
 
   const elements = uniqueElements(encounters);

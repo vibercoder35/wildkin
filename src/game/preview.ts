@@ -20,6 +20,7 @@ import type {
   EnemyIntentPreview,
   RunState,
   StatusApplication,
+  UpgradePathId,
 } from './types';
 
 export interface CardPlayPreview {
@@ -74,6 +75,8 @@ export interface CardGroup {
   key: string;
   cardId: string;
   upgraded: boolean;
+  /** Upgrade path used by upgraded copies ('a' = classic). */
+  upgradePath: UpgradePathId;
   count: number;
   uids: string[];
 }
@@ -127,7 +130,7 @@ export function previewCardPlay(run: RunState, instance: CardInstance): CardPlay
   if (!battle) return null;
 
   const def = getCardDef(instance.cardId);
-  const stats = getCardStats(def, instance.upgraded);
+  const stats = getCardStats(def, instance.upgraded, instance.upgradePath);
   const effects: CardEffects = stats.effects;
   const enemy = battle.enemy;
   const enemyDef = getMonsterDef(enemy.speciesId);
@@ -378,17 +381,25 @@ export function previewIncomingDamage(run: RunState): IncomingDamagePreview | nu
   };
 }
 
-/** Group identical cards (same card id and upgrade state), keeping first-seen order. */
+/** Group identical cards (same card id, upgrade state and upgrade path), keeping first-seen order. */
 export function groupCardInstances(cards: CardInstance[]): CardGroup[] {
   const groups = new Map<string, CardGroup>();
   for (const card of cards) {
-    const key = `${card.cardId}:${card.upgraded ? 'up' : 'base'}`;
+    const upgradePath = card.upgraded ? card.upgradePath ?? 'a' : 'a';
+    const key = card.upgraded ? `${card.cardId}:up${upgradePath === 'b' ? ':b' : ''}` : `${card.cardId}:base`;
     const existing = groups.get(key);
     if (existing) {
       existing.count += 1;
       existing.uids.push(card.uid);
     } else {
-      groups.set(key, { key, cardId: card.cardId, upgraded: card.upgraded, count: 1, uids: [card.uid] });
+      groups.set(key, {
+        key,
+        cardId: card.cardId,
+        upgraded: card.upgraded,
+        upgradePath,
+        count: 1,
+        uids: [card.uid],
+      });
     }
   }
   return Array.from(groups.values());
@@ -403,12 +414,13 @@ export function groupCardsForDisplay(cards: CardInstance[]): CardGroup[] {
   return groupCardInstances(cards).sort((a, b) => {
     const da = getCardDef(a.cardId);
     const db = getCardDef(b.cardId);
-    const ca = getCardStats(da, a.upgraded).cost;
-    const cb = getCardStats(db, b.upgraded).cost;
+    const ca = getCardStats(da, a.upgraded, a.upgradePath).cost;
+    const cb = getCardStats(db, b.upgraded, b.upgradePath).cost;
     if (ca !== cb) return ca - cb;
     const byName = da.name.localeCompare(db.name);
     if (byName !== 0) return byName;
     if (a.upgraded !== b.upgraded) return a.upgraded ? 1 : -1;
+    if (a.upgradePath !== b.upgradePath) return a.upgradePath.localeCompare(b.upgradePath);
     return a.cardId.localeCompare(b.cardId);
   });
 }

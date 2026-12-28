@@ -15,6 +15,7 @@ import {
   type DeckUpgradeFilter,
 } from '../game/deck';
 import { ELEMENT_ORDER, ELEMENT_INFO, getCardStats } from '../game/rules';
+import { getUpgradeVariants } from '../game/cardUpgrades';
 import type { CardInstance } from '../game/types';
 import { CardView } from './CardView';
 
@@ -34,11 +35,22 @@ const ELEMENT_OPTIONS: Array<{ value: DeckElementFilter; label: string }> = [
   { value: 'none', label: ELEMENT_INFO.none.label },
 ];
 
+function upgradePathLabel(group: DeckGroup): string {
+  return getUpgradeVariants(group.def).find((variant) => variant.path === group.upgradePath)?.label ?? 'Classic';
+}
+
 function groupAriaLabel(group: DeckGroup, showUpgraded: boolean, count: number, selectMode: boolean): string {
   const def = group.def;
-  const stats = getCardStats(def, showUpgraded);
+  const path = group.upgraded ? group.upgradePath : 'a';
+  const stats = getCardStats(def, showUpgraded, path);
   const copies = `${count} ${count === 1 ? 'copy' : 'copies'} in deck`;
-  const state = group.upgraded ? 'Upgraded' : showUpgraded ? 'Upgrade preview' : 'Base';
+  const state = group.upgraded
+    ? group.upgradePath === 'b'
+      ? `Upgraded, ${upgradePathLabel(group)} path`
+      : 'Upgraded'
+    : showUpgraded
+      ? 'Classic upgrade preview'
+      : 'Base';
   const action = selectMode ? ' Choose one copy to remove.' : '';
   return `${stats.name}. ${state}. ${copies}. ${stats.text}${action}`;
 }
@@ -189,6 +201,7 @@ export function DeckBrowser({ deck, mode = 'view', selectedUid = null, onSelect 
                 className={`deck-group ${isUpgradedCard ? 'deck-group--upgraded' : ''} ${previewing ? 'deck-group--previewing' : ''} ${selected ? 'deck-group--chosen' : ''}`}
                 data-card-id={group.cardId}
                 data-upgraded={group.upgraded ? 'true' : 'false'}
+                data-upgrade-path={isUpgradedCard ? group.upgradePath : 'a'}
                 data-count={group.count}
               >
                 <div className="deck-group__card">
@@ -204,7 +217,12 @@ export function DeckBrowser({ deck, mode = 'view', selectedUid = null, onSelect 
                       aria-pressed={selected}
                       aria-label={groupAriaLabel(group, showUpgraded, group.count, true)}
                     >
-                      <CardView cardId={group.cardId} upgraded={showUpgraded} keywordsInButton />
+                      <CardView
+                        cardId={group.cardId}
+                        upgraded={showUpgraded}
+                        upgradePath={isUpgradedCard ? group.upgradePath : 'a'}
+                        keywordsInButton
+                      />
                       {selected ? (
                         <span className="reward-card-check deck-group__check" aria-hidden="true">
                           <Check size={16} strokeWidth={3.2} />
@@ -212,13 +230,19 @@ export function DeckBrowser({ deck, mode = 'view', selectedUid = null, onSelect 
                       ) : null}
                     </button>
                   ) : (
-                    <CardView cardId={group.cardId} upgraded={showUpgraded} />
+                    <CardView
+                      cardId={group.cardId}
+                      upgraded={showUpgraded}
+                      upgradePath={isUpgradedCard ? group.upgradePath : 'a'}
+                    />
                   )}
                   <span className="deck-group__count" aria-label={`${group.count} ${group.count === 1 ? 'copy' : 'copies'}`}>
                     {countLabel}
                   </span>
                   {isUpgradedCard ? (
-                    <span className="deck-group__flag deck-group__flag--upgraded">Upgraded</span>
+                    <span className="deck-group__flag deck-group__flag--upgraded">
+                      {group.upgradePath === 'b' ? `Upgraded · ${upgradePathLabel(group)}` : 'Upgraded'}
+                    </span>
                   ) : previewing ? (
                     <span className="deck-group__flag deck-group__flag--preview">Upgrade preview</span>
                   ) : null}

@@ -1,7 +1,7 @@
 import { CARDS } from '../data/cards';
 import { EVENTS } from '../data/events';
 import { MONSTERS, STARTER_IDS } from '../data/monsters';
-import { RELICS } from '../data/relics';
+import { FORGED_RELIC_IDS, RELICS } from '../data/relics';
 import { mixSeed } from './rng';
 import { isValidSeed } from './seed';
 import { MAX_BATTLE_LOG } from './battleLog';
@@ -10,6 +10,7 @@ import { MILESTONE_IDS } from './milestones';
 import { MAX_BOND_LEVEL } from './progression';
 import { REQUEST_IDS, getRequestDef } from './requests';
 import { TIP_IDS } from './tips';
+import { PACT_IDS } from './pacts';
 import type {
   DailyResult,
   GameSettings,
@@ -24,7 +25,9 @@ import type {
 import {
   ACTIVE_RUN_KEY,
   ACT_ROWS,
+  MAX_FORGE_USES,
   MAX_OATH,
+  MAX_PACTS,
   MAX_RUN_SLOTS,
   MAX_SUMMIT_LEG,
   META_KEY,
@@ -37,8 +40,9 @@ import {
 export const SAVE_EXPORT_FORMAT = 'wildkin-save';
 
 const DEFAULT_STARTERS = ['emberkit', 'tidepaw', 'mossling'];
-const ACTIVE_PHASES = ['map', 'battle', 'reward', 'rest', 'shop', 'event'];
-const NODE_TYPES: readonly NodeType[] = ['wild', 'elite', 'rest', 'shop', 'event', 'boss'];
+const ACTIVE_PHASES = ['map', 'battle', 'victory', 'reward', 'rest', 'shop', 'event', 'landmark'];
+const NODE_TYPES: readonly NodeType[] = ['wild', 'elite', 'rest', 'shop', 'event', 'boss', 'nest', 'well', 'shrine'];
+const LANDMARK_KINDS = ['nest', 'well', 'shrine'] as const;
 const BATTLE_KINDS = ['wild', 'elite', 'boss'] as const;
 const BATTLE_PHASES = ['player', 'enemy', 'won', 'lost'] as const;
 const STATUS_FIELDS = ['block', 'burn', 'weak', 'vulnerable', 'strength'] as const;
@@ -492,7 +496,10 @@ interface ValidMap extends Record<string, unknown> {
 
 function isCardInstance(value: unknown): boolean {
   if (!isRecord(value)) return false;
-  return isNonEmptyString(value.uid) && isCardId(value.cardId) && typeof value.upgraded === 'boolean';
+  if (!isNonEmptyString(value.uid) || !isCardId(value.cardId) || typeof value.upgraded !== 'boolean') return false;
+  // Classic ('a') upgrades omit upgradePath; only the alternative path is stored.
+  if (value.upgradePath !== undefined && (value.upgradePath !== 'b' || !value.upgraded)) return false;
+  return true;
 }
 
 function isCardList(value: unknown): value is unknown[] {
@@ -614,8 +621,22 @@ function isBattle(value: unknown, partyUids: Set<string>, map: ValidMap): boolea
   return isStatusRecord(enemy);
 }
 
+function isPactOffer(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  if (!Array.isArray(value.ids) || value.ids.length < 1 || value.ids.length > 2) return false;
+  if (!value.ids.every((id) => typeof id === 'string' && PACT_IDS.includes(id))) return false;
+  if (new Set(value.ids as string[]).size !== value.ids.length) return false;
+  if (typeof value.resolved !== 'boolean') return false;
+  if (value.acceptedId !== undefined) {
+    if (typeof value.acceptedId !== 'string' || !(value.ids as string[]).includes(value.acceptedId)) return false;
+    if (!value.resolved) return false;
+  }
+  return true;
+}
+
 function isReward(value: unknown, map: ValidMap): boolean {
   if (!isRecord(value)) return false;
+  if (value.pactOffer !== undefined && !isPactOffer(value.pactOffer)) return false;
   if (!isNonEmptyString(value.nodeId) || !map.nodes[value.nodeId]) return false;
   if (!isOneOf(value.nodeType, NODE_TYPES)) return false;
   if (!isFiniteNumber(value.gold) || value.gold < 0) return false;
@@ -651,6 +672,56 @@ function isShopStock(value: unknown, map: ValidMap, expectedNodeId?: string): bo
   }
   if (!isFiniteNumber(value.removeCost) || value.removeCost < 0) return false;
   return typeof value.removeUsed === 'boolean';
+}
+
+function isLandmarkChoice(kind: string, chosenOptionId: string, wildkinOptions: unknown): boolean {
+  if (kind === 'nest') {
+    if (chosenOptionId === 'bond' || chosenOptionId === 'gold') return true;
+    if (!chosenOptionId.startsWith('catch:')) return false;
+    const speciesId = chosenOptionId.slice('catch:'.length);
+    return (
+      isSpeciesId(speciesId) &&
+      isRecruitableWild(speciesId) &&
+      Array.isArray(wildkinOptions) &&
+      wildkinOptions.includes(speciesId)
+    );
+  }
+  if (kind === 'well') return chosenOptionId === 'gold' || chosenOptionId === 'blood' || chosenOptionId === 'leave';
+  if (kind === 'shrine') return chosenOptionId === 'duplicate' || chosenOptionId === 'transform';
+  return false;
+}
+
+function isLandmarkVisit(value: unknown, map?: ValidMap, deckUids?: Set<string>): boolean {
+  if (!isRecord(value)) return false;
+  if (!isNonEmptyString(value.nodeId)) return false;
+  if (!isOneOf(value.kind, LANDMARK_KINDS)) return false;
+  if (typeof value.resolved !== 'boolean') return false;
+  if (value.chosenOptionId !== undefined && typeof value.chosenOptionId !== 'string') return false;
+  if (value.cardUid !== undefined && typeof value.cardUid !== 'string') return false;
+  if (value.resultText !== undefined && typeof value.resultText !== 'string') return false;
+  if (value.rewardCardId !== undefined && !isCardId(value.rewardCardId)) return false;
+  if (value.wildkinOptions !== undefined) {
+    if (!Array.isArray(value.wildkinOptions) || value.wildkinOptions.length < 1 || value.wildkinOptions.length > 3) {
+      return false;
+    }
+    if (!value.wildkinOptions.every((id) => isSpeciesId(id) && isRecruitableWild(id))) return false;
+    if (new Set(value.wildkinOptions as string[]).size !== value.wildkinOptions.length) return false;
+  }
+  if (value.kind === 'nest' && value.wildkinOptions === undefined) return false;
+  if (value.resolved) {
+    if (typeof value.chosenOptionId !== 'string') return false;
+    if (!isLandmarkChoice(value.kind, value.chosenOptionId, value.wildkinOptions)) return false;
+    if (!isNonEmptyString(value.resultText)) return false;
+    if (value.kind === 'shrine' && !isNonEmptyString(value.cardUid)) return false;
+  }
+  if (map) {
+    const node = map.nodes[value.nodeId];
+    if (!node || node.type !== value.kind) return false;
+  }
+  if (deckUids && value.resolved && value.kind === 'shrine' && !deckUids.has(value.cardUid as string)) {
+    return false;
+  }
+  return true;
 }
 
 function isEventVisit(value: unknown): boolean {
@@ -699,6 +770,13 @@ function validateRun(run: Record<string, unknown>): boolean {
     }
   }
   if (run.requests !== undefined && !isRequestState(run.requests)) return false;
+  if (!Array.isArray(run.pacts) || run.pacts.length > MAX_PACTS) return false;
+  if (!run.pacts.every((id) => typeof id === 'string' && PACT_IDS.includes(id))) return false;
+  if (new Set(run.pacts as string[]).size !== run.pacts.length) return false;
+  if (!Array.isArray(run.forgedRelics) || run.forgedRelics.length > MAX_FORGE_USES) return false;
+  if (!run.forgedRelics.every((id) => typeof id === 'string' && FORGED_RELIC_IDS.includes(id))) return false;
+  if (new Set(run.forgedRelics as string[]).size !== run.forgedRelics.length) return false;
+  if (typeof run.forgeUsed !== 'boolean') return false;
   if (run.recentBondGains !== undefined && !isBondMap(run.recentBondGains)) return false;
   if (run.bondLevelUps !== undefined && !isBondLevelUps(run.bondLevelUps)) return false;
   if (
@@ -725,7 +803,12 @@ function validateRun(run: Record<string, unknown>): boolean {
   if (!Array.isArray(run.deck) || run.deck.length === 0 || !run.deck.every(isCardInstance)) return false;
   if (!Array.isArray(run.relics) || !run.relics.every(isRelicId)) return false;
   if (new Set(run.relics as string[]).size !== run.relics.length) return false;
-  if (new Set((run.deck as Array<{ uid: string }>).map((card) => card.uid)).size !== run.deck.length) return false;
+  const ownedRelics = run.relics as string[];
+  const forgedRelics = run.forgedRelics as string[];
+  if (run.forgeUsed !== (forgedRelics.length > 0)) return false;
+  if (!forgedRelics.every((id) => ownedRelics.includes(id))) return false;
+  const deckUids = new Set((run.deck as Array<{ uid: string }>).map((card) => card.uid));
+  if (deckUids.size !== run.deck.length) return false;
   const monsterUids = new Set(([...(run.party as Array<{ uid: string }>), ...(run.reserve as Array<{ uid: string }>)]).map((m) => m.uid));
   if (monsterUids.size !== run.party.length + run.reserve.length) return false;
   const partyUids = new Set((run.party as Array<{ uid: string }>).map((m) => m.uid));
@@ -744,6 +827,7 @@ function validateRun(run: Record<string, unknown>): boolean {
   /* Map, path and current node */
   if (!isMap(run.map)) return false;
   const map = run.map;
+  if (run.landmarkVisit !== null && !isLandmarkVisit(run.landmarkVisit, map, deckUids)) return false;
   if (!isValidPath(run.path, map)) return false;
   if (run.currentNodeId !== null && (typeof run.currentNodeId !== 'string' || !map.nodes[run.currentNodeId])) return false;
 
@@ -759,9 +843,24 @@ function validateRun(run: Record<string, unknown>): boolean {
   if (run.shop !== null && run.shop !== undefined && !isShopStock(run.shop, map)) return false;
   if (run.eventVisit !== null && run.eventVisit !== undefined && !isEventVisit(run.eventVisit)) return false;
   if (run.phase === 'battle' && !isRecord(run.battle)) return false;
+  if (run.phase === 'victory' && (!isRecord(run.battle) || run.battle.phase !== 'won' || !isRecord(run.reward))) {
+    return false;
+  }
   if (run.phase === 'reward' && !isRecord(run.reward)) return false;
   if (run.phase === 'shop' && !isRecord(run.shop)) return false;
   if (run.phase === 'event' && !isRecord(run.eventVisit)) return false;
+  if (run.phase === 'landmark') {
+    if (!isRecord(run.landmarkVisit) || run.currentNodeId !== run.landmarkVisit.nodeId) return false;
+  } else if (run.landmarkVisit !== null) {
+    return false;
+  }
+  const offer = isRecord(run.reward) && isRecord(run.reward.pactOffer) ? run.reward.pactOffer : null;
+  if (offer) {
+    const activePacts = run.pacts as string[];
+    const acceptedId = typeof offer.acceptedId === 'string' ? offer.acceptedId : null;
+    if (acceptedId !== null && !activePacts.includes(acceptedId)) return false;
+    if ((offer.ids as string[]).some((id) => id !== acceptedId && activePacts.includes(id))) return false;
+  }
 
   return true;
 }
@@ -777,6 +876,8 @@ function validateRun(run: Record<string, unknown>): boolean {
  * v3 → v4 changes only the save format: up to three climbs and an active run id.
  * v4/v5 → v6 adds: Daily archive, loadouts, assists, Wildkin requests, visible bond
  * gains, milestones and the battle log.
+ * v6 → v7 adds: Spire Pacts, forged held items, rare landmarks, branching upgrade
+ * paths on cards and the victory phase.
  */
 export function migrateRun(value: unknown): RunState | null {
   if (!isRecord(value)) return null;
@@ -864,6 +965,13 @@ export function migrateRun(value: unknown): RunState | null {
     if (run.newMilestones === undefined) run.newMilestones = [];
     if (isRecord(run.battle) && run.battle.log === undefined) run.battle.log = [];
   }
+
+  // v6 → v7 fields: active Spire Pacts, forged held items, forge use and rare map landmark visits.
+  // Backfill current-version saves too, in case a hand-edited copy omits them.
+  if (run.pacts === undefined) run.pacts = [];
+  if (run.forgedRelics === undefined) run.forgedRelics = [];
+  if (run.forgeUsed === undefined) run.forgeUsed = false;
+  if (run.landmarkVisit === undefined) run.landmarkVisit = null;
 
   if (!validateRun(run)) return null;
 

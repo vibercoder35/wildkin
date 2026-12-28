@@ -1,4 +1,4 @@
-import type { GameMap, MapNode, NodeType, RunState } from './types';
+import type { GameMap, LandmarkKind, MapNode, NodeType, RunState } from './types';
 import { ACT_ROWS } from './types';
 import { createRng } from './rng';
 
@@ -30,7 +30,13 @@ export function shuffleWithRng<T>(rng: () => number, list: T[]): T[] {
  * rows (2+2 events). Shops never sit on adjacent floors, and the middle rest
  * row lands between floors 4 and 10. Every run has the same overall mix, but
  * each seed arranges it differently.
+ *
+ * Two rare landmark stops replace wild cells in those middle rows. They are
+ * two different kinds from the landmark pool, at most one of each per map,
+ * and always sit on different rows.
  */
+
+export const LANDMARK_KINDS: readonly LandmarkKind[] = ['nest', 'well', 'shrine'];
 
 type RowTag = 'wild' | 'shop' | 'rest' | 'elite' | 'event';
 
@@ -92,6 +98,30 @@ function recipesRespectRules(rows: RowRecipe[]): boolean {
   return true;
 }
 
+/**
+ * Replace one wild cell in each of two different middle rows with two different
+ * landmark types. Uses the passed seeded RNG so placement is deterministic.
+ */
+function placeLandmarks(rng: () => number, rows: NodeType[][]): void {
+  const candidateRows: number[] = [];
+  for (let row = 1; row < ACT_ROWS - 1; row += 1) {
+    if (rows[row]?.some((type) => type === 'wild')) candidateRows.push(row);
+  }
+  if (candidateRows.length < 2) return;
+
+  const kinds = shuffleWithRng(rng, [...LANDMARK_KINDS]).slice(0, 2);
+  const chosenRows = shuffleWithRng(rng, candidateRows).slice(0, 2);
+  for (let i = 0; i < kinds.length; i += 1) {
+    const row = chosenRows[i];
+    const wildCols = rows[row]
+      .map((type, col) => (type === 'wild' ? col : -1))
+      .filter((col) => col >= 0);
+    if (wildCols.length === 0) continue;
+    const col = wildCols[randInt(rng, wildCols.length)];
+    rows[row][col] = kinds[i];
+  }
+}
+
 /** Seeded row types for all 12 node rows (index 0 = floor 1, index 11 = floor 12). */
 export function generateRowTypes(seed: number): NodeType[][] {
   const rng = createRng((seed ^ 0x51ed270b) >>> 0);
@@ -105,6 +135,7 @@ export function generateRowTypes(seed: number): NodeType[][] {
   const rows: NodeType[][] = [['wild', 'wild', 'wild']];
   for (const recipe of middle) rows.push([...recipe.cells]);
   rows.push(['rest', 'rest', 'rest']);
+  placeLandmarks(rng, rows);
   return rows;
 }
 
@@ -335,6 +366,12 @@ export function getNodeLabel(type: NodeType): string {
       return 'Mystery Event';
     case 'boss':
       return 'Grove Warden';
+    case 'nest':
+      return 'Wildkin Nest';
+    case 'well':
+      return 'Star Well';
+    case 'shrine':
+      return 'Card Shrine';
   }
 }
 
@@ -352,5 +389,11 @@ export function getNodeHint(type: NodeType): string {
       return 'Something strange waits in the roots. Choose how to respond.';
     case 'boss':
       return 'Gloomstag, Warden of the Verdant Crown. Defeat it to finish the run.';
+    case 'nest':
+      return 'Choose one of three wildkin to catch, or take a bond blessing or gold.';
+    case 'well':
+      return 'Trade gold or HP for a small lasting boon.';
+    case 'shrine':
+      return 'Duplicate one card, or transform it into a different card of the same rarity (starter and special cards become a reward card).';
   }
 }

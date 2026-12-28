@@ -1,0 +1,587 @@
+/* Spire Pacts on the reward screen and held-item forging in the shop. */
+
+/* ------------------------------ Spire Pacts ------------------------------ */
+
+.reward-pacts {
+  position: relative;
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 22px;
+  border: 1px solid rgba(246, 196, 83, 0.34);
+  background:
+    radial-gradient(120% 140% at 0% 0%, rgba(180, 155, 234, 0.16), transparent 58%),
+    radial-gradient(120% 140% at 100% 0%, rgba(246, 196, 83, 0.12), transparent 56%),
+    rgba(8, 24, 19, 0.72);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.22);
+  overflow: hidden;
+}
+
+.reward-pacts.is-resolved {
+  gap: 8px;
+  border-color: rgba(245, 234, 208, 0.18);
+  background:
+    radial-gradient(110% 140% at 0% 0%, rgba(180, 155, 234, 0.08), transparent 60%),
+    rgba(8, 24, 19, 0.58);
+  box-shadow: none;
+}
+
+.reward-pacts__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  min-width: 0;
+}
+
+.reward-pacts__icon {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 13px;
+  border: 1px solid rgba(246, 196, 83, 0.4);
+  background: linear-gradient(145deg, rgba(246, 196, 83, 0.24), rgba(180, 155, 234, 0.16));
+  color: #ffe09a;
+}
+
+.reward-pacts__intro {
+  flex: 1;
+  min-width: 0;
+}
+
+.reward-pacts__intro h2 {
+  margin-top: 2px;
+  font-size: clamp(1.2rem, 2.6vw, 1.55rem);
+  color: #fff3d8;
+}
+
+.reward-pacts__intro p {
+  margin-top: 4px;
+  max-width: 62ch;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  font-weight: 600;
+  color: rgba(245, 234, 208, 0.76);
+}
+
+.reward-pacts__tag {
+  flex: none;
+  align-self: flex-start;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(180, 155, 234, 0.42);
+  background: rgba(180, 155, 234, 0.14);
+  color: #d9ccff;
+  font-size: 0.58rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.reward-pacts__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  gap: 11px;
+  align-items: stretch;
+}
+
+.reward-pact {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px;
+  border-radius: 18px;
+  border: 1px solid rgba(245, 234, 208, 0.16);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.015)),
+    rgba(4, 16, 12, 0.52);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.reward-pact__top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.reward-pact__top h3 {
+  font-size: 1.16rem;
+  line-height: 1.12;
+  color: #ffe9b8;
+}
+
+.reward-pact__desc {
+  font-size: 0.78rem;
+  line-height: 1.45;
+  font-weight: 600;
+  color: rgba(245, 234, 208, 0.74);
+}
+
+.reward-pact__terms {
+  display: grid;
+  gap: 7px;
+  margin-top: auto;
+}
+
+.reward-pact__term {
+  display: grid;
+  gap: 2px;
+  padding: 7px 9px;
+  border-radius: 12px;
+}
+
+.reward-pact__term .label {
+  display: inline-block;
+  font-size: 0.57rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.reward-pact__term p {
+  font-size: 0.79rem;
+  line-height: 1.38;
+  font-weight: 700;
+}
+
+.reward-pact__term small {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.71rem;
+  line-height: 1.4;
+  font-weight: 600;
+  color: rgba(245, 234, 208, 0.62);
+}
+
+.reward-pact__term--burden {
+  border: 1px solid rgba(240, 138, 138, 0.28);
+  background: rgba(240, 138, 138, 0.09);
+  color: #ffd4cd;
+}
+
+.reward-pact__term--burden .label {
+  color: #ffb5aa;
+}
+
+.reward-pact__term--reward {
+  border: 1px solid rgba(246, 196, 83, 0.3);
+  background: rgba(246, 196, 83, 0.09);
+  color: #ffe9b8;
+}
+
+.reward-pact__term--reward .label {
+  color: #ffd77f;
+}
+
+.reward-pact__accept {
+  min-height: 44px;
+  margin-top: 2px;
+  padding-inline: 10px;
+  font-size: 0.86rem;
+  line-height: 1.2;
+  white-space: normal;
+}
+
+.reward-pacts__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.reward-pacts__note {
+  flex: 1 1 220px;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  font-weight: 600;
+  color: rgba(245, 234, 208, 0.58);
+}
+
+.reward-pacts__foot .btn {
+  flex: none;
+  min-height: 38px;
+}
+
+.reward-pacts__done {
+  display: grid;
+  gap: 6px;
+}
+
+.reward-pacts__done-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  font-weight: 600;
+  color: rgba(245, 234, 208, 0.82);
+}
+
+.reward-pacts__done-line svg {
+  flex: none;
+  margin-top: 2px;
+  color: #9fe08d;
+}
+
+.reward-pacts__done-line strong {
+  color: #fff1d4;
+}
+
+.reward-pacts__done-line--declined {
+  color: rgba(245, 234, 208, 0.68);
+}
+
+.reward-pacts__done-burden {
+  padding: 7px 9px;
+  border-radius: 11px;
+  border: 1px solid rgba(240, 138, 138, 0.24);
+  background: rgba(240, 138, 138, 0.08);
+  font-size: 0.76rem;
+  line-height: 1.4;
+  font-weight: 600;
+  color: #ffd4cd;
+}
+
+.reward-pacts__done-burden .label {
+  margin-right: 4px;
+  color: #ffb5aa;
+}
+
+/* ------------------------------ Shop forging ----------------------------- */
+
+.shop-forge__used-chip {
+  border-color: rgba(134, 197, 110, 0.4);
+  background: rgba(134, 197, 110, 0.12);
+  color: #c8ecc0;
+}
+
+.shop-forge__used-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: -2px 0 10px;
+  padding: 7px 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(134, 197, 110, 0.28);
+  background: rgba(134, 197, 110, 0.09);
+  font-size: 0.76rem;
+  line-height: 1.4;
+  font-weight: 700;
+  color: #d7f0ce;
+}
+
+.shop-forge__used-note svg {
+  flex: none;
+  color: #a8e292;
+}
+
+.shop-forge__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: stretch;
+}
+
+.shop-forge-card {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 13px 14px;
+  border-radius: 20px;
+  border: 1px solid rgba(245, 234, 208, 0.13);
+  background: rgba(255, 255, 255, 0.02);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease, filter 0.2s ease;
+}
+
+.shop-forge-card.is-ready {
+  border-color: rgba(246, 196, 83, 0.55);
+  background:
+    radial-gradient(120% 130% at 0% 0%, rgba(246, 196, 83, 0.16), transparent 58%),
+    rgba(255, 255, 255, 0.03);
+  box-shadow: 0 0 0 1px rgba(246, 196, 83, 0.14), 0 10px 24px rgba(0, 0, 0, 0.18);
+}
+
+.shop-forge-card.is-used {
+  opacity: 0.72;
+  filter: saturate(0.7);
+}
+
+.shop-forge-card__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.shop-forge-card__art {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  padding: 4px;
+  border-radius: 15px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(246, 196, 83, 0.34);
+  background: linear-gradient(150deg, rgba(246, 196, 83, 0.2), rgba(180, 155, 234, 0.12));
+}
+
+.shop-forge-card__art svg {
+  width: 100%;
+  height: 100%;
+}
+
+.shop-forge-card__title {
+  flex: 1;
+  min-width: 0;
+}
+
+.shop-forge-card__title .label {
+  display: inline-block;
+  font-size: 0.57rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.shop-forge-card__title h3 {
+  margin-top: 1px;
+  font-size: 1.12rem;
+  line-height: 1.1;
+  color: #fff1d4;
+}
+
+.shop-forge-card__ready {
+  flex: none;
+  align-self: flex-start;
+  padding: 3px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(246, 196, 83, 0.45);
+  background: rgba(246, 196, 83, 0.16);
+  color: #ffe09a;
+  font-size: 0.56rem;
+  font-weight: 900;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.shop-forge-card__desc {
+  font-size: 0.8rem;
+  line-height: 1.45;
+  font-weight: 700;
+  color: #ffeccb;
+}
+
+.shop-forge-card__blurb {
+  font-size: 0.73rem;
+  line-height: 1.42;
+  font-weight: 600;
+  color: rgba(245, 234, 208, 0.6);
+}
+
+.shop-forge-card__recipe {
+  display: grid;
+  gap: 5px;
+  margin-top: auto;
+  padding: 8px 9px;
+  border-radius: 13px;
+  border: 1px solid rgba(245, 234, 208, 0.1);
+  background: rgba(6, 20, 16, 0.36);
+}
+
+.shop-forge-card__recipe-label {
+  font-size: 0.57rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(255, 224, 163, 0.7);
+}
+
+.shop-forge-card__ingredients {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+}
+
+.shop-forge-card__plus {
+  flex: none;
+  font-family: var(--font-display);
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: rgba(246, 196, 83, 0.75);
+}
+
+.shop-forge-ingredient {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 3px 7px 3px 3px;
+  border-radius: 999px;
+  border: 1px solid rgba(245, 234, 208, 0.16);
+  font-size: 0.72rem;
+  line-height: 1.25;
+  font-weight: 800;
+}
+
+.shop-forge-ingredient.is-owned {
+  border-color: rgba(134, 197, 110, 0.38);
+  background: rgba(134, 197, 110, 0.11);
+  color: #e6f5dc;
+}
+
+.shop-forge-ingredient.is-missing {
+  border-color: rgba(245, 234, 208, 0.12);
+  background: rgba(245, 234, 208, 0.035);
+  color: rgba(245, 234, 208, 0.55);
+}
+
+.shop-forge-ingredient__art {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  overflow: hidden;
+  background: rgba(246, 196, 83, 0.1);
+}
+
+.shop-forge-ingredient__art svg {
+  width: 100%;
+  height: 100%;
+}
+
+.shop-forge-ingredient.is-missing .shop-forge-ingredient__art {
+  filter: grayscale(0.8);
+  opacity: 0.65;
+}
+
+.shop-forge-ingredient__name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.shop-forge-ingredient__icon {
+  flex: none;
+  color: #a8e292;
+}
+
+.shop-forge-ingredient__missing {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(240, 138, 138, 0.12);
+  color: #ffb5aa;
+  font-size: 0.53rem;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.shop-forge-card__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  margin-top: 2px;
+  padding-top: 9px;
+  border-top: 1px solid rgba(245, 234, 208, 0.1);
+}
+
+.shop-forge-card__reason {
+  flex: 1 1 130px;
+  min-width: 0;
+  font-size: 0.7rem;
+  line-height: 1.38;
+  font-weight: 800;
+  color: #ffd28f;
+  overflow-wrap: anywhere;
+}
+
+.shop-forge-card__reason.is-ready {
+  color: #bfe3ae;
+}
+
+.shop-forge-card__foot .btn {
+  flex: none;
+  min-height: 38px;
+  padding: 0.34rem 0.82rem;
+  font-size: 0.84rem;
+  white-space: nowrap;
+}
+
+/* ------------------------------ Responsive ------------------------------- */
+
+@media (max-width: 860px) {
+  .shop-forge__grid {
+    grid-template-columns: 1fr;
+    gap: 9px;
+  }
+}
+
+@media (max-width: 620px) {
+  .reward-pacts {
+    padding: 12px;
+    border-radius: 18px;
+  }
+  .reward-pacts__head {
+    gap: 9px;
+  }
+  .reward-pacts__icon {
+    width: 35px;
+    height: 35px;
+    border-radius: 11px;
+  }
+  .reward-pacts__tag {
+    display: none;
+  }
+  .reward-pacts__grid {
+    grid-template-columns: 1fr;
+  }
+  .reward-pacts__foot {
+    align-items: stretch;
+  }
+  .reward-pacts__foot .btn {
+    width: 100%;
+  }
+  .shop-forge-card {
+    padding: 11px 12px;
+  }
+  .shop-forge-card__head {
+    flex-wrap: wrap;
+  }
+  .shop-forge-card__ready {
+    order: 3;
+  }
+}
+
+@media (max-width: 460px) {
+  .shop-forge-card__foot {
+    align-items: stretch;
+  }
+  .shop-forge-card__foot .btn {
+    width: 100%;
+    min-height: 42px;
+  }
+}
+
+/* ---------------------------- Reduced motion ----------------------------- */
+
+.game-reduced-motion .reward-pacts,
+.game-reduced-motion .reward-pact,
+.game-reduced-motion .shop-forge-card {
+  animation: none !important;
+  transition: none !important;
+}

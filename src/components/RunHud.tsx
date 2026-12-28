@@ -7,8 +7,10 @@ import { getRelicDef } from '../game/rules';
 import { formatSeed } from '../game/seed';
 import { getChallenge } from '../game/challenges';
 import { getDailyRule } from '../game/daily';
-import type { RunState } from '../game/types';
+import { describeActivePacts, getPactDef } from '../game/pacts';
+import type { RunState, SpirePactDef } from '../game/types';
 import { ACT_ROWS } from '../game/types';
+import '../styles/followup-landmarks.css';
 
 export interface RunHudProps {
   run: RunState;
@@ -42,6 +44,13 @@ export function RunHud({ run, subtitle, onDeck, onBag, onMenu, muted, onMute }: 
   const assisted = isAssistedRun(run);
   const assistLabels = describeActiveAssists(run.assists);
   const assistBadgeTitle = `Assisted run: ${assistLabels.join(', ')}. Unscored.`;
+  const activePactNames = describeActivePacts(run);
+  const activePactIds = Array.from(new Set(run.pacts ?? []));
+  const activePactDefs = activePactIds
+    .map((id) => getPactDef(id))
+    .filter((def): def is SpirePactDef => Boolean(def));
+  const pactBadgeTitle = `Spire Pacts: ${activePactDefs.map((def) => `${def.name} — ${def.burdenLabel}`).join(' ')}`;
+  const pactBadgeLabel = `${activePactNames.length} active Spire ${activePactNames.length === 1 ? 'pact' : 'pacts'}: ${activePactNames.join(', ')}`;
 
   return (
     <header className="run-hud">
@@ -68,7 +77,7 @@ export function RunHud({ run, subtitle, onDeck, onBag, onMenu, muted, onMute }: 
       <div className="run-hud__spacer" />
 
       <div className="run-hud__chips">
-        {oathRank > 0 || run.isDaily || challenge || assisted ? (
+        {oathRank > 0 || run.isDaily || challenge || assisted || activePactNames.length > 0 ? (
           <div className="hud-badges" aria-label="Active climb modifiers">
             {oathRank > 0 ? (
               <span
@@ -104,6 +113,12 @@ export function RunHud({ run, subtitle, onDeck, onBag, onMenu, muted, onMute }: 
               <span className="hud-badge hud-badge--assist" title={assistBadgeTitle} aria-label={assistBadgeTitle}>
                 <Sparkles size={12} aria-hidden="true" />
                 Assisted
+              </span>
+            ) : null}
+            {activePactNames.length > 0 ? (
+              <span className="hud-badge hud-badge--pact" title={pactBadgeTitle} aria-label={pactBadgeLabel}>
+                <Sparkles size={12} aria-hidden="true" />
+                {activePactNames.length === 1 ? '1 pact' : `${activePactNames.length} pacts`}
               </span>
             ) : null}
           </div>

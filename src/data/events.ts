@@ -1,4 +1,5 @@
 import type { MysteryEventDef } from '../game/types';
+import { STORY_EVENTS } from './storyEvents';
 
 /**
  * Mystery Events found on `event` nodes of the Verdant Spire map.
@@ -16,7 +17,7 @@ import type { MysteryEventDef } from '../game/types';
  * Effects are resolved by the run engine. Numbers in hints and resultText
  * must match the `effects` payload exactly.
  */
-export const EVENTS: MysteryEventDef[] = [
+const BASE_EVENTS: MysteryEventDef[] = [
   /* --------------------------- Standard events --------------------------- */
 
   {
@@ -570,3 +571,6 @@ export const EVENTS: MysteryEventDef[] = [
     ],
   },
 ];
+
+/** All standard, species and multi-step story events available in the Spire. */
+export const EVENTS: MysteryEventDef[] = [...BASE_EVENTS, ...STORY_EVENTS];

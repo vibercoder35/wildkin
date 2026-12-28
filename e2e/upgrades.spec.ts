@@ -100,7 +100,7 @@ test('Daily Spire uses the fixed setup, scores the first try, and marks later tr
   expect(errors).toEqual([]);
 });
 
-test('Field Guide lists all 50 cards and 15 held items with seen/owned/unknown states and the Ascended bond look', async ({ page }) => {
+test('Field Guide lists all 50 cards and 20 held items with seen/owned/unknown states and the Ascended bond look', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await loadState(page, {
@@ -130,7 +130,7 @@ test('Field Guide lists all 50 cards and 15 held items with seen/owned/unknown s
   await expect(cardDetail.locator('.wk-card.is-upgraded')).toBeVisible();
 
   await guide.getByRole('tab', { name: /Held Items/ }).click();
-  await expect(guide.locator('.fg-codex-row')).toHaveCount(15);
+  await expect(guide.locator('.fg-codex-row')).toHaveCount(20);
   await expect(guide.locator('.fg-codex-row[data-relic-id="ember_charm"]')).toHaveAttribute('data-state', 'seen');
   await guide.locator('.fg-codex-row[data-relic-id="ember_charm"]').click();
   const relicDetail = guide.getByLabel('Held item entry');

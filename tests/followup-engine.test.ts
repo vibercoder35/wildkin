@@ -5,6 +5,7 @@ import { RELIC_IDS } from '../src/data/relics';
 import { createDefaultMeta } from '../src/game/save';
 import {
   chooseRewardCard,
+  continueFromVictory,
   createRun,
   endTurnAction,
   finalizeRun,
@@ -176,8 +177,11 @@ describe('assist mode', () => {
     battle.energy = 3;
     battle.hand = [{ uid: 'capture_test', cardId: 'capture_orb', upgraded: false }];
     const res = playCardAction(run, 0);
-    expect(res.run.phase).toBe('reward');
+    expect(res.run.phase).toBe('victory');
     expect(res.run.reward?.caught?.speciesId).toBe('cindercub');
+    const rewardRun = continueFromVictory(res.run).run;
+    expect(rewardRun.phase).toBe('reward');
+    expect(rewardRun.reward?.caught?.speciesId).toBe('cindercub');
     const recruit = res.run.party.find((member) => member.speciesId === 'cindercub');
     expect(recruit).toBeTruthy();
     const expectedMax = assistPartyMaxHp(getMonsterDef('cindercub').maxHp, res.run.assists);
@@ -260,7 +264,7 @@ describe('Wildkin requests', () => {
     // Fourth Fire card kills the enemy: progress caps at 3, victory readies it, and spoils pay out.
     run.battle!.enemy.hp = 1;
     const res = playCardAction(run, 0);
-    expect(res.run.phase).toBe('reward');
+    expect(res.run.phase).toBe('victory');
     expect(res.run.requests?.active).toBeNull();
     expect(res.run.requests?.completed).toContain('emberkit_three_flames');
     expect(res.run.reward?.requestResult).toMatchObject({
@@ -272,7 +276,9 @@ describe('Wildkin requests', () => {
     const bondEvent = res.events.find((event) => event.type === 'bond' && event.label === 'Keep the Hearth Lit');
     expect(bondEvent).toMatchObject({ type: 'bond', speciesId: 'emberkit', amount: 3 });
 
-    const picked = chooseRewardCard(res.run, null).run;
+    const rewardRun = continueFromVictory(res.run).run;
+    expect(rewardRun.phase).toBe('reward');
+    const picked = chooseRewardCard(rewardRun, null).run;
     const left = leaveReward(picked).run;
     expect(left.phase).toBe('map');
     expect(left.requests?.lastResult).toBeNull();

@@ -34,10 +34,12 @@ export const DECK_UPGRADE_OPTIONS: Array<{ value: DeckUpgradeFilter; label: stri
 
 /** One stack of identical cards: same card id and same upgrade state. */
 export interface DeckGroup {
-  /** Stable id for this card id + upgrade state pair. */
+  /** Stable id for this card id, upgrade state and upgrade path. */
   key: string;
   cardId: string;
   upgraded: boolean;
+  /** Chosen branching upgrade path when upgraded ('a' = classic). */
+  upgradePath: 'a' | 'b';
   /** Number of copies in the deck. */
   count: number;
   /** Underlying instance uids, in deck order. The first uid is the representative. */
@@ -49,8 +51,9 @@ export interface DeckGroup {
 }
 
 /** Key shared by every copy of the same card in the same upgrade state. */
-export function deckGroupKey(inst: Pick<CardInstance, 'cardId' | 'upgraded'>): string {
-  return `${inst.cardId}:${inst.upgraded ? 'upgraded' : 'base'}`;
+export function deckGroupKey(inst: Pick<CardInstance, 'cardId' | 'upgraded' | 'upgradePath'>): string {
+  if (!inst.upgraded) return `${inst.cardId}:base`;
+  return inst.upgradePath === 'b' ? `${inst.cardId}:upgraded:b` : `${inst.cardId}:upgraded`;
 }
 
 function compareGroups(a: DeckGroup, b: DeckGroup): number {
@@ -58,6 +61,7 @@ function compareGroups(a: DeckGroup, b: DeckGroup): number {
   const byName = a.def.name.localeCompare(b.def.name);
   if (byName !== 0) return byName;
   if (a.upgraded !== b.upgraded) return a.upgraded ? 1 : -1;
+  if (a.upgradePath !== b.upgradePath) return a.upgradePath.localeCompare(b.upgradePath);
   return a.cardId.localeCompare(b.cardId);
 }
 
@@ -73,15 +77,17 @@ export function groupDeck(deck: readonly CardInstance[]): DeckGroup[] {
       continue;
     }
     const def = getCardDef(inst.cardId);
+    const upgradePath = inst.upgradePath ?? 'a';
     byKey.set(key, {
       key,
       cardId: inst.cardId,
       upgraded: inst.upgraded,
+      upgradePath,
       count: 1,
       uids: [inst.uid],
       representative: inst,
       def,
-      stats: getCardStats(def, inst.upgraded),
+      stats: getCardStats(def, inst.upgraded, upgradePath),
     });
   }
   return Array.from(byKey.values()).sort(compareGroups);

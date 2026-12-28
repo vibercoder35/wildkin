@@ -86,7 +86,7 @@ test('title shows new controls, custom seed starts a run, battle progress surviv
 
   const firstRun = await readRun(page);
   expect(firstRun).not.toBeNull();
-  expect(firstRun!.version).toBe(6);
+  expect(firstRun!.version).toBe(7);
   expect(firstRun!.summitLeg).toBe(0);
   expect(firstRun!.eventChoices).toEqual({});
   expect(firstRun!.oath).toBe(0);
@@ -297,7 +297,7 @@ test('backup export and restore round trip', async ({ page }) => {
     runs: unknown[];
   };
   expect(parsed.format).toBe('wildkin-save');
-  expect(parsed.version).toBe(6);
+  expect(parsed.version).toBe(7);
   expect(parsed.runs).toEqual([]);
   expect(parsed.meta.bestScore).toBe(777);
   expect(parsed.meta.oathUnlocked).toBe(3);

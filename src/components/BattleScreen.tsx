@@ -107,7 +107,7 @@ function unplayableReason(run: RunState, inst: CardInstance): string {
   const b = run.battle;
   if (!b) return 'No battle in progress.';
   const def = getCardDef(inst.cardId);
-  const stats = getCardStats(def, inst.upgraded);
+  const stats = getCardStats(def, inst.upgraded, inst.upgradePath);
   if (stats.cost > b.energy) return `Needs ${stats.cost} Energy — you have ${b.energy}.`;
   if (stats.effects.capture) {
     if (b.enemy.kind !== 'wild') return 'Trainer partners and wardens cannot be caught.';
@@ -540,7 +540,8 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
   const selectedIndex = selectedUid ? battle.hand.findIndex((c) => c.uid === selectedUid) : -1;
   const selectedInst = selectedIndex >= 0 ? battle.hand[selectedIndex] : null;
   const selectedDef = selectedInst ? getCardDef(selectedInst.cardId) : null;
-  const selectedStats = selectedInst && selectedDef ? getCardStats(selectedDef, selectedInst.upgraded) : null;
+  const selectedStats =
+    selectedInst && selectedDef ? getCardStats(selectedDef, selectedInst.upgraded, selectedInst.upgradePath) : null;
   const selectedPlayable = selectedIndex >= 0 ? canPlayCardInstance(run, battle.hand[selectedIndex]) : false;
   const selectedReason = selectedInst && !selectedPlayable ? unplayableReason(run, selectedInst) : '';
   const selectedTips = selectedStats ? keywordTipsIn(selectedStats.text).slice(0, 2) : [];
@@ -1229,7 +1230,7 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
               ) : (
                 battle.hand.map((inst, idx) => {
                   const def = getCardDef(inst.cardId);
-                  const stats = getCardStats(def, inst.upgraded);
+                  const stats = getCardStats(def, inst.upgraded, inst.upgradePath);
                   const isSelected = inst.uid === selectedUid;
                   const playable = isPlayerTurn && canPlayCardInstance(run, inst);
                   const isCapture = Boolean(stats.effects.capture);
@@ -1261,6 +1262,7 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
                       <CardView
                         cardId={inst.cardId}
                         upgraded={inst.upgraded}
+                        upgradePath={inst.upgradePath}
                         playable={playable}
                         catchReady={catchReady}
                         keywordsInButton

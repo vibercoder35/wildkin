@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { ArrowRight, Check, Coins, ShoppingBag, Sparkles, Trash2 } from 'lucide-react';
 import { sfx } from '../audio/sound';
 import { RelicArt } from '../art/RelicArt';
+import { FORGE_RECIPES, getRecipeIngredients } from '../game/forging';
 import { getCardDef, getRelicDef, relicAmount } from '../game/rules';
 import {
+  getForgeCheck,
   getShopCardPrice,
   getShopRelicPrice,
   getShopRemovalPrice,
@@ -14,8 +16,9 @@ import { DeckBrowser } from './DeckBrowser';
 import { Modal } from './Modal';
 import type { RunScreenProps } from './ScreenProps';
 import { RunHud } from './RunHud';
+import '../styles/followup-pacts-forge.css';
 
-/** The Wandering Shop: relics, cards, and a one-time card removal service. */
+/** The Wandering Shop: relics, cards, forging, and a one-time card removal service. */
 export function ShopScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu }: RunScreenProps) {
   const stock = run.shop;
   const [removing, setRemoving] = useState(false);
@@ -35,6 +38,23 @@ export function ShopScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu 
   const canRemove = removalBlockedReason === null;
 
   const removedCandidate: CardInstance | null = removeUid ? run.deck.find((c) => c.uid === removeUid) ?? null : null;
+
+  const forgeRecipes = FORGE_RECIPES.map((recipe) => {
+    const result = getRelicDef(recipe.resultRelicId);
+    const ingredients = getRecipeIngredients(recipe).map((def) => ({
+      def,
+      owned: run.relics.includes(def.id),
+    }));
+    const check = getForgeCheck(run, recipe.id);
+    return { recipe, result, ingredients, check };
+  });
+
+  const handleForge = (recipeId: string) => {
+    const before = run.forgedRelics?.length ?? 0;
+    const res = actions.forgeRelic(recipeId);
+    const forged = !!res.run && (res.run.forgedRelics?.length ?? 0) > before;
+    sfx.play(forged ? 'relic' : 'error');
+  };
 
   const handleBuyRelic = (relicId: string) => {
     const before = run.gold;
@@ -96,7 +116,7 @@ export function ShopScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu 
             <h1>Lanterns &amp; Oddities</h1>
             <p>
               “For travelers with coin—or good stories—I have just the thing.” A hooded peddler tips their lantern toward the
-              shelves. Everything here is yours for a price.
+              shelves. Everything here is yours for a price—or bring two old treasures and I’ll forge something new.
             </p>
           </div>
           <div className="shop-purse paper">
@@ -218,6 +238,93 @@ export function ShopScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu 
                         </button>
                       </>
                     )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+
+        <section className="shop-section shop-forge" aria-label="Forge held items">
+          <div className="sub-section-head">
+            <div>
+              <h2>Forge held items</h2>
+              <p>Fuse two related held items into one evolved item. Available once per run.</p>
+            </div>
+            <span className={`chip chip--gold hide-xs ${run.forgeUsed ? 'shop-forge__used-chip' : ''}`}>
+              <Sparkles size={13} aria-hidden="true" /> {run.forgeUsed ? 'Forge used' : `${FORGE_RECIPES.length} recipes`}
+            </span>
+          </div>
+          {run.forgeUsed ? (
+            <p className="shop-forge__used-note" role="status">
+              <Check size={14} strokeWidth={3} aria-hidden="true" /> Forge used this run. Your forged item is already in your pack.
+            </p>
+          ) : null}
+          <div className="shop-forge__grid">
+            {forgeRecipes.map(({ recipe, result, ingredients, check }) => {
+              const ready = check.ok;
+              const isUsed = !ready && Boolean(run.forgeUsed);
+              return (
+                <article
+                  key={recipe.id}
+                  className={`shop-forge-card surface ${ready ? 'is-ready' : ''} ${isUsed ? 'is-used' : ''}`}
+                  data-recipe-id={recipe.id}
+                >
+                  <div className="shop-forge-card__head">
+                    <span className="shop-forge-card__art">
+                      <RelicArt relicId={result.id} />
+                    </span>
+                    <div className="shop-forge-card__title">
+                      <span className="label" style={{ color: 'rgba(246, 196, 83, 0.9)' }}>
+                        Forged held item
+                      </span>
+                      <h3>{result.name}</h3>
+                    </div>
+                    {ready ? <span className="shop-forge-card__ready">Ready to forge</span> : null}
+                  </div>
+                  <p className="shop-forge-card__desc">{result.description}</p>
+                  <p className="shop-forge-card__blurb">{recipe.blurb}</p>
+                  <div className="shop-forge-card__recipe">
+                    <span className="shop-forge-card__recipe-label">Fuse</span>
+                    <div className="shop-forge-card__ingredients">
+                      {ingredients.map(({ def, owned }, index) => (
+                        <Fragment key={def.id}>
+                          {index > 0 ? (
+                            <span className="shop-forge-card__plus" aria-hidden="true">
+                              +
+                            </span>
+                          ) : null}
+                          <span
+                            className={`shop-forge-ingredient ${owned ? 'is-owned' : 'is-missing'}`}
+                            title={owned ? `${def.name} is in your pack` : `${def.name} is missing`}
+                          >
+                            <span className="shop-forge-ingredient__art" aria-hidden="true">
+                              <RelicArt relicId={def.id} />
+                            </span>
+                            <span className="shop-forge-ingredient__name">{def.name}</span>
+                            {owned ? (
+                              <Check size={12} strokeWidth={3} aria-hidden="true" className="shop-forge-ingredient__icon" />
+                            ) : (
+                              <span className="shop-forge-ingredient__missing">Missing</span>
+                            )}
+                          </span>
+                        </Fragment>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="shop-forge-card__foot">
+                    <span className={`shop-forge-card__reason ${ready ? 'is-ready' : ''}`}>
+                      {ready ? 'Both items owned. Fuse them now.' : check.reason ?? 'Not ready'}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-gold btn-sm"
+                      onClick={() => handleForge(recipe.id)}
+                      disabled={!ready}
+                      aria-label={`Forge ${result.name} from ${ingredients.map((item) => item.def.name).join(' and ')}`}
+                    >
+                      Forge
+                    </button>
                   </div>
                 </article>
               );

@@ -1,20 +1,22 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, Flame, Heart, Sparkles } from 'lucide-react';
 import { sfx } from '../audio/sound';
 import { getCardDef, getCardStats, getMonsterDef, ELEMENT_INFO } from '../game/rules';
 import { getRestHealPercent, previewUpgrade } from '../game/run';
-import type { CardInstance } from '../game/types';
+import type { CardInstance, UpgradePathId } from '../game/types';
 import { CardView } from './CardView';
 import { HpBar } from './HpBar';
 import { KeywordText, keywordHelpSuffix } from './KeywordText';
 import { MonsterArt } from '../art/MonsterArt';
 import type { RunScreenProps } from './ScreenProps';
 import { RunHud } from './RunHud';
+import '../styles/followup-upgrades.css';
 
-/** Rest site: heal the party or upgrade one card. */
-export function RestScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu }: RunScreenProps) {
+/** Rest site: heal the party or upgrade one card along one of two paths. */
+export function RestScreen({ run, settings, actions, muted, onMute, onDeck, onBag, onMenu }: RunScreenProps) {
   const [mode, setMode] = useState<'choose' | 'upgrade'>('choose');
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
+  const [selectedPath, setSelectedPath] = useState<UpgradePathId | null>(null);
   const [confirming, setConfirming] = useState(false);
 
   const healPct = getRestHealPercent(run);
@@ -28,15 +30,30 @@ export function RestScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu 
       .sort((a, b) => {
         const da = getCardDef(a.cardId);
         const db = getCardDef(b.cardId);
-        const ca = getCardStats(da, a.upgraded).cost;
-        const cb = getCardStats(db, b.upgraded).cost;
+        const ca = getCardStats(da, a.upgraded, a.upgradePath).cost;
+        const cb = getCardStats(db, b.upgraded, b.upgradePath).cost;
         if (ca !== cb) return ca - cb;
         return da.name.localeCompare(db.name);
       });
   }, [run.deck]);
 
+  // Bring the path picker into view after a card is chosen; it sits below the card grid.
+  useEffect(() => {
+    if (mode !== 'upgrade' || !selectedUid) return;
+    const frame = window.requestAnimationFrame(() => {
+      const el = document.querySelector('.rest-upgrade-paths');
+      if (el) {
+        el.scrollIntoView({ block: 'nearest', behavior: settings?.reducedMotion ? 'auto' : 'smooth' });
+      }
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [mode, selectedUid, settings?.reducedMotion]);
+
   const selectedCard: CardInstance | null = selectedUid ? run.deck.find((c) => c.uid === selectedUid) ?? null : null;
-  const preview = selectedCard ? previewUpgrade(run, selectedCard) : null;
+  const selectedDef = selectedCard ? getCardDef(selectedCard.cardId) : null;
+  const preview = selectedCard ? previewUpgrade(run, selectedCard, selectedPath ?? 'a') : null;
+  const pathOptions = preview?.paths ?? [];
+  const chosenOption = selectedPath ? pathOptions.find((option) => option.path === selectedPath) ?? null : null;
 
   const handleHeal = () => {
     if (allFull) return;
@@ -44,10 +61,32 @@ export function RestScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu 
     actions.restHeal();
   };
 
+  const selectCard = (uid: string) => {
+    if (selectedUid === uid) return;
+    setSelectedUid(uid);
+    setSelectedPath(null);
+    setConfirming(false);
+    sfx.play('select');
+  };
+
+  const choosePath = (path: UpgradePathId) => {
+    setSelectedPath(path);
+    setConfirming(false);
+    sfx.play('select');
+  };
+
+  const backToRest = () => {
+    sfx.play('click');
+    setMode('choose');
+    setSelectedUid(null);
+    setSelectedPath(null);
+    setConfirming(false);
+  };
+
   const handleUpgrade = () => {
-    if (!selectedCard) return;
+    if (!selectedCard || !selectedPath) return;
     sfx.play('relic');
-    actions.restUpgrade(selectedCard.uid);
+    actions.restUpgrade(selectedCard.uid, selectedPath);
   };
 
   return (
@@ -134,8 +173,8 @@ export function RestScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu 
                   </div>
                   <h3>Sharpen a card</h3>
                   <p>
-                    Upgrade one card in your deck for the rest of the run. Stronger numbers, lower costs, and a golden
-                    border to match.
+                    Upgrade one card in your deck for the rest of the run. Every card offers two upgrade paths, so you can
+                    shape it to fit your climb.
                   </p>
                   <button
                     type="button"
@@ -156,19 +195,11 @@ export function RestScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu 
           <section className="rest-upgrade" aria-label="Choose a card to upgrade">
             <div className="sub-section-head">
               <div>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm rest-back"
-                  onClick={() => {
-                    sfx.play('click');
-                    setMode('choose');
-                    setSelectedUid(null);
-                  }}
-                >
+                <button type="button" className="btn btn-ghost btn-sm rest-back" onClick={backToRest}>
                   <ArrowLeft size={16} aria-hidden="true" /> Back to rest options
                 </button>
                 <h2>Choose a card to upgrade</h2>
-                <p>Tap a card to preview its upgraded text. Upgrades last for the whole run.</p>
+                <p>Tap a card to see both upgrade paths. Choose one path, then confirm. Upgrades last for the whole run.</p>
               </div>
               <span className="chip chip--gold hide-xs">{upgradeable.length} upgradeable</span>
             </div>
@@ -183,20 +214,68 @@ export function RestScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu 
                     key={inst.uid}
                     type="button"
                     className={`card-btn ${selected ? 'is-chosen' : ''}`}
-                    onClick={() => {
-                      if (selectedUid !== inst.uid) {
-                        setSelectedUid(inst.uid);
-                        sfx.play('select');
-                      }
-                    }}
+                    onClick={() => selectCard(inst.uid)}
                     aria-pressed={selected}
-                    aria-label={`${def.name}. ${text}${keywordHelpSuffix(text)} Tap to preview the upgrade.`}
+                    aria-label={`${def.name}. ${text}${keywordHelpSuffix(text)} Tap to preview the two upgrade paths.`}
                   >
                     <CardView cardId={inst.cardId} keywordsInButton />
                   </button>
                 );
               })}
             </div>
+
+            {selectedCard && selectedDef && preview ? (
+              <section className="rest-upgrade-paths" aria-label="Choose an upgrade path">
+                <div className="rest-upgrade-paths__head">
+                  <div>
+                    <span className="label">Choose an upgrade path</span>
+                    <h3>{selectedDef.name}: two ways to sharpen it</h3>
+                  </div>
+                  <p>Both results are shown below. Pick one path; the choice cannot be changed later.</p>
+                </div>
+                <div className="rest-upgrade-paths__grid" role="group" aria-label={`Upgrade paths for ${selectedDef.name}`}>
+                  {pathOptions.map((option) => {
+                    const active = selectedPath === option.path;
+                    const costText =
+                      option.beforeCost === option.afterCost
+                        ? `${option.afterCost} Energy`
+                        : `${option.beforeCost} → ${option.afterCost} Energy`;
+                    return (
+                      <button
+                        key={option.path}
+                        type="button"
+                        className={`upgrade-path-card ${active ? 'is-chosen' : ''}`}
+                        data-path={option.path}
+                        onClick={() => choosePath(option.path)}
+                        aria-pressed={active}
+                        aria-label={`${option.label}: ${option.summary}. ${costText}. Before: ${option.before} After: ${option.after}`}
+                      >
+                        <div className="upgrade-path-card__head">
+                          <span className="upgrade-path-card__label">
+                            {option.label}
+                            {active ? (
+                              <span className="upgrade-path-card__check" aria-hidden="true">
+                                <Check size={13} strokeWidth={3.2} />
+                              </span>
+                            ) : null}
+                          </span>
+                          <span className="upgrade-path-card__cost">{costText}</span>
+                        </div>
+                        <p className="upgrade-path-card__summary">{option.summary}</p>
+                        <div className="upgrade-path-card__text">
+                          <p className="upgrade-path-card__before">
+                            <span>Before</span> <KeywordText text={option.before} interactive={false} />
+                          </p>
+                          <p className="upgrade-path-card__after">
+                            <span>After</span> <KeywordText text={option.after} interactive={false} />
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            ) : null}
           </section>
         )}
       </main>
@@ -205,29 +284,32 @@ export function RestScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu 
         <div className="sticky-actions-wrap">
           <div className="sticky-actions sticky-actions--upgrade">
             <div className="upgrade-preview">
-              {preview ? (
+              {selectedCard && selectedDef && chosenOption ? (
                 <>
                   <div className="upgrade-preview__head">
-                    <strong>{preview.name}+</strong>
+                    <strong>
+                      {selectedDef.name} · {chosenOption.label}
+                    </strong>
                     <span className="upgrade-preview__cost">
-                      {preview.beforeCost === preview.afterCost
-                        ? `${preview.afterCost} Energy`
-                        : `${preview.beforeCost} → ${preview.afterCost} Energy`}
+                      {chosenOption.beforeCost === chosenOption.afterCost
+                        ? `${chosenOption.afterCost} Energy`
+                        : `${chosenOption.beforeCost} → ${chosenOption.afterCost} Energy`}
                     </span>
                   </div>
-                  <p className="upgrade-preview__before">
-                    <span>Before</span> <KeywordText text={preview.before} />
-                  </p>
                   <p className="upgrade-preview__after">
                     <Check size={14} aria-hidden="true" /> <span>After</span>{' '}
-                    <KeywordText text={preview.after} />
+                    <KeywordText text={chosenOption.after} />
                   </p>
                 </>
               ) : (
-                <p className="upgrade-preview__empty">Select a card above to preview its upgrade.</p>
+                <p className="upgrade-preview__empty">
+                  {selectedCard
+                    ? 'Choose one of the two upgrade paths above to preview your pick.'
+                    : 'Select a card above to see its two upgrade paths.'}
+                </p>
               )}
             </div>
-            {selectedCard && !confirming ? (
+            {selectedCard && selectedPath && chosenOption && !confirming ? (
               <button
                 type="button"
                 className="btn btn-gold"
@@ -236,13 +318,15 @@ export function RestScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu 
                   setConfirming(true);
                 }}
               >
-                Upgrade this card
+                Upgrade · {chosenOption.label}
                 <ArrowRight size={17} aria-hidden="true" />
               </button>
             ) : null}
-            {selectedCard && confirming ? (
+            {selectedCard && selectedPath && chosenOption && confirming ? (
               <div className="upgrade-confirm">
-                <span className="upgrade-confirm__ask">Upgrade {preview?.name}? This cannot be undone.</span>
+                <span className="upgrade-confirm__ask">
+                  Upgrade {preview?.name} along the {chosenOption.label} path? This cannot be undone.
+                </span>
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm"

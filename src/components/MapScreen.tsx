@@ -3,7 +3,10 @@ import {
   AlertTriangle,
   ArrowUpRight,
   Check,
+  Compass,
+  Copy,
   Crown,
+  Egg,
   Flame,
   Info,
   MapPin,
@@ -11,6 +14,7 @@ import {
   ShieldCheck,
   ShoppingBag,
   Sparkles,
+  Star,
   Swords,
 } from 'lucide-react';
 import { sfx } from '../audio/sound';
@@ -24,6 +28,7 @@ import {
 } from '../game/map';
 import { getNodePreview } from '../game/nodePreview';
 import { getRequestDef, getRequestOwnerName, getRequestProgressText } from '../game/requests';
+import { getActiveStoryLeads } from '../game/stories';
 import { ELEMENT_INFO } from '../game/rules';
 import type { GameActions } from '../game/useGame';
 import type { MapNode, NodeType, RunState } from '../game/types';
@@ -31,6 +36,7 @@ import { ACT_ROWS } from '../game/types';
 import { PartyPanel } from './PartyViews';
 import { RunHud } from './RunHud';
 import '../styles/followup-map.css';
+import '../styles/followup-landmarks.css';
 
 export interface MapScreenProps {
   run: RunState;
@@ -67,6 +73,9 @@ const NODE_SHORT: Record<NodeType, string> = {
   shop: 'Wandering Shop',
   event: 'Mystery Event',
   boss: 'Grove Warden',
+  nest: 'Wildkin Nest',
+  well: 'Star Well',
+  shrine: 'Card Shrine',
 };
 
 function NodeIcon({ type, size = 24 }: { type: NodeType; size?: number }) {
@@ -83,6 +92,12 @@ function NodeIcon({ type, size = 24 }: { type: NodeType; size?: number }) {
       return <Sparkles size={size} strokeWidth={2.4} aria-hidden="true" />;
     case 'boss':
       return <Crown size={size} strokeWidth={2.4} aria-hidden="true" />;
+    case 'nest':
+      return <Egg size={size} strokeWidth={2.4} aria-hidden="true" />;
+    case 'well':
+      return <Star size={size} strokeWidth={2.4} aria-hidden="true" />;
+    case 'shrine':
+      return <Copy size={size} strokeWidth={2.4} aria-hidden="true" />;
   }
 }
 
@@ -115,6 +130,7 @@ export function MapScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu }
   );
   const activeRequest = run.requests?.active ?? null;
   const requestDef = activeRequest ? getRequestDef(activeRequest.defId) : null;
+  const storyLeads = useMemo(() => getActiveStoryLeads(run), [run.eventChoices]);
   const routeNodeIds = useMemo(() => {
     if (!routePreview?.reachable) return new Set<string>();
     return new Set(routePreview.route.map((node) => node.id));
@@ -325,6 +341,9 @@ export function MapScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu }
             <span>
               <i className="legend-dot legend-dot--rest" /> Rest
             </span>
+            <span>
+              <i className="legend-dot legend-dot--landmark" /> Landmark
+            </span>
           </div>
         </div>
 
@@ -486,6 +505,34 @@ export function MapScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu }
               )}
             </button>
           </div>
+
+          {storyLeads.length > 0 ? (
+            <section className="map-leads" aria-label="Active story leads">
+              <div className="map-leads__head">
+                <span className="map-leads__kicker">
+                  <Compass size={12} aria-hidden="true" /> Active story leads
+                </span>
+                <span className="map-leads__count">
+                  {storyLeads.length} {storyLeads.length === 1 ? 'lead' : 'leads'}
+                </span>
+              </div>
+              <ul className="map-leads__list">
+                {storyLeads.map((lead) => (
+                  <li key={lead.chainId} className="map-lead">
+                    <div className="map-lead__top">
+                      <strong>{lead.chainTitle}</strong>
+                      <span>
+                        Step {lead.nextStep} of {lead.totalSteps}
+                      </span>
+                    </div>
+                    <p className="map-lead__next">{lead.nextTitle}</p>
+                    <p className="map-lead__hint">{lead.leadHint}</p>
+                  </li>
+                ))}
+              </ul>
+              <p className="map-leads__note">Visit an event stop to continue a lead.</p>
+            </section>
+          ) : null}
 
           {activeRequest && requestDef ? (
             <div className="map-request" aria-label="Wildkin request">

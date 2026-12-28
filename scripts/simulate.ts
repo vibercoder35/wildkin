@@ -36,30 +36,40 @@ import {
 } from '../src/game/rules';
 import * as runEngine from '../src/game/run';
 import {
+  acceptPact,
   buyCard,
   buyRelic,
   catchAction,
   chooseEventOption,
   chooseRewardCard,
+  continueFromVictory,
   createRun,
+  declinePacts,
   endTurnAction,
   finalizeRun,
   getEventOptionAvailable,
+  getForgeCheck,
   getResultFloor,
   getShopCardPrice,
   getShopRelicPrice,
   getShopRemovalPrice,
   leaveEvent,
+  leaveLandmark,
   leaveReward,
   leaveShop,
+  forgeRelic,
   playCardAction,
   resolveEnemyTurnAction,
+  resolveLandmarkAction,
   restHeal,
   restUpgrade,
   selectNode,
   shopRemoveCard,
   switchActiveAction,
 } from '../src/game/run';
+import { getLandmarkChoices } from '../src/game/landmarks';
+import { FORGE_RECIPES } from '../src/game/forging';
+import { getPactDef } from '../src/game/pacts';
 import { createDefaultMeta } from '../src/game/save';
 import type { Element, MysteryEventDef, MysteryOption, NodeType, RunState } from '../src/game/types';
 
@@ -364,6 +374,12 @@ function baseNodeScore(type: NodeType, run: RunState, row: number): number {
       if (living <= 1 && ratio < 0.55) score -= 15;
       return score;
     }
+    case 'nest':
+      return run.party.length < 3 ? 78 : 58;
+    case 'well':
+      return ratio < 0.5 ? 40 : 52;
+    case 'shrine':
+      return 56;
   }
 }
 
@@ -469,6 +485,20 @@ function draftValue(cardId: string, profile: ProfileName): number {
 function stepReward(run: RunState, ctx: SimContext): RunState {
   const reward = run.reward;
   if (!reward) return run;
+  if (reward.pactOffer && !reward.pactOffer.resolved) {
+    // Cautious declines every pact; balanced takes pacts with a direct, non-relic reward;
+    // greedy takes the first offer to measure the full burden stack.
+    let pactId: string | undefined;
+    if (ctx.profile === 'greedy') {
+      pactId = reward.pactOffer.ids[0];
+    } else if (ctx.profile === 'balanced') {
+      pactId = reward.pactOffer.ids.find((id) => {
+        const def = getPactDef(id);
+        return def !== null && def.reward.type !== 'grantRelic';
+      });
+    }
+    return pactId ? acceptPact(run, pactId).run : declinePacts(run).run;
+  }
   if (!reward.cardChoiceMade) {
     for (const cardId of reward.cardChoices) increment(ctx.offered, cardId);
     if (reward.relicId) increment(ctx.relicsOffered, reward.relicId);
@@ -505,7 +535,10 @@ function stepRest(run: RunState, ctx: SimContext): RunState {
   }
   const upgradeable = run.deck.find((c) => !c.upgraded);
   if (upgradeable) {
-    const upgraded = restUpgrade(run, upgradeable.uid).run;
+    // Exercise both branches: greedy always takes path B, balanced alternates by battle count.
+    const useAlternative =
+      ctx.profile === 'greedy' || (ctx.profile === 'balanced' && run.battlesWon % 2 === 0);
+    const upgraded = restUpgrade(run, upgradeable.uid, useAlternative ? 'b' : 'a').run;
     if (upgraded !== run) {
       ctx.restUpgrades += 1;
       increment(ctx.cardsUpgraded, upgradeable.cardId);
@@ -584,6 +617,16 @@ function stepShop(run: RunState, ctx: SimContext): RunState {
     }
   }
 
+  // Forge the first available recipe once per run when its two ingredients are owned.
+  if (!run.forgeUsed) {
+    for (const recipe of FORGE_RECIPES) {
+      if (getForgeCheck(run, recipe.id).ok) {
+        const forged = forgeRelic(run, recipe.id).run;
+        if (forged !== run) return forged;
+      }
+    }
+  }
+
   return leaveShop(run).run;
 }
 
@@ -653,6 +696,35 @@ function stepEvent(run: RunState, ctx: SimContext): RunState {
   const next = chooseEventOption(run, option.id).run;
   if (next !== run) increment(ctx.eventChoices, `${def.id}:${option.id}`);
   return next;
+}
+
+function stepLandmark(run: RunState, ctx: SimContext): RunState {
+  const visit = run.landmarkVisit;
+  if (!visit) return run;
+  if (visit.resolved) return leaveLandmark(run).run;
+  const choices = getLandmarkChoices(run, visit).filter((choice) => choice.affordable);
+  if (choices.length === 0) return run;
+  const ratio = averagePartyHp(run);
+
+  let optionId = choices[0].id;
+  let cardUid: string | undefined;
+  if (visit.kind === 'well') {
+    const gold = choices.find((choice) => choice.id === 'gold');
+    const blood = choices.find((choice) => choice.id === 'blood');
+    const leave = choices.find((choice) => choice.id === 'leave');
+    if (ctx.profile === 'greedy') optionId = blood?.id ?? gold?.id ?? leave?.id ?? optionId;
+    else if (ctx.profile === 'balanced') optionId = gold?.id ?? leave?.id ?? optionId;
+    else optionId = ratio > 0.85 && blood ? blood.id : leave?.id ?? optionId;
+  } else if (visit.kind === 'shrine') {
+    optionId = 'duplicate';
+    const target = [...run.deck].sort((a, b) => {
+      const value = draftValue(b.cardId, ctx.profile) - draftValue(a.cardId, ctx.profile);
+      if (value !== 0) return value;
+      return a.uid.localeCompare(b.uid);
+    })[0];
+    cardUid = target?.uid;
+  }
+  return resolveLandmarkAction(run, optionId, cardUid).run;
 }
 
 const MAX_BATTLE_TURNS = 40;
@@ -746,7 +818,7 @@ function pickBestCard(run: RunState): number {
     if (!canPlayCard(run, i)) continue;
     const inst = battle.hand[i];
     const def = getCardDef(inst.cardId);
-    const stats = getCardStats(def, inst.upgraded);
+    const stats = getCardStats(def, inst.upgraded, inst.upgradePath);
     const e = stats.effects;
     let score = 0;
 
@@ -932,6 +1004,9 @@ function simulateRun(
         case 'battle':
           next = stepBattle(run, ctx);
           break;
+        case 'victory':
+          next = continueFromVictory(run).run;
+          break;
         case 'reward':
           next = stepReward(run, ctx);
           break;
@@ -943,6 +1018,9 @@ function simulateRun(
           break;
         case 'event':
           next = stepEvent(run, ctx);
+          break;
+        case 'landmark':
+          next = stepLandmark(run, ctx);
           break;
         default:
           break;

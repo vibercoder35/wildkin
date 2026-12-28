@@ -68,13 +68,17 @@ export function BattlePileModal({ pile, cards, onClose }: BattlePileModalProps) 
             {groups.map((group) => (
               <article key={group.key} className="pile-group" data-card-id={group.cardId} data-upgraded={group.upgraded}>
                 <div className="pile-group__card">
-                  <CardView cardId={group.cardId} upgraded={group.upgraded} />
+                  <CardView cardId={group.cardId} upgraded={group.upgraded} upgradePath={group.upgradePath} />
                 </div>
                 <div className="pile-group__meta">
                   <span className="pile-group__count" aria-label={`${group.count} cop${group.count === 1 ? 'y' : 'ies'}`}>
                     ×{group.count}
                   </span>
-                  {group.upgraded ? <span className="pile-group__upgraded">Upgraded</span> : null}
+                  {group.upgraded ? (
+                    <span className="pile-group__upgraded">
+                      {group.upgradePath === 'b' ? 'Upgraded · Alt' : 'Upgraded'}
+                    </span>
+                  ) : null}
                 </div>
               </article>
             ))}

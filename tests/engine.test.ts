@@ -3,11 +3,13 @@ import { EVENTS } from '../src/data/events';
 import { EARLY_WILD_IDS } from '../src/data/monsters';
 import { canPlayCard } from '../src/game/combat';
 import { generateRowTypes, getAvailableNodes } from '../src/game/map';
+import { getLandmarkChoices } from '../src/game/landmarks';
 import { getCardDef, getCardStats } from '../src/game/rules';
 import {
   chooseEventOption,
   chooseRewardCard,
   computeRunScore,
+  continueFromVictory,
   createRun,
   endTurnAction,
   finalizeRun,
@@ -16,8 +18,10 @@ import {
   getVisibleEventOptions,
   getResultFloor,
   leaveEvent,
+  leaveLandmark,
   leaveReward,
   leaveShop,
+  resolveLandmarkAction,
   playCardAction,
   resolveEnemyTurnAction,
   restHeal,
@@ -57,9 +61,20 @@ function autoStep(run: RunState): RunState {
     if (run.battle.phase === 'enemy') return resolveEnemyTurnAction(run).run;
     return run;
   }
+  if (run.phase === 'victory') return continueFromVictory(run).run;
   if (run.phase === 'reward' && run.reward) {
     if (!run.reward.cardChoiceMade) return chooseRewardCard(run, run.reward.cardChoices[0] ?? null).run;
     return leaveReward(run).run;
+  }
+  if (run.phase === 'landmark' && run.landmarkVisit) {
+    if (!run.landmarkVisit.resolved) {
+      const choices = getLandmarkChoices(run, run.landmarkVisit).filter((choice) => choice.affordable);
+      const choice = choices[0];
+      if (!choice) return run;
+      const cardUid = choice.id === 'duplicate' || choice.id === 'transform' ? run.deck[0]?.uid : undefined;
+      return resolveLandmarkAction(run, choice.id, cardUid).run;
+    }
+    return leaveLandmark(run).run;
   }
   if (run.phase === 'rest') return restHeal(run).run;
   if (run.phase === 'shop') return leaveShop(run).run;
@@ -118,7 +133,7 @@ describe('createRun options', () => {
   it('creates a seeded, daily, Oath run with the expected starter setup', () => {
     const run = createRun('emberkit', { seed: 12345, oath: 2, isDaily: true, dailyDate: '2026-12-27' });
     expect(run.version).toBe(SAVE_VERSION);
-    expect(run.version).toBe(6);
+    expect(run.version).toBe(7);
     expect(run.seed).toBe(12345);
     expect(run.summitLeg).toBe(0);
     expect(run.eventChoices).toEqual({});
@@ -259,7 +274,7 @@ describe('battle flow', () => {
         }
         guard += 1;
       }
-      expect(['battle', 'reward', 'won', 'lost']).toContain(run.phase);
+      expect(['battle', 'victory', 'reward', 'won', 'lost']).toContain(run.phase);
       expect(guard).toBeLessThanOrEqual(30);
     }
   });

@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { BOSS_NODE_ID, generateMap, generateRowTypes, getAvailableNodes, getRoutePreview } from '../src/game/map';
+import {
+  BOSS_NODE_ID,
+  generateMap,
+  generateRowTypes,
+  getAvailableNodes,
+  getNodeHint,
+  getNodeLabel,
+  getRoutePreview,
+} from '../src/game/map';
 import { createRun } from '../src/game/run';
 import type { GameMap, MapNode, NodeType, RunState } from '../src/game/types';
 import { ACT_ROWS } from '../src/game/types';
@@ -29,8 +37,14 @@ function canReachBoss(map: GameMap, startId: string): boolean {
   return false;
 }
 
+const LANDMARK_TYPES: NodeType[] = ['nest', 'well', 'shrine'];
+
+function isLandmark(type: NodeType): boolean {
+  return LANDMARK_TYPES.includes(type);
+}
+
 describe('Verdant Spire map generation', () => {
-  it('keeps the same row mix, node counts, and pacing rules for every seed', () => {
+  it('keeps the base row mix, node counts, landmark rules, and pacing rules for every seed', () => {
     for (const seed of SEEDS) {
       const map = generateMap(seed);
       const rowTypes = generateRowTypes(seed);
@@ -61,12 +75,38 @@ describe('Verdant Spire map generation', () => {
         }
       }
 
-      // Totals across the 12 node rows: 36 nodes.
-      const counts: Record<NodeType, number> = { wild: 0, elite: 0, event: 0, shop: 0, rest: 0, boss: 0 };
+      // Totals across the 12 node rows: 36 nodes. Two landmarks replace two wild cells.
+      const counts: Record<NodeType, number> = {
+        wild: 0,
+        elite: 0,
+        event: 0,
+        shop: 0,
+        rest: 0,
+        boss: 0,
+        nest: 0,
+        well: 0,
+        shrine: 0,
+      };
       for (let row = 0; row < ACT_ROWS; row += 1) {
         for (const node of map.rows[row]) counts[node.type] += 1;
       }
-      expect(counts).toEqual({ wild: 19, elite: 5, event: 4, shop: 3, rest: 5, boss: 0 });
+      expect(counts).toMatchObject({ wild: 17, elite: 5, event: 4, shop: 3, rest: 5, boss: 0 });
+      const landmarkCounts = LANDMARK_TYPES.map((type) => counts[type]);
+      expect(landmarkCounts.reduce((sum, value) => sum + value, 0)).toBe(2);
+      for (const value of landmarkCounts) expect(value).toBeLessThanOrEqual(1);
+
+      // Exactly two rare landmarks of different kinds, on different middle rows.
+      const landmarkNodes = map.rows
+        .slice(0, ACT_ROWS)
+        .flat()
+        .filter((node) => isLandmark(node.type));
+      expect(landmarkNodes).toHaveLength(2);
+      expect(new Set(landmarkNodes.map((node) => node.type)).size).toBe(2);
+      expect(new Set(landmarkNodes.map((node) => node.row)).size).toBe(2);
+      for (const node of landmarkNodes) {
+        expect(node.row).toBeGreaterThanOrEqual(1);
+        expect(node.row).toBeLessThanOrEqual(10);
+      }
 
       // Exactly three shop rows, one shop each, never on adjacent rows.
       const shopRows = map.rows
@@ -92,6 +132,23 @@ describe('Verdant Spire map generation', () => {
       expect(middleRestRows[0]).toBeGreaterThanOrEqual(3);
       expect(middleRestRows[0]).toBeLessThanOrEqual(9);
       expect(middleRestRows[0]).toBeLessThan(ACT_ROWS - 2);
+    }
+  });
+
+  it('gives every seed landmarks while keeping labels and hints for each kind', () => {
+    for (const seed of SEEDS) {
+      const map = generateMap(seed);
+      const landmarks = Object.values(map.nodes).filter((node) => isLandmark(node.type));
+      expect(landmarks.length, `seed ${seed}: landmark count`).toBe(2);
+      expect(new Set(landmarks.map((node) => node.type)).size, `seed ${seed}: landmark kinds`).toBe(2);
+      expect(map.rows[0].every((node) => node.type === 'wild'), `seed ${seed}: floor 1`).toBe(true);
+      expect(map.rows[ACT_ROWS - 1].every((node) => node.type === 'rest'), `seed ${seed}: floor 12`).toBe(true);
+    }
+    expect(getNodeLabel('nest')).toBe('Wildkin Nest');
+    expect(getNodeLabel('well')).toBe('Star Well');
+    expect(getNodeLabel('shrine')).toBe('Card Shrine');
+    for (const type of LANDMARK_TYPES) {
+      expect(getNodeHint(type).length).toBeGreaterThan(10);
     }
   });
 

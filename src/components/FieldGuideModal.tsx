@@ -29,7 +29,7 @@ import { ElementIcon } from '../art/ElementIcon';
 import { MonsterArt } from '../art/MonsterArt';
 import { CARDS } from '../data/cards';
 import { BOSS_ID, EARLY_WILD_IDS, ELITE_IDS, LATE_WILD_IDS, MONSTERS, STARTER_IDS } from '../data/monsters';
-import { RELICS } from '../data/relics';
+import { ALL_RELIC_IDS, FORGED_RELIC_IDS, RELICS } from '../data/relics';
 import { getActiveOathRules, OATH_RULES, oathLabel, oathRoman } from '../game/oath';
 import {
   formatLogOutcome,
@@ -184,7 +184,7 @@ const ELEMENT_FILTERS: Array<{ id: ElementFilter; label: string }> = [
 ];
 
 const CARD_IDS: string[] = Object.keys(CARDS);
-const RELIC_IDS: string[] = Object.keys(RELICS);
+const RELIC_IDS: string[] = ALL_RELIC_IDS;
 
 function codexState(owned: Set<string>, seen: Set<string>, id: string): CodexState {
   if (owned.has(id)) return 'owned';
@@ -1557,7 +1557,9 @@ export function FieldGuideModal({ meta, onClose, onReplay, runs = [], onSetTitle
                           <small>
                             {state === 'unknown'
                               ? 'Unknown held item'
-                              : `${RELIC_RARITY_LABEL[def.rarity]} · ${def.price} gold`}
+                              : `${RELIC_RARITY_LABEL[def.rarity]} · ${
+                                  FORGED_RELIC_IDS.includes(def.id) ? 'Forged at a shop' : `${def.price} gold`
+                                }`}
                           </small>
                         </span>
                         <span className={`fg-codex-badge is-${state}`}>{CODEX_STATE_LABEL[state]}</span>
@@ -1576,7 +1578,11 @@ export function FieldGuideModal({ meta, onClose, onReplay, runs = [], onSetTitle
                     <h3>{selectedRelicDef.name}</h3>
                     <div className="fg-detail__chips">
                       <span className={`fg-codex-badge is-${selectedRelicState}`}>{CODEX_STATE_LABEL[selectedRelicState]}</span>
-                      <span className="fg-codex-detail__cost">{selectedRelicDef.price} gold</span>
+                      <span className="fg-codex-detail__cost">
+                        {FORGED_RELIC_IDS.includes(selectedRelicDef.id)
+                          ? 'Forged at a shop'
+                          : `${selectedRelicDef.price} gold`}
+                      </span>
                     </div>
                   </div>
                   <p className="fg-detail__flavor">{selectedRelicDef.description}</p>
@@ -1609,7 +1615,11 @@ export function FieldGuideModal({ meta, onClose, onReplay, runs = [], onSetTitle
                   </span>
                   <span className="label">Held item entry</span>
                   <h3>Unknown held item</h3>
-                  <p>See this held item in a reward, shop, event or climb bag to reveal its effect and flavor.</p>
+                  <p>
+                    {FORGED_RELIC_IDS.includes(selectedRelicDef.id)
+                      ? 'Forge this item from its two base held items at a shop to reveal its effect and flavor.'
+                      : 'See this held item in a reward, shop, event or climb bag to reveal its effect and flavor.'}
+                  </p>
                 </div>
               )}
             </aside>

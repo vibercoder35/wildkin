@@ -1,0 +1,237 @@
+/* ------------------------------------------------------------------ *
+ *  Branching card upgrades
+ *  Alternative upgrade cards and the two-path rest-site picker.
+ * ------------------------------------------------------------------ */
+
+/* Alternative upgraded cards keep the golden upgrade frame, with a
+   violet accent and a compact path label in the stamp. */
+.wk-card.is-upgraded-alt .wk-card__inner {
+  border-color: #8c78dd;
+  box-shadow:
+    0 1.7cqw 0 #45327d,
+    0 0 4cqw rgba(183, 154, 240, 0.4),
+    inset 0 0 0 0.55cqw rgba(240, 232, 255, 0.55);
+}
+.wk-card.is-upgraded-alt .wk-card__inner::after {
+  background: linear-gradient(90deg, #a98cf2, #e2d6ff);
+}
+.wk-card.is-upgraded-alt .wk-card__stamp {
+  color: #4a3689;
+}
+.wk-card__foot {
+  min-width: 0;
+}
+.wk-card.is-upgraded .wk-card__stamp {
+  min-width: 0;
+  max-width: 64%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Rest site: two upgrade paths shown before the player picks. */
+.rest-upgrade-paths {
+  margin-top: 16px;
+  scroll-margin-bottom: 120px;
+  padding: 14px;
+  border-radius: 20px;
+  border: 1px solid rgba(245, 234, 208, 0.16);
+  background:
+    radial-gradient(120% 100% at 50% 0%, rgba(126, 214, 176, 0.12), transparent 58%),
+    linear-gradient(180deg, rgba(28, 66, 52, 0.9), rgba(12, 33, 26, 0.95));
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+.rest-upgrade-paths__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 6px 16px;
+  margin-bottom: 12px;
+}
+.rest-upgrade-paths__head h3 {
+  margin-top: 2px;
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  font-weight: 750;
+  color: #fff3d8;
+  line-height: 1.15;
+}
+.rest-upgrade-paths__head p {
+  flex: 1 1 220px;
+  max-width: 430px;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  font-weight: 650;
+  color: rgba(245, 234, 208, 0.68);
+  text-align: right;
+}
+.rest-upgrade-paths__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.upgrade-path-card {
+  --path-accent: #f6c453;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
+  min-width: 0;
+  padding: 12px 14px 13px;
+  border-radius: 16px;
+  border: 1.5px solid rgba(245, 234, 208, 0.2);
+  background: rgba(245, 234, 208, 0.06);
+  color: #f5ead0;
+  text-align: left;
+  touch-action: manipulation;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+}
+.upgrade-path-card[data-path='b'] {
+  --path-accent: #c2a8ff;
+}
+.upgrade-path-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(245, 234, 208, 0.4);
+  background: rgba(245, 234, 208, 0.1);
+}
+.upgrade-path-card:focus-visible {
+  outline: 3px solid rgba(255, 228, 163, 0.9);
+  outline-offset: 2px;
+}
+.upgrade-path-card.is-chosen {
+  border-color: var(--path-accent);
+  background: rgba(246, 196, 83, 0.12);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--path-accent) 45%, transparent), 0 10px 24px rgba(0, 0, 0, 0.22);
+}
+.upgrade-path-card[data-path='b'].is-chosen {
+  background: rgba(183, 154, 240, 0.14);
+}
+.upgrade-path-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+}
+.upgrade-path-card__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 1.05rem;
+  line-height: 1.15;
+  color: var(--path-accent);
+}
+.upgrade-path-card__check {
+  display: inline-grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  border-radius: 999px;
+  background: var(--path-accent);
+  color: #14261e;
+  flex: none;
+}
+.upgrade-path-card__cost {
+  font-size: 0.67rem;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: rgba(245, 234, 208, 0.72);
+  white-space: nowrap;
+}
+.upgrade-path-card__summary {
+  font-size: 0.78rem;
+  line-height: 1.35;
+  font-weight: 850;
+  color: #ffe9b5;
+}
+.upgrade-path-card[data-path='b'] .upgrade-path-card__summary {
+  color: #e3d4ff;
+}
+.upgrade-path-card__text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 7px;
+  border-top: 1px dashed rgba(245, 234, 208, 0.16);
+}
+.upgrade-path-card__before,
+.upgrade-path-card__after {
+  font-size: 0.8rem;
+  line-height: 1.42;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.upgrade-path-card__before {
+  color: rgba(245, 234, 208, 0.56);
+}
+.upgrade-path-card__after {
+  color: #eef8e2;
+}
+.upgrade-path-card__before span,
+.upgrade-path-card__after span {
+  display: inline-block;
+  margin-right: 3px;
+  font-size: 0.6rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(245, 234, 208, 0.5);
+}
+.upgrade-path-card__after span {
+  color: #9fe08d;
+}
+
+/* Keep the sticky upgrade bar readable with long path labels. */
+.sticky-actions--upgrade .upgrade-preview {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+.sticky-actions--upgrade .upgrade-preview__head strong {
+  overflow-wrap: anywhere;
+}
+.sticky-actions--upgrade .upgrade-preview__after {
+  overflow-wrap: anywhere;
+}
+.sticky-actions--upgrade .upgrade-confirm {
+  min-width: 0;
+}
+
+@media (max-width: 680px) {
+  .rest-upgrade-paths__head p {
+    flex-basis: 100%;
+    max-width: none;
+    text-align: left;
+  }
+  .rest-upgrade-paths__grid {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 560px) {
+  .rest-upgrade-paths {
+    padding: 11px;
+    border-radius: 18px;
+  }
+  .rest-upgrade-paths__head h3 {
+    font-size: 1.08rem;
+  }
+  .upgrade-path-card {
+    padding: 10px 11px 11px;
+  }
+  .sticky-actions--upgrade .upgrade-preview {
+    flex-basis: 100%;
+  }
+  .sticky-actions--upgrade .upgrade-confirm {
+    width: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .upgrade-path-card {
+    transition: none;
+  }
+  .upgrade-path-card:hover {
+    transform: none;
+  }
+}

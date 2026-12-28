@@ -1,4 +1,4 @@
-import { ArrowRight, Check, Coins, Heart, Sparkles } from 'lucide-react';
+import { ArrowRight, BookOpen, Check, Coins, Heart, Sparkles } from 'lucide-react';
 import { sfx } from '../audio/sound';
 import { MonsterArt } from '../art/MonsterArt';
 import { EVENTS } from '../data/events';
@@ -76,7 +76,7 @@ export function EventScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu
       <div className="sub-glow sub-glow--violet" aria-hidden="true" />
       <RunHud
         run={run}
-        subtitle={encounterDef ? 'Wildkin Encounter' : 'Mystery Event'}
+        subtitle={encounterDef ? 'Wildkin Encounter' : eventDef.story ? 'Story Event' : 'Mystery Event'}
         onDeck={onDeck}
         onBag={onBag}
         onMenu={onMenu}
@@ -90,7 +90,9 @@ export function EventScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu
             <Sparkles size={18} />
           </div>
           <header className="event-card__head">
-            <span className="event-kicker">{encounterDef ? 'Wildkin Encounter' : 'Mystery Event'}</span>
+            <span className="event-kicker">
+              {encounterDef ? 'Wildkin Encounter' : eventDef.story ? 'Story Event' : 'Mystery Event'}
+            </span>
             <h1>{eventDef.title}</h1>
             <div className="event-pills">
               {encounterDef ? (
@@ -115,6 +117,25 @@ export function EventScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu
               </span>
             </div>
           </header>
+
+          {eventDef.story ? (
+            <div
+              className="event-story-banner"
+              aria-label={`Story: ${eventDef.story.chainTitle}, step ${eventDef.story.step} of ${eventDef.story.totalSteps}`}
+            >
+              <span className="event-story-banner__icon" aria-hidden="true">
+                <BookOpen size={17} />
+              </span>
+              <div className="event-story-banner__body">
+                <span className="event-story-banner__step">
+                  {eventDef.story.chainTitle} · Step {eventDef.story.step} of {eventDef.story.totalSteps}
+                </span>
+                {eventDef.story.leadHint ? (
+                  <p className="event-story-banner__hint">{eventDef.story.leadHint}</p>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
 
           <p className="event-description">{eventDef.description}</p>
 

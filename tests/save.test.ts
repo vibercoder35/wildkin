@@ -298,8 +298,12 @@ describe('migrateRun and isValidRun', () => {
     expect(migrated).not.toBeNull();
     if (!migrated) return;
     expect(migrated.version).toBe(SAVE_VERSION);
-    expect(migrated.version).toBe(6);
+    expect(migrated.version).toBe(7);
     expect(migrated.summitLeg).toBe(0);
+    expect(migrated.pacts).toEqual([]);
+    expect(migrated.forgedRelics).toEqual([]);
+    expect(migrated.forgeUsed).toBe(false);
+    expect(migrated.landmarkVisit).toBeNull();
     expect(migrated.eventChoices).toEqual({});
     expect(migrated.oath).toBe(0);
     expect(migrated.isDaily).toBe(false);

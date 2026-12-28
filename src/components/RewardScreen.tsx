@@ -20,11 +20,13 @@ import {
   getRequestOwnerName,
   getRequestProgressText,
 } from '../game/requests';
+import { getPactDef } from '../game/pacts';
 import type { MetaState } from '../game/types';
 import type { RunScreenProps } from './ScreenProps';
 import { CardView } from './CardView';
 import { keywordHelpSuffix } from './KeywordText';
 import { RunHud } from './RunHud';
+import '../styles/followup-pacts-forge.css';
 
 export interface RewardScreenProps extends RunScreenProps {
   /** Meta bond totals, used to show live bond progress on the reward screen. */
@@ -39,14 +41,13 @@ export function RewardScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
 
   useEffect(() => {
     if (!reward) return;
+    // The victory screen has already played the victory/capture sting.
     const timers: number[] = [];
-    if (reward.caught) timers.push(window.setTimeout(() => sfx.play('capture'), 150));
-    const victoryDelay = reward.caught ? 700 : 160;
-    timers.push(window.setTimeout(() => sfx.play('victory'), victoryDelay));
+    const rewardDelay = 180;
     if (reward.relicId) {
-      timers.push(window.setTimeout(() => sfx.play('relic'), victoryDelay + 420));
+      timers.push(window.setTimeout(() => sfx.play('relic'), rewardDelay));
     } else {
-      timers.push(window.setTimeout(() => sfx.play('gold'), victoryDelay + 380));
+      timers.push(window.setTimeout(() => sfx.play('gold'), rewardDelay));
     }
     return () => timers.forEach((timer) => window.clearTimeout(timer));
     // Only re-run when a different battle's reward opens.
@@ -62,6 +63,13 @@ export function RewardScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
   const pickedDef = picked ? getCardDef(picked) : null;
   const chosenDef = reward.chosenCardId ? getCardDef(reward.chosenCardId) : null;
   const cardChoiceMade = reward.cardChoiceMade;
+
+  /* ---- Optional Spire Pacts offered after some battles ---- */
+  const pactOffer = reward.pactOffer;
+  const offeredPacts = pactOffer
+    ? pactOffer.ids.map((id) => getPactDef(id)).filter((pact): pact is NonNullable<typeof pact> => pact !== null)
+    : [];
+  const acceptedPactDef = pactOffer?.acceptedId ? getPactDef(pactOffer.acceptedId) : null;
 
   /* ---- Visible bond growth and Wildkin requests ---- */
   const bondLevelUps = run.bondLevelUps ?? [];
@@ -112,6 +120,19 @@ export function RewardScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
     actions.chooseReward(null);
   };
 
+  const handleAcceptPact = (pactId: string) => {
+    const alreadyActive = run.pacts?.includes(pactId) ?? false;
+    const res = actions.acceptPact(pactId);
+    const accepted = !!res.run && !alreadyActive && (res.run.pacts?.includes(pactId) ?? false);
+    sfx.play(accepted ? 'relic' : 'error');
+  };
+
+  const handleDeclinePacts = () => {
+    const wasOpen = Boolean(pactOffer && !pactOffer.resolved);
+    actions.declinePacts();
+    sfx.play(wasOpen ? 'click' : 'error');
+  };
+
   const handleContinue = () => {
     sfx.play('click');
     actions.leaveReward();
@@ -143,6 +164,105 @@ export function RewardScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
             </div>
           </div>
         </header>
+
+        {pactOffer && (offeredPacts.length > 0 || pactOffer.resolved) ? (
+          <section
+            className={`reward-pacts surface anim-rise ${pactOffer.resolved ? 'is-resolved' : 'is-open'}`}
+            aria-label="Spire Pacts"
+            data-pact-offer-state={pactOffer.resolved ? 'resolved' : 'open'}
+          >
+            <div className="reward-pacts__head">
+              <span className="reward-pacts__icon" aria-hidden="true">
+                <Sparkles size={19} />
+              </span>
+              <div className="reward-pacts__intro">
+                <span className="label" style={{ color: '#f6c453' }}>
+                  Spire Pacts
+                </span>
+                <h2>
+                  {pactOffer.resolved
+                    ? acceptedPactDef
+                      ? `${acceptedPactDef.name} is active`
+                      : 'You declined the offer'
+                    : 'A bargain in the dark'}
+                </h2>
+                {!pactOffer.resolved ? (
+                  <p>
+                    Optional bargains. Each burden lasts the rest of this climb. Each reward is immediate. Take one, or
+                    leave them both.
+                  </p>
+                ) : null}
+              </div>
+              {!pactOffer.resolved ? <span className="reward-pacts__tag">Optional</span> : null}
+            </div>
+
+            {!pactOffer.resolved ? (
+              <>
+                <div className="reward-pacts__grid" role="group" aria-label="Available Spire Pacts">
+                  {offeredPacts.map((pact) => (
+                    <article key={pact.id} className="reward-pact" data-pact-id={pact.id}>
+                      <div className="reward-pact__top">
+                        <h3>{pact.name}</h3>
+                      </div>
+                      <p className="reward-pact__desc">{pact.description}</p>
+                      <div className="reward-pact__terms">
+                        <div className="reward-pact__term reward-pact__term--burden">
+                          <span className="label">Lasting burden</span>
+                          <p>{pact.burdenLabel}</p>
+                        </div>
+                        <div className="reward-pact__term reward-pact__term--reward">
+                          <span className="label">Immediate reward</span>
+                          <p>
+                            <strong>{pact.rewardLabel}</strong>
+                          </p>
+                          <small>{pact.rewardText}</small>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-gold btn-block reward-pact__accept"
+                        onClick={() => handleAcceptPact(pact.id)}
+                        aria-label={`Accept ${pact.name}. Burden: ${pact.burdenLabel} Reward: ${pact.rewardLabel}`}
+                      >
+                        Accept · {pact.name}
+                      </button>
+                    </article>
+                  ))}
+                </div>
+                <div className="reward-pacts__foot">
+                  <span className="reward-pacts__note">
+                    Burdens apply for the rest of this climb, including the Summit. Rewards apply at once.
+                  </span>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={handleDeclinePacts}>
+                    {offeredPacts.length > 1 ? 'Decline both' : 'Decline'}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className="reward-pacts__done" role="status">
+                {acceptedPactDef ? (
+                  <>
+                    <p className="reward-pacts__done-line">
+                      <Check size={15} strokeWidth={3} aria-hidden="true" />
+                      <span>
+                        <strong>{acceptedPactDef.name}</strong> is now in your pack. Reward applied: {acceptedPactDef.rewardLabel}
+                      </span>
+                    </p>
+                    <p className="reward-pacts__done-burden">
+                      <span className="label">Lasting burden</span> {acceptedPactDef.burdenLabel}
+                    </p>
+                  </>
+                ) : (
+                  <p className="reward-pacts__done-line reward-pacts__done-line--declined">
+                    <span>
+                      <strong>Offer declined.</strong> No pact burden was added to this climb.
+                    </span>
+                  </p>
+                )}
+              </div>
+            )}
+          </section>
+        ) : null}
 
         {caughtDef && caughtInfo ? (
           <section className="reward-catch paper anim-rise" aria-label={`Caught ${caughtDef.name}`}>

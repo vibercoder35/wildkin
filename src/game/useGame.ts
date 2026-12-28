@@ -10,21 +10,27 @@ import {
   saveRuns,
 } from './save';
 import {
+  acceptPact,
   buyCard,
   buyRelic,
   catchAction,
   chooseEventOption,
   chooseRewardCard,
   chooseSummitBoonAction,
+  continueFromVictory,
   continueSummit,
   createRun,
+  declinePacts,
   endTurnAction,
   finalizeRun,
+  forgeRelic,
   leaveEvent,
+  leaveLandmark,
   leaveReward,
   leaveShop,
   playCardAction,
   resolveEnemyTurnAction,
+  resolveLandmarkAction,
   restHeal,
   restUpgrade,
   selectNode,
@@ -36,7 +42,15 @@ import { evaluateMilestones, getMilestoneDef } from './milestones';
 import { getTip } from './tips';
 import { recordSaveBackup, restoreSaveBackup } from './backups';
 import { getUtcDateKey } from './seed';
-import type { BondLevelUp, CombatEvent, GameSettings, MetaState, RunState, StartRunOptions } from './types';
+import type {
+  BondLevelUp,
+  CombatEvent,
+  GameSettings,
+  MetaState,
+  RunState,
+  StartRunOptions,
+  UpgradePathId,
+} from './types';
 import { MAX_RUN_SLOTS } from './types';
 
 export interface GameState {
@@ -75,16 +89,22 @@ export interface GameActions {
   catchMonster: () => GameResult;
   endTurn: () => GameResult;
   resolveEnemyTurn: () => GameResult;
+  continueFromVictory: () => GameResult;
   chooseReward: (cardId: string | null) => GameResult;
   leaveReward: () => GameResult;
+  acceptPact: (pactId: string) => GameResult;
+  declinePacts: () => GameResult;
   restHeal: () => GameResult;
-  restUpgrade: (cardUid: string) => GameResult;
+  restUpgrade: (cardUid: string, upgradePath?: UpgradePathId) => GameResult;
   chooseEventOption: (optionId: string) => GameResult;
   leaveEvent: () => GameResult;
   buyRelic: (relicId: string) => GameResult;
   buyCard: (cardId: string) => GameResult;
   shopRemoveCard: (cardUid: string) => GameResult;
+  forgeRelic: (recipeId: string) => GameResult;
   leaveShop: () => GameResult;
+  resolveLandmark: (optionId: string, cardUid?: string) => GameResult;
+  leaveLandmark: () => GameResult;
   chooseSummitBoon: (boonId: string) => GameResult;
   continueSummit: () => GameResult;
 }
@@ -429,16 +449,22 @@ export function useGame(): { state: GameState; actions: GameActions } {
     catchMonster: () => commit((run) => catchAction(run)),
     endTurn: () => commit((run) => endTurnAction(run)),
     resolveEnemyTurn: () => commit((run) => resolveEnemyTurnAction(run)),
+    continueFromVictory: () => commit((run) => continueFromVictory(run)),
     chooseReward: (cardId) => commit((run) => chooseRewardCard(run, cardId)),
     leaveReward: () => commit((run) => leaveReward(run)),
+    acceptPact: (pactId) => commit((run) => acceptPact(run, pactId)),
+    declinePacts: () => commit((run) => declinePacts(run)),
     restHeal: () => commit((run) => restHeal(run)),
-    restUpgrade: (cardUid) => commit((run) => restUpgrade(run, cardUid)),
+    restUpgrade: (cardUid, upgradePath) => commit((run) => restUpgrade(run, cardUid, upgradePath)),
     chooseEventOption: (optionId) => commit((run) => chooseEventOption(run, optionId)),
     leaveEvent: () => commit((run) => leaveEvent(run)),
     buyRelic: (relicId) => commit((run) => buyRelic(run, relicId)),
     buyCard: (cardId) => commit((run) => buyCard(run, cardId)),
     shopRemoveCard: (cardUid) => commit((run) => shopRemoveCard(run, cardUid)),
+    forgeRelic: (recipeId) => commit((run) => forgeRelic(run, recipeId)),
     leaveShop: () => commit((run) => leaveShop(run)),
+    resolveLandmark: (optionId, cardUid) => commit((run) => resolveLandmarkAction(run, optionId, cardUid)),
+    leaveLandmark: () => commit((run) => leaveLandmark(run)),
     chooseSummitBoon: (boonId) => commit((run) => chooseSummitBoonAction(run, boonId)),
     continueSummit: () => commit((run) => continueSummit(run)),
   };

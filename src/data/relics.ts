@@ -141,6 +141,89 @@ export const RELICS: Record<string, RelicDef> = {
     price: 140,
     effect: { type: 'maxHp', amount: 8 },
   },
+
+  /* ------------------------- Forged held items ------------------------- */
+  /* Made at a shop by fusing two base held items. Never sold in shops or dropped directly. */
+
+  cinder_crown: {
+    id: 'cinder_crown',
+    name: 'Cinder Crown',
+    description: 'Fire cards deal +4 damage. Whenever you apply Burn with a card, apply 3 more Burn.',
+    flavor: 'A circlet of banked coals that still remembers every flame it was forged from.',
+    rarity: 'rare',
+    price: 0,
+    effect: { type: 'elementDamage', element: 'fire', amount: 4 },
+    bonusEffects: [{ type: 'burnBonus', amount: 3 }],
+  },
+  tidal_bloom: {
+    id: 'tidal_bloom',
+    name: 'Tidal Bloom',
+    description: 'Water cards deal +4 damage. After each battle, heal 8 HP on every conscious party member.',
+    flavor: 'A pearl-white flower that opens after every storm and drips clean tidewater.',
+    rarity: 'rare',
+    price: 0,
+    effect: { type: 'elementDamage', element: 'water', amount: 4 },
+    bonusEffects: [{ type: 'postBattleHeal', amount: 8 }],
+  },
+  ironbark_heart: {
+    id: 'ironbark_heart',
+    name: 'Ironbark Heart',
+    description: 'Grass cards deal +4 damage. Start each battle with 10 Block.',
+    flavor: 'The knot at the center of an ancient oak, bound in moss and hard as a shield.',
+    rarity: 'rare',
+    price: 0,
+    effect: { type: 'elementDamage', element: 'grass', amount: 4 },
+    bonusEffects: [{ type: 'startBlock', amount: 10 }],
+  },
+  storm_lantern: {
+    id: 'storm_lantern',
+    name: 'Storm Lantern',
+    description: 'Electric cards deal +4 damage. Gain 1 extra Energy on turn 1 of each battle.',
+    flavor: 'A glass lantern caged in humming copper. It lights the way with the first crack of thunder.',
+    rarity: 'rare',
+    price: 0,
+    effect: { type: 'elementDamage', element: 'electric', amount: 4 },
+    bonusEffects: [{ type: 'turn1Energy', amount: 1 }],
+  },
+  hearth_pearl: {
+    id: 'hearth_pearl',
+    name: 'Hearth Pearl',
+    description: 'Rest sites heal 15% more max HP. Each party member gains +14 max HP and heals 14 HP when you take this.',
+    flavor: 'A warm pearl steeped in tea and heartwood, still glowing like a kitchen ember.',
+    rarity: 'rare',
+    price: 0,
+    effect: { type: 'restHealBonusPercent', amount: 15 },
+    bonusEffects: [{ type: 'maxHp', amount: 14 }],
+  },
 };
 
-export const RELIC_IDS: string[] = Object.keys(RELICS);
+/** Base held items that can appear in shops, rewards, events and Summit boons. */
+export const RELIC_IDS: string[] = [
+  'ember_charm',
+  'tide_locket',
+  'moss_clasp',
+  'storm_coil',
+  'storm_battery',
+  'dew_moss',
+  'bark_shield',
+  'keen_fang',
+  'slow_ember',
+  'swap_bell',
+  'field_notes',
+  'gilded_acorn',
+  'merchant_seal',
+  'hearth_tea',
+  'heartwood_core',
+];
+
+/** Held items made only by forging two base items at a shop. */
+export const FORGED_RELIC_IDS: string[] = [
+  'cinder_crown',
+  'tidal_bloom',
+  'ironbark_heart',
+  'storm_lantern',
+  'hearth_pearl',
+];
+
+/** Every held item, base and forged alike. */
+export const ALL_RELIC_IDS: string[] = [...RELIC_IDS, ...FORGED_RELIC_IDS];

@@ -22,8 +22,8 @@ export function HelpContent() {
         <p>
           Guide your party up the <strong>Verdant Spire</strong>, a branching path of 13 floors, to face{' '}
           <strong>Gloomstag</strong>, Warden of the Verdant Crown. Pick a path at each fork: wild battles,
-          trainer elites, rest sites, wandering shops and events all wait along the way. Defeat the Warden to
-          complete the base climb, then keep climbing into the Summit.
+          trainer elites, rest sites, wandering shops, events and rare landmarks all wait along the way. Defeat the
+          Warden to complete the base climb, then keep climbing into the Summit.
         </p>
         <p>
           Your climbs save after every action. You can keep up to <strong>3 saved climbs</strong> at once. A new run
@@ -203,20 +203,28 @@ export function HelpContent() {
         <h3>Between battles</h3>
         <div className="help-grid">
           <div className="help-card">
-            <strong>Rest sites</strong>
-            <p>Heal 30% max HP for the whole party (revives fainted allies), or upgrade one card in your deck. Oath II lowers this heal to 20%.</p>
+            <strong>Rest sites &amp; branching upgrades</strong>
+            <p>Heal 30% max HP for the whole party (revives fainted allies), or upgrade one card in your deck. Every card offers two upgrade paths: Classic and a distinct alternative with its own effect, text and sometimes cost. Both results are shown in full before you pick. Oath II lowers the heal to 20%.</p>
           </div>
           <div className="help-card">
-            <strong>Shops</strong>
-            <p>Spend gold on held items, new cards, and a one-time card removal service. The removal picker groups copies and supports the same filters and upgrade preview as your deck.</p>
+            <strong>Shops &amp; held-item forging</strong>
+            <p>Spend gold on held items, new cards, and a one-time card removal service. Once per run, you can also forge two owned base items into a stronger forged item (five recipes). Empty Paws disables held items and forging. The removal picker groups copies and supports the same filters and upgrade preview as your deck.</p>
+          </div>
+          <div className="help-card">
+            <strong>Rare landmarks</strong>
+            <p>Every map hides two different landmarks on middle floors. A <strong>Wildkin Nest</strong> lets you catch one of three wildkin, take +2 bond with each party species, or take gold. A <strong>Star Well</strong> trades gold or 15% active HP for party max HP, or heals the party for free. A <strong>Card Shrine</strong> duplicates a chosen card with its upgrade, or transforms it into a random card of the same rarity (starter and special cards become a random reward card).</p>
+          </div>
+          <div className="help-card">
+            <strong>Victory screen &amp; Spire Pacts</strong>
+            <p>Winning or catching a battle stops on a short victory screen. Press <strong>Gather spoils</strong> (or Enter/Space) to open the reward draft. After battles 2, 5, 8 and 11, two optional <strong>Spire Pacts</strong> may appear there. Accepting pays an immediate reward and adds a lasting burden for the rest of the climb; declining adds nothing. Leaving with an offer open counts as declining. Active burdens stack and show on the HUD and in the menu.</p>
           </div>
           <div className="help-card">
             <strong>Trainer elites</strong>
             <p>Tough single foes. Victory awards extra gold, a held item, and a rarer card choice.</p>
           </div>
           <div className="help-card">
-            <strong>Events</strong>
-            <p>Each choice has a real cost or reward. Some options open only for the right party, held item, floor, or earlier choice.</p>
+            <strong>Events &amp; story leads</strong>
+            <p>Each choice has a real cost or reward. Some options open only for the right party, held item, floor, or earlier choice. Story events form chains: the right choice opens a lead to a later chapter, shown on the map and in the run menu. Active leads come first at event stops, then unseen species encounters, new story starters and standard events. Inactive later chapters never appear.</p>
           </div>
         </div>
       </section>
@@ -248,7 +256,8 @@ export function HelpContent() {
         <p>
           Standard mystery events react to your run. Alongside the usual choices, extra options can appear when you
           own a wildkin of a certain species or element, hold a specific item, reach a later floor, or made a
-          particular choice at an earlier event. Gold costs stay visible but locked until you can pay them.
+          particular choice at an earlier event. Gold costs stay visible but locked until you can pay them. Five
+          multi-step story chains add 13 linked events; a story banner on the event screen shows the chain title and step.
         </p>
         <p>
           Each recruitable wild species also has a signature encounter tied to its home floors: floors 2–6 for the
@@ -397,9 +406,9 @@ export function HelpContent() {
           in full, including rules text and keyword tips, plus their bond level and Ascended look when unlocked.
         </p>
         <p>
-          The <strong>Cards</strong> and <strong>Held items</strong> tabs list all 50 cards and 15 relics with seen, owned,
-          and unknown states. Known cards show full rules text, and each card can be previewed with its upgrade cost and
-          upgraded text.
+          The <strong>Cards</strong> and <strong>Held items</strong> tabs list all 50 cards and 20 held items (15 base plus
+          5 forged) with seen, owned, and unknown states. Known cards show full rules text, and each card can be
+          previewed with its upgrade cost and upgraded text.
         </p>
         <p>
           The guide is for tracking only and does not change the rules beyond bond card upgrades and evolved looks. Its <strong>Records</strong> tab shows overall

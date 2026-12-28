@@ -16,7 +16,9 @@ import type {
   RelicEffect,
   RunState,
   StatusApplication,
+  UpgradePathId,
 } from './types';
+import { getAlternativeUpgrade } from './cardUpgrades';
 import { BASE_ENERGY, CAPTURE_THRESHOLD, HAND_SIZE } from './types';
 import { oathEnemyHpMultiplier, oathEnemyStartStrength } from './oath';
 import { challengeEliteHpMultiplier, challengeEnemyStartStrength } from './challenges';
@@ -84,7 +86,11 @@ export function getCardDef(cardId: string): CardDef {
   return def;
 }
 
-export function getCardStats(def: CardDef, upgraded: boolean): CardStats {
+export function getCardStats(def: CardDef, upgraded: boolean, upgradePath: UpgradePathId = 'a'): CardStats {
+  if (upgraded && upgradePath === 'b') {
+    const alt = getAlternativeUpgrade(def);
+    return { cost: alt.cost, effects: alt.effects, text: alt.text, name: alt.name };
+  }
   return {
     cost: upgraded ? def.upgradedCost ?? def.cost : def.cost,
     effects: upgraded ? def.upgradedEffects ?? def.effects : def.effects,
@@ -108,11 +114,18 @@ export function getRelicDef(relicId: string): RelicDef {
   return def;
 }
 
+/** All passive effects of a relic: its primary effect plus any forged bonuses. */
+export function relicEffects(def: RelicDef | undefined): RelicEffect[] {
+  if (!def) return [];
+  return [def.effect, ...(def.bonusEffects ?? [])];
+}
+
 export function relicAmount(run: Pick<RunState, 'relics'>, type: RelicEffect['type']): number {
   let total = 0;
   for (const id of run.relics) {
-    const def = RELICS[id];
-    if (def && def.effect.type === type) total += def.effect.amount;
+    for (const effect of relicEffects(RELICS[id])) {
+      if (effect.type === type) total += effect.amount;
+    }
   }
   return total;
 }
@@ -121,14 +134,15 @@ export function elementDamageBonus(run: Pick<RunState, 'relics'>, element: Eleme
   if (element === 'none') return 0;
   let total = 0;
   for (const id of run.relics) {
-    const effect = RELICS[id]?.effect;
-    if (effect && effect.type === 'elementDamage' && effect.element === element) total += effect.amount;
+    for (const effect of relicEffects(RELICS[id])) {
+      if (effect.type === 'elementDamage' && effect.element === element) total += effect.amount;
+    }
   }
   return total;
 }
 
 export function relicNames(run: Pick<RunState, 'relics'>, type: RelicEffect['type']): string[] {
-  return run.relics.filter((id) => RELICS[id]?.effect.type === type);
+  return run.relics.filter((id) => relicEffects(RELICS[id]).some((effect) => effect.type === type));
 }
 
 /* ---------------------------- Monsters ---------------------------- */

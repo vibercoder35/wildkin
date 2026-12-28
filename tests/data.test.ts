@@ -10,7 +10,7 @@ import {
   STARTER_IDS,
   TRAINER_NAMES,
 } from '../src/data/monsters';
-import { RELICS } from '../src/data/relics';
+import { ALL_RELIC_IDS, FORGED_RELIC_IDS, RELIC_IDS, RELICS } from '../src/data/relics';
 
 const RELIC_EFFECT_TYPES = new Set([
   'turn1Energy',
@@ -124,34 +124,65 @@ describe('card, relic, and event data', () => {
     }
   });
 
-  it('has 15 relics with valid effects and matching ids', () => {
+  it('has 15 base relics and 5 forged relics with valid effects and matching ids', () => {
     const entries = Object.entries(RELICS);
-    expect(entries).toHaveLength(15);
+    expect(entries).toHaveLength(20);
+    expect(RELIC_IDS).toHaveLength(15);
+    expect(FORGED_RELIC_IDS).toHaveLength(5);
+    expect(ALL_RELIC_IDS).toHaveLength(20);
+    expect([...RELIC_IDS, ...FORGED_RELIC_IDS]).toEqual(ALL_RELIC_IDS);
     for (const [key, relic] of entries) {
       expect(relic.id, `relic ${key} id mismatch`).toBe(key);
       expect(relic.name.length).toBeGreaterThan(0);
       expect(relic.description.length).toBeGreaterThan(0);
-      expect(relic.price).toBeGreaterThan(0);
       expect(RELIC_EFFECT_TYPES.has(relic.effect.type), `relic ${key} unknown effect ${relic.effect.type}`).toBe(true);
       expect(relic.flavor.length).toBeGreaterThan(0);
+      const forged = FORGED_RELIC_IDS.includes(key);
+      expect(forged, `relic ${key} forge status`).toBe(!RELIC_IDS.includes(key));
+      if (forged) {
+        expect(relic.price).toBe(0);
+        expect(relic.bonusEffects?.length ?? 0).toBeGreaterThan(0);
+      } else {
+        expect(relic.price).toBeGreaterThan(0);
+      }
+      for (const effect of relic.bonusEffects ?? []) {
+        expect(RELIC_EFFECT_TYPES.has(effect.type), `relic ${key} unknown bonus effect ${effect.type}`).toBe(true);
+      }
     }
     const restRelics = Object.values(RELICS).filter((relic) => relic.effect.type === 'restHealBonusPercent');
-    expect(restRelics.map((relic) => relic.id)).toEqual(['hearth_tea']);
+    expect(restRelics.map((relic) => relic.id)).toEqual(['hearth_tea', 'hearth_pearl']);
   });
 
-  it('has 13 events: 5 standard events and 8 species encounters, with complete reactive options', () => {
+  it('has 26 events: 5 standard, 8 species encounters and 13 story events, with complete reactive options', () => {
     const elements = new Set(['fire', 'water', 'grass', 'electric']);
     const wildIds = [...EARLY_WILD_IDS, ...LATE_WILD_IDS];
-    const standard = EVENTS.filter((event) => !event.speciesId);
+    const standard = EVENTS.filter((event) => !event.speciesId && !event.story);
     const encounters = EVENTS.filter((event) => event.speciesId);
+    const storyEvents = EVENTS.filter((event) => event.story);
 
-    expect(EVENTS).toHaveLength(13);
+    expect(EVENTS).toHaveLength(26);
     expect(new Set(EVENTS.map((event) => event.id)).size).toBe(EVENTS.length);
     expect(standard.map((event) => event.id).sort()).toEqual(
       ['whispering_spring', 'lost_satchel', 'mossy_shrine', 'wandering_merchant', 'ember_campfire'].sort(),
     );
     expect(encounters).toHaveLength(wildIds.length);
     expect(encounters.map((event) => event.speciesId).sort()).toEqual([...wildIds].sort());
+    expect(storyEvents).toHaveLength(13);
+    expect(new Set(storyEvents.map((event) => event.story?.chainId)).size).toBe(5);
+    for (const event of storyEvents) {
+      expect(event.story?.chainTitle.length).toBeGreaterThan(0);
+      expect(event.story?.step).toBeGreaterThanOrEqual(1);
+      expect(event.story?.totalSteps).toBeGreaterThanOrEqual(event.story?.step ?? 0);
+      if (event.story?.step === 1) {
+        expect(event.requiresChoice).toBeUndefined();
+      } else {
+        expect(event.requiresChoice, `story event ${event.id} needs requiresChoice`).toBeDefined();
+        const source = EVENTS.find((candidate) => candidate.id === event.requiresChoice?.eventId);
+        expect(source?.story?.chainId).toBe(event.story?.chainId);
+        expect(source?.story?.step).toBeLessThan(event.story?.step ?? 0);
+        expect(source?.options.some((option) => option.id === event.requiresChoice?.optionId)).toBe(true);
+      }
+    }
 
     for (const event of EVENTS) {
       expect(event.title.length).toBeGreaterThan(0);
@@ -190,7 +221,7 @@ describe('card, relic, and event data', () => {
         const ownUpgrade = event.options.find((option) => option.effects.upgradeCards?.speciesId === event.speciesId);
         expect(ownUpgrade, `event ${event.id} needs an upgrade option for ${event.speciesId}`).toBeDefined();
         expect(ownUpgrade?.effects.upgradeCards?.fallbackGold).toBeGreaterThan(0);
-      } else {
+      } else if (!event.story) {
         expect(event.minFloor, `standard event ${event.id} should not set an event floor window`).toBeUndefined();
         expect(event.maxFloor, `standard event ${event.id} should not set an event floor window`).toBeUndefined();
       }

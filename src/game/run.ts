@@ -49,6 +49,19 @@ import {
 } from './daily';
 import { getEnemyVariant, getSummitBoon, getSummitBoonChoices } from './summit';
 import { isSignatureCardBondUpgraded } from './progression';
+import { getUpgradeVariants } from './cardUpgrades';
+import { isStoryContinuation } from './stories';
+import {
+  PACT_IDS,
+  getPactDef,
+  pactBattleGoldMultiplier,
+  pactEnemyHpMultiplier,
+  pactEnemyStartStrength,
+  pactRestHealPenalty,
+  pactShopPriceMultiplier,
+} from './pacts';
+import { canForgeRecipe, getForgeRecipe, isForgeRecipeId } from './forging';
+import { createLandmarkVisit, resolveLandmarkOption } from './landmarks';
 import {
   applyRequestEvents,
   claimCompletedRequest,
@@ -87,15 +100,19 @@ import type {
   MysteryOption,
   NodeType,
   OathRecord,
+  PactOffer,
+  PactReward,
   Rarity,
   RewardState,
   RunLogEntry,
   RunState,
   SeedRecord,
   ShopStock,
+  SpirePactDef,
   StartRunOptions,
+  UpgradePathId,
 } from './types';
-import { ACT_ROWS, MAX_OATH, MAX_SUMMIT_LEG, SAVE_VERSION, STARTING_GOLD } from './types';
+import { ACT_ROWS, MAX_OATH, MAX_PACTS, MAX_SUMMIT_LEG, SAVE_VERSION, STARTING_GOLD } from './types';
 
 /* ----------------------------- Helpers ---------------------------- */
 
@@ -111,22 +128,36 @@ function markRelicSeen(run: RunState, relicId: string): void {
   if (!run.seenRelics.includes(relicId)) run.seenRelics.push(relicId);
 }
 
-function addCardToDeck(run: RunState, cardId: string, upgraded = false): CardInstance {
-  const instance: CardInstance = { uid: `c${run.nextUid}`, cardId, upgraded };
+function addCardToDeck(run: RunState, cardId: string, upgraded = false, upgradePath: UpgradePathId = 'a'): CardInstance {
+  const instance: CardInstance = {
+    uid: `c${run.nextUid}`,
+    cardId,
+    upgraded,
+    ...(upgraded && upgradePath === 'b' ? { upgradePath: 'b' as const } : {}),
+  };
   run.nextUid += 1;
   run.deck.push(instance);
   markCardSeen(run, cardId);
   return instance;
 }
 
-/** Build an enemy with all run modifiers (challenge, Daily rule, Summit variant). */
+/** Apply a chosen upgrade path to a card. Classic ('a') keeps the old upgraded shape. */
+function markCardUpgraded(card: CardInstance, path: UpgradePathId = 'a'): void {
+  card.upgraded = true;
+  if (path === 'b') card.upgradePath = 'b';
+  else delete card.upgradePath;
+}
+
+/** Build an enemy with all run modifiers (challenge, Daily rule, Summit variant, pacts). */
 function buildRunEnemy(run: RunState, kind: 'wild' | 'elite' | 'boss', floorRow: number, speciesId: string, trainerName?: string) {
-  return buildEnemy(kind, floorRow, speciesId, trainerName, run.oath, {
+  const enemy = buildEnemy(kind, floorRow, speciesId, trainerName, run.oath, {
     challengeId: run.challengeId,
-    dailyEnemyHpMultiplier: dailyEnemyHpMultiplier(run),
+    dailyEnemyHpMultiplier: dailyEnemyHpMultiplier(run) * pactEnemyHpMultiplier(run),
     variant: getEnemyVariant(run, speciesId, kind),
     assistDamageMult: assistEnemyDamageMultiplier(run.assists),
   });
+  enemy.strength += pactEnemyStartStrength(run);
+  return enemy;
 }
 
 function addMonster(run: RunState, speciesId: string, hpRatio = 1): MonsterInstance {
@@ -179,6 +210,10 @@ export function createRun(starterId: string, options: StartRunOptions = {}): Run
     summitBoons: [],
     pendingSummitBoon: false,
     eventChoices: {},
+    pacts: [],
+    forgedRelics: [],
+    forgeUsed: false,
+    landmarkVisit: null,
     rngState: mixSeed((seed ^ 0xa5a5a5a5) >>> 0),
     seenSpecies: [],
     caughtSpecies: [],
@@ -312,6 +347,13 @@ export function selectNode(run: RunState, nodeId: string): ActionResult {
       next.phase = 'shop';
       break;
     }
+    case 'nest':
+    case 'well':
+    case 'shrine': {
+      next.landmarkVisit = createLandmarkVisit(next, nodeId, node.type);
+      next.phase = 'landmark';
+      break;
+    }
   }
 
   return { run: next, events: [] };
@@ -389,7 +431,11 @@ function grantBattleRewards(run: RunState, events: CombatEvent[]): void {
   else baseGold = 60;
   const goldBonus = relicAmount(run, 'goldBonusPercent');
   const gold = Math.round(
-    baseGold * (1 + goldBonus / 100) * oathGoldMultiplier(run.oath ?? 0) * dailyGoldMultiplier(run),
+    baseGold *
+      (1 + goldBonus / 100) *
+      oathGoldMultiplier(run.oath ?? 0) *
+      dailyGoldMultiplier(run) *
+      pactBattleGoldMultiplier(run),
   );
   run.gold += gold;
   run.goldEarned += gold;
@@ -453,6 +499,7 @@ function grantBattleRewards(run: RunState, events: CombatEvent[]): void {
   }
 
   run.battlesWon += 1;
+  const pactOffer = rollPactOffer(run);
   run.reward = {
     nodeId: b.nodeId,
     nodeType,
@@ -464,8 +511,59 @@ function grantBattleRewards(run: RunState, events: CombatEvent[]): void {
     cardChoiceMade: false,
     chosenCardId: null,
     ...(requestResult ? { requestResult } : {}),
+    ...(pactOffer ? { pactOffer } : {}),
   };
-  run.phase = 'reward';
+  // Pause on a short victory screen before the reward draft opens.
+  run.phase = 'victory';
+}
+
+/** Unowned base held items a pact may grant right now, respecting the challenge. */
+function getPactRelicCandidates(run: RunState, rarities: readonly Rarity[]): string[] {
+  if (!challengeAllowsRelics(run)) return [];
+  const allowed = new Set(rarities);
+  return RELIC_IDS.filter((id) => {
+    const def = RELICS[id];
+    return Boolean(def && allowed.has(def.rarity) && !run.relics.includes(id));
+  });
+}
+
+/** True when a pact's immediate reward can be fully delivered right now. */
+function canDeliverPactReward(run: RunState, def: SpirePactDef): boolean {
+  switch (def.reward.type) {
+    case 'grantRelic':
+      return getPactRelicCandidates(run, def.reward.rarities).length > 0;
+    case 'upgradeRandomCards': {
+      const needed = Math.max(1, Math.floor(def.reward.count));
+      return run.deck.filter((card) => !card.upgraded).length >= needed;
+    }
+    default:
+      return true;
+  }
+}
+
+/** Offer pacts after battle 2, then every third battle while fewer than MAX_PACTS are active. */
+function rollPactOffer(run: RunState): PactOffer | undefined {
+  if (run.battlesWon < 2 || (run.battlesWon - 2) % 3 !== 0) return undefined;
+  const active = run.pacts ?? [];
+  if (active.length >= MAX_PACTS) return undefined;
+  const eligible = PACT_IDS.filter((id) => {
+    if (active.includes(id)) return false;
+    const def = getPactDef(id);
+    return def !== null && canDeliverPactReward(run, def);
+  });
+  if (eligible.length === 0) return undefined;
+  const ids = randomUniquePick(run, eligible, Math.min(2, eligible.length));
+  return { ids, resolved: false };
+}
+
+/** Dismiss the short victory screen and open the reward draft. */
+export function continueFromVictory(run: RunState): ActionResult {
+  if (run.phase !== 'victory' || !run.battle || run.battle.phase !== 'won' || !run.reward) {
+    return { run, events: [] };
+  }
+  const next = structuredClone(run);
+  next.phase = 'reward';
+  return { run: next, events: [] };
 }
 
 /** Advance requests from combat events, then resolve victory or defeat. */
@@ -503,6 +601,80 @@ export function resolveEnemyTurnAction(run: RunState): ActionResult {
 }
 
 /* ----------------------------- Reward ----------------------------- */
+
+function applyPactReward(run: RunState, reward: PactReward, events: CombatEvent[]): void {
+  switch (reward.type) {
+    case 'grantRelic': {
+      const unowned = getPactRelicCandidates(run, reward.rarities);
+      if (unowned.length > 0) {
+        const relicId = randomPick(run, unowned);
+        run.relics.push(relicId);
+        applyRelicPickup(run, relicId);
+        events.push({ type: 'relic', relicId, text: `Found ${getRelicDef(relicId).name}` });
+      } else {
+        run.gold += 40;
+        run.goldEarned += 40;
+      }
+      break;
+    }
+    case 'upgradeRandomCards': {
+      const candidates = run.deck.filter((card) => !card.upgraded);
+      const picks = randomUniquePick(run, candidates, Math.max(0, Math.floor(reward.count)));
+      for (const card of picks) markCardUpgraded(card, 'a');
+      break;
+    }
+    case 'gold': {
+      run.gold += reward.amount;
+      run.goldEarned += reward.amount;
+      break;
+    }
+    case 'maxHpGain': {
+      for (const member of run.party) {
+        member.maxHp += reward.amount;
+        member.hp = Math.min(member.maxHp, member.hp + reward.amount);
+      }
+      break;
+    }
+    case 'addRandomCard': {
+      const pool = REWARD_CARD_IDS.filter((id) => CARDS[id]?.rarity === reward.rarity);
+      if (pool.length > 0) {
+        const cardId = randomPick(run, pool);
+        addCardToDeck(run, cardId, isSignatureCardBondUpgraded(run, cardId));
+      }
+      break;
+    }
+  }
+}
+
+/** Accept one optional Spire Pact offered on the reward screen. */
+export function acceptPact(run: RunState, pactId: string): ActionResult {
+  if (run.phase !== 'reward' || !run.reward?.pactOffer || run.reward.pactOffer.resolved) {
+    return { run, events: [] };
+  }
+  const offer = run.reward.pactOffer;
+  if (!offer.ids.includes(pactId)) return { run, events: [] };
+  const def = getPactDef(pactId);
+  if (!def) return { run, events: [] };
+  const active = run.pacts ?? [];
+  if (active.includes(pactId) || active.length >= MAX_PACTS) return { run, events: [] };
+
+  const next = structuredClone(run);
+  const events: CombatEvent[] = [];
+  next.pacts = [...(next.pacts ?? []), pactId];
+  applyPactReward(next, def.reward, events);
+  next.reward!.pactOffer = { ...next.reward!.pactOffer!, resolved: true, acceptedId: pactId };
+  return { run: next, events };
+}
+
+/** Decline the current Spire Pact offer. */
+export function declinePacts(run: RunState): ActionResult {
+  if (run.phase !== 'reward' || !run.reward?.pactOffer || run.reward.pactOffer.resolved) {
+    return { run, events: [] };
+  }
+  const next = structuredClone(run);
+  next.reward!.pactOffer = { ...next.reward!.pactOffer!, resolved: true };
+  return { run: next, events: [] };
+}
 
 export function chooseRewardCard(run: RunState, cardId: string | null): ActionResult {
   if (run.phase !== 'reward' || !run.reward || run.reward.cardChoiceMade) return { run, events: [] };
@@ -544,9 +716,15 @@ export function leaveReward(run: RunState): ActionResult {
 /* ------------------------------ Rest ------------------------------ */
 
 export function getRestHealPercent(run: RunState): number {
-  return Math.min(
-    1,
-    oathRestHealBase(run.oath ?? 0) + relicAmount(run, 'restHealBonusPercent') / 100 + dailyRestHealBonus(run),
+  return Math.max(
+    0.05,
+    Math.min(
+      1,
+      oathRestHealBase(run.oath ?? 0) +
+        relicAmount(run, 'restHealBonusPercent') / 100 +
+        dailyRestHealBonus(run) -
+        pactRestHealPenalty(run),
+    ),
   );
 }
 
@@ -562,14 +740,15 @@ export function restHeal(run: RunState): ActionResult {
   return { run: next, events: [] };
 }
 
-export function restUpgrade(run: RunState, cardUid: string): ActionResult {
+export function restUpgrade(run: RunState, cardUid: string, upgradePath: UpgradePathId = 'a'): ActionResult {
   if (run.phase !== 'rest') return { run, events: [] };
+  if (upgradePath !== 'a' && upgradePath !== 'b') return { run, events: [] };
   const card = run.deck.find((c) => c.uid === cardUid);
   if (!card || card.upgraded) return { run, events: [] };
   const next = structuredClone(run);
   const target = next.deck.find((c) => c.uid === cardUid);
   if (!target) return { run, events: [] };
-  target.upgraded = true;
+  markCardUpgraded(target, upgradePath);
   completeNodeInternal(next);
   return { run: next, events: [] };
 }
@@ -586,7 +765,7 @@ const CARD_BASE_PRICES: Record<Rarity, number> = {
 
 export function getShopPrice(run: RunState, basePrice: number): number {
   const discount = relicAmount(run, 'shopDiscountPercent') + dailyShopDiscount(run) * 100;
-  return Math.max(1, Math.round(basePrice * (1 - discount / 100)));
+  return Math.max(1, Math.round(basePrice * (1 - discount / 100) * pactShopPriceMultiplier(run)));
 }
 
 export function getShopRelicPrice(run: RunState, relicId: string): number {
@@ -658,6 +837,28 @@ export function shopRemoveCard(run: RunState, cardUid: string): ActionResult {
   return { run: next, events: [] };
 }
 
+export function getForgeCheck(run: RunState, recipeId: string): { ok: boolean; reason?: string } {
+  if (!isForgeRecipeId(recipeId)) return { ok: false, reason: 'Unknown forge recipe' };
+  if (!challengeAllowsRelics(run)) return { ok: false, reason: 'Held items are disabled in this challenge' };
+  return canForgeRecipe(run, recipeId);
+}
+
+/** Forge two related held items into an evolved item; once per run at any shop. */
+export function forgeRelic(run: RunState, recipeId: string): ActionResult {
+  if (run.phase !== 'shop' || !run.shop) return { run, events: [] };
+  if (!getForgeCheck(run, recipeId).ok) return { run, events: [] };
+  const recipe = getForgeRecipe(recipeId);
+  if (!recipe) return { run, events: [] };
+  const next = structuredClone(run);
+  next.relics = next.relics.filter((id) => !recipe.ingredients.includes(id));
+  next.relics.push(recipe.resultRelicId);
+  next.forgedRelics = Array.from(new Set([...(next.forgedRelics ?? []), recipe.resultRelicId]));
+  next.forgeUsed = true;
+  applyRelicPickup(next, recipe.resultRelicId);
+  const def = getRelicDef(recipe.resultRelicId);
+  return { run: next, events: [{ type: 'relic', relicId: recipe.resultRelicId, text: `Forged ${def.name}` }] };
+}
+
 export function leaveShop(run: RunState): ActionResult {
   if (run.phase !== 'shop') return { run, events: [] };
   const next = structuredClone(run);
@@ -720,25 +921,34 @@ export function getEventOptionAvailable(run: RunState, optionOrGold?: MysteryOpt
 
 function eventEligible(run: RunState, eventDef: MysteryEventDef, floor: number): boolean {
   if (eventDef.speciesId && !ownsSpecies(run, eventDef.speciesId)) return false;
+  if (eventDef.requiresChoice && run.eventChoices?.[eventDef.requiresChoice.eventId] !== eventDef.requiresChoice.optionId) {
+    return false;
+  }
   if (eventDef.minFloor !== undefined && floor < eventDef.minFloor) return false;
   if (eventDef.maxFloor !== undefined && floor > eventDef.maxFloor) return false;
   return eventDef.options.some((option) => optionConditionMet(run, option, floor));
 }
 
 /**
- * Pick the event for an event node. Eligible unseen species encounters come first,
- * then unseen standard events, then repeats of standard events.
+ * Pick the event for an event node. Eligible active story leads come first,
+ * then unseen species encounters, then unseen story starters, then other unseen
+ * standard events, and finally repeats of standalone events.
  */
 function selectEventForNode(run: RunState, floor: number): MysteryEventDef {
   const unseen = EVENTS.filter((eventDef) => !run.seenEventIds.includes(eventDef.id));
   const eligibleUnseen = unseen.filter((eventDef) => eventEligible(run, eventDef, floor));
+  const leads = eligibleUnseen.filter((eventDef) => isStoryContinuation(eventDef));
+  if (leads.length > 0) return randomPick(run, leads);
   const speciesQuests = eligibleUnseen.filter((eventDef) => eventDef.speciesId);
   if (speciesQuests.length > 0) return randomPick(run, speciesQuests);
-  const standard = eligibleUnseen.filter((eventDef) => !eventDef.speciesId);
+  const storyStarters = eligibleUnseen.filter((eventDef) => eventDef.story && !eventDef.requiresChoice);
+  if (storyStarters.length > 0) return randomPick(run, storyStarters);
+  const standard = eligibleUnseen.filter((eventDef) => !eventDef.speciesId && !eventDef.story);
   if (standard.length > 0) return randomPick(run, standard);
   if (eligibleUnseen.length > 0) return randomPick(run, eligibleUnseen);
-  const seenEligible = EVENTS.filter((eventDef) => !eventDef.speciesId && run.seenEventIds.includes(eventDef.id));
-  const pool = seenEligible.length > 0 ? seenEligible : EVENTS.filter((eventDef) => !eventDef.speciesId);
+  const standalone = EVENTS.filter((eventDef) => !eventDef.speciesId && !eventDef.story);
+  const seenEligible = standalone.filter((eventDef) => run.seenEventIds.includes(eventDef.id));
+  const pool = seenEligible.length > 0 ? seenEligible : standalone;
   return randomPick(run, pool);
 }
 
@@ -769,7 +979,7 @@ function applyCardUpgradeEffect(next: RunState, spec: NonNullable<MysteryEffect[
   }
   const uids = new Set(picks.map((card) => card.uid));
   for (const card of next.deck) {
-    if (uids.has(card.uid)) card.upgraded = true;
+    if (uids.has(card.uid)) markCardUpgraded(card, 'a');
   }
 }
 
@@ -819,7 +1029,7 @@ export function chooseEventOption(run: RunState, optionId: string): ActionResult
     const picks = randomUniquePick(next, candidates, eff.upgradeRandomCards);
     const uids = new Set(picks.map((c) => c.uid));
     for (const c of next.deck) {
-      if (uids.has(c.uid)) c.upgraded = true;
+      if (uids.has(c.uid)) markCardUpgraded(c, 'a');
     }
   }
 
@@ -866,6 +1076,22 @@ export function leaveEvent(run: RunState): ActionResult {
   return { run: next, events: [] };
 }
 
+/* ---------------------------- Landmarks ---------------------------- */
+
+/** Resolve a choice at a rare map landmark (nest, well or shrine). */
+export function resolveLandmarkAction(run: RunState, optionId: string, cardUid?: string): ActionResult {
+  return resolveLandmarkOption(run, optionId, cardUid);
+}
+
+/** Leave a resolved landmark and return to the map. */
+export function leaveLandmark(run: RunState): ActionResult {
+  if (run.phase !== 'landmark' || !run.landmarkVisit?.resolved) return { run, events: [] };
+  const next = structuredClone(run);
+  next.landmarkVisit = null;
+  completeNodeInternal(next);
+  return { run: next, events: [] };
+}
+
 /* --------------------------- Node completion ---------------------- */
 
 function completeNodeInternal(next: RunState): void {
@@ -878,6 +1104,7 @@ function completeNodeInternal(next: RunState): void {
   next.reward = null;
   next.shop = null;
   next.eventVisit = null;
+  next.landmarkVisit = null;
 }
 
 /* --------------------------- Relic pickup ------------------------- */
@@ -886,10 +1113,13 @@ function applyRelicPickup(run: RunState, relicId: string): void {
   const def = RELICS[relicId];
   if (!def) return;
   markRelicSeen(run, relicId);
-  if (def.effect.type === 'maxHp' && def.effect.amount > 0) {
-    for (const m of run.party) {
-      m.maxHp += def.effect.amount;
-      m.hp = Math.min(m.maxHp, m.hp + def.effect.amount);
+  const effects = [def.effect, ...(def.bonusEffects ?? [])];
+  for (const effect of effects) {
+    if (effect.type === 'maxHp' && effect.amount > 0) {
+      for (const m of run.party) {
+        m.maxHp += effect.amount;
+        m.hp = Math.min(m.maxHp, m.hp + effect.amount);
+      }
     }
   }
 }
@@ -1183,6 +1413,7 @@ export function continueSummit(run: RunState): ActionResult {
   next.reward = null;
   next.shop = null;
   next.eventVisit = null;
+  next.landmarkVisit = null;
   next.shops = {};
   next.endedAt = undefined;
   next.score = undefined;
@@ -1230,10 +1461,7 @@ export function chooseSummitBoonAction(run: RunState, boonId: string): ActionRes
     case 'upgradeRandomCards': {
       const candidates = next.deck.filter((card) => !card.upgraded);
       const picks = randomUniquePick(next, candidates, effect.count);
-      const uids = new Set(picks.map((card) => card.uid));
-      for (const card of next.deck) {
-        if (uids.has(card.uid)) card.upgraded = true;
-      }
+      for (const card of picks) markCardUpgraded(card, 'a');
       break;
     }
     case 'randomRelic': {
@@ -1261,12 +1489,42 @@ export function canAbandon(run: RunState | null): boolean {
   return Boolean(run && run.phase !== 'won' && run.phase !== 'lost');
 }
 
-/** Upgrade preview helper for UI lists. */
-export function previewUpgrade(run: RunState, card: CardInstance): { before: string; after: string; beforeCost: number; afterCost: number; name: string } {
+export interface UpgradePreviewOption {
+  path: UpgradePathId;
+  label: string;
+  summary: string;
+  name: string;
+  before: string;
+  after: string;
+  beforeCost: number;
+  afterCost: number;
+}
+
+export interface UpgradePreview extends UpgradePreviewOption {
+  paths: UpgradePreviewOption[];
+}
+
+/** Upgrade preview helper for UI lists; includes both branching paths. */
+export function previewUpgrade(
+  run: RunState,
+  card: CardInstance,
+  path: UpgradePathId = 'a',
+): UpgradePreview {
   const def: CardDef = getCardDef(card.cardId);
   const before = getCardStats(def, false);
-  const after = getCardStats(def, true);
-  return { before: before.text, after: after.text, beforeCost: before.cost, afterCost: after.cost, name: def.name };
+  const variants = getUpgradeVariants(def);
+  const paths: UpgradePreviewOption[] = variants.map((variant) => ({
+    path: variant.path,
+    label: variant.label,
+    summary: variant.summary,
+    name: def.name,
+    before: before.text,
+    after: variant.text,
+    beforeCost: before.cost,
+    afterCost: variant.cost,
+  }));
+  const chosen = paths.find((item) => item.path === path) ?? paths[0];
+  return { ...chosen, paths };
 }
 
 export { getCardDef, getMonsterDef, getRelicDef };
