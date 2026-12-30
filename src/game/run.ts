@@ -120,6 +120,7 @@ import type {
   OathRecord,
   PactOffer,
   PactReward,
+  PactRewardGain,
   Rarity,
   RewardState,
   RunLogEntry,
@@ -685,7 +686,8 @@ export function resolveEnemyTurnAction(run: RunState): ActionResult {
 
 /* ----------------------------- Reward ----------------------------- */
 
-function applyPactReward(run: RunState, reward: PactReward, events: CombatEvent[]): void {
+/** Apply a pact reward and return the exact items it delivered. */
+function applyPactReward(run: RunState, reward: PactReward, events: CombatEvent[]): PactRewardGain {
   switch (reward.type) {
     case 'grantRelic': {
       const unowned = getPactRelicCandidates(run, reward.rarities);
@@ -694,37 +696,38 @@ function applyPactReward(run: RunState, reward: PactReward, events: CombatEvent[
         run.relics.push(relicId);
         applyRelicPickup(run, relicId);
         events.push({ type: 'relic', relicId, text: `Found ${getRelicDef(relicId).name}` });
-      } else {
-        run.gold += 40;
-        run.goldEarned += 40;
+        return { relicId };
       }
-      break;
+      run.gold += 40;
+      run.goldEarned += 40;
+      return { amount: 40 };
     }
     case 'upgradeRandomCards': {
       const candidates = run.deck.filter((card) => !card.upgraded);
       const picks = randomUniquePick(run, candidates, Math.max(0, Math.floor(reward.count)));
       for (const card of picks) markCardUpgraded(card, 'a');
-      break;
+      return { upgradedCardUids: picks.map((card) => card.uid) };
     }
     case 'gold': {
       run.gold += reward.amount;
       run.goldEarned += reward.amount;
-      break;
+      return { amount: reward.amount };
     }
     case 'maxHpGain': {
       for (const member of run.party) {
         member.maxHp += reward.amount;
         member.hp = Math.min(member.maxHp, member.hp + reward.amount);
       }
-      break;
+      return { amount: reward.amount };
     }
     case 'addRandomCard': {
       const pool = REWARD_CARD_IDS.filter((id) => CARDS[id]?.rarity === reward.rarity);
       if (pool.length > 0) {
         const cardId = randomPick(run, pool);
-        addCardToDeck(run, cardId, isSignatureCardBondUpgraded(run, cardId));
+        const card = addCardToDeck(run, cardId, isSignatureCardBondUpgraded(run, cardId));
+        return { cardUid: card.uid };
       }
-      break;
+      return {};
     }
   }
 }
@@ -744,8 +747,8 @@ export function acceptPact(run: RunState, pactId: string): ActionResult {
   const next = structuredClone(run);
   const events: CombatEvent[] = [];
   next.pacts = [...(next.pacts ?? []), pactId];
-  applyPactReward(next, def.reward, events);
-  next.reward!.pactOffer = { ...next.reward!.pactOffer!, resolved: true, acceptedId: pactId };
+  const gain = applyPactReward(next, def.reward, events);
+  next.reward!.pactOffer = { ...next.reward!.pactOffer!, resolved: true, acceptedId: pactId, gain };
   return { run: next, events };
 }
 

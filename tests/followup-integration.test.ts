@@ -177,32 +177,111 @@ describe('Spire Pact run integration', () => {
     const accepted = acceptPact(rewardRun, pactId).run;
 
     expect(accepted.pacts).toEqual([pactId]);
-    expect(accepted.reward?.pactOffer).toEqual({ ids: offer!.ids, resolved: true, acceptedId: pactId });
+    expect(accepted.reward?.pactOffer).toMatchObject({ ids: offer!.ids, resolved: true, acceptedId: pactId });
+    const gain = accepted.reward?.pactOffer?.gain;
+    expect(gain).toBeDefined();
     switch (def.reward.type) {
       case 'grantRelic':
         expect(accepted.relics.length).toBeGreaterThan(before.relics.length);
+        expect(accepted.relics).toContain(gain?.relicId);
         break;
       case 'upgradeRandomCards':
         expect(accepted.deck.filter((card) => card.upgraded).length).toBeGreaterThan(
           before.deck.filter((card) => card.upgraded).length,
         );
+        expect(gain?.upgradedCardUids).toHaveLength(2);
+        for (const uid of gain?.upgradedCardUids ?? []) {
+          expect(accepted.deck.find((card) => card.uid === uid)?.upgraded).toBe(true);
+        }
         break;
       case 'gold':
         expect(accepted.gold).toBeGreaterThanOrEqual(before.gold + def.reward.amount);
+        expect(gain?.amount).toBe(def.reward.amount);
         break;
       case 'maxHpGain':
         for (let i = 0; i < before.party.length; i += 1) {
           expect(accepted.party[i].maxHp).toBeGreaterThanOrEqual(before.party[i].maxHp + def.reward.amount);
         }
+        expect(gain?.amount).toBe(def.reward.amount);
         break;
-      case 'addRandomCard':
+      case 'addRandomCard': {
         expect(accepted.deck.length).toBe(before.deck.length + 1);
+        const added = accepted.deck.find((card) => card.uid === gain?.cardUid);
+        expect(added).toBeDefined();
+        expect(CARDS[added!.cardId].rarity).toBe(def.reward.rarity);
         break;
+      }
     }
     expect(acceptPact(accepted, pactId).run).toBe(accepted);
 
     const picked = chooseRewardCard(accepted, null).run;
     expect(leaveReward(picked).run.phase).toBe('map');
+  });
+
+  it('records the exact reward gained for every pact and keeps it in the save', () => {
+    for (const pactId of PACT_IDS) {
+      const won = winRealBattle(111, 1);
+      const rewardRun = continueFromVictory(won).run;
+      rewardRun.reward!.pactOffer = { ids: [pactId], resolved: false };
+      const before = structuredClone(rewardRun);
+      const def = getPactDef(pactId)!;
+      const accepted = acceptPact(rewardRun, pactId).run;
+      const gain = accepted.reward?.pactOffer?.gain;
+      expect(gain).toBeDefined();
+
+      switch (def.reward.type) {
+        case 'grantRelic': {
+          expect(gain?.relicId).toBeTruthy();
+          expect(accepted.relics).toContain(gain?.relicId);
+          expect(before.relics).not.toContain(gain?.relicId);
+          break;
+        }
+        case 'upgradeRandomCards': {
+          const uids = gain?.upgradedCardUids ?? [];
+          expect(uids).toHaveLength(def.reward.count);
+          for (const uid of uids) {
+            expect(before.deck.find((card) => card.uid === uid)?.upgraded).toBe(false);
+            expect(accepted.deck.find((card) => card.uid === uid)?.upgraded).toBe(true);
+          }
+          break;
+        }
+        case 'gold':
+          expect(gain?.amount).toBe(def.reward.amount);
+          expect(accepted.gold).toBe(before.gold + def.reward.amount);
+          break;
+        case 'maxHpGain':
+          expect(gain?.amount).toBe(def.reward.amount);
+          break;
+        case 'addRandomCard': {
+          const added = accepted.deck.find((card) => card.uid === gain?.cardUid);
+          expect(added).toBeDefined();
+          expect(CARDS[added!.cardId].rarity).toBe(def.reward.rarity);
+          expect(accepted.deck.length).toBe(before.deck.length + 1);
+          break;
+        }
+      }
+
+      // The exact reward survives a save round-trip, and older resolved offers still load.
+      expect(migrateRun(structuredClone(accepted))).toEqual(accepted);
+      const oldSave = structuredClone(accepted);
+      delete oldSave.reward!.pactOffer!.gain;
+      expect(migrateRun(oldSave)).toEqual(oldSave);
+    }
+
+    // Damaged or mismatched reward details are rejected.
+    const won = winRealBattle(111, 1);
+    const rewardRun = continueFromVictory(won).run;
+    rewardRun.reward!.pactOffer = { ids: ['long_shadow'], resolved: false };
+    const accepted = acceptPact(rewardRun, 'long_shadow').run;
+    const missingCard = structuredClone(accepted);
+    missingCard.reward!.pactOffer!.gain = { cardUid: 'missing-card' };
+    expect(migrateRun(missingCard)).toBeNull();
+    const badAmount = structuredClone(accepted);
+    badAmount.reward!.pactOffer!.gain = { amount: -1 };
+    expect(migrateRun(badAmount)).toBeNull();
+    const gainWithoutAccept = structuredClone(rewardRun);
+    gainWithoutAccept.reward!.pactOffer = { ids: ['long_shadow'], resolved: true, gain: { amount: 5 } };
+    expect(migrateRun(gainWithoutAccept)).toBeNull();
   });
 
   it('never offers a pact whose reward cannot be delivered right now', () => {

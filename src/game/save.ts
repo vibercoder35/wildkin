@@ -694,6 +694,23 @@ function isPactOffer(value: unknown): boolean {
     if (typeof value.acceptedId !== 'string' || !(value.ids as string[]).includes(value.acceptedId)) return false;
     if (!value.resolved) return false;
   }
+  if (value.gain !== undefined) {
+    if (value.acceptedId === undefined || !isRecord(value.gain)) return false;
+    const gain = value.gain;
+    if (gain.amount !== undefined && (!isFiniteNumber(gain.amount) || gain.amount <= 0)) return false;
+    if (gain.relicId !== undefined && !isRelicId(gain.relicId)) return false;
+    if (gain.cardUid !== undefined && !isNonEmptyString(gain.cardUid)) return false;
+    if (gain.upgradedCardUids !== undefined) {
+      if (
+        !Array.isArray(gain.upgradedCardUids) ||
+        gain.upgradedCardUids.length > 5 ||
+        !gain.upgradedCardUids.every(isNonEmptyString) ||
+        new Set(gain.upgradedCardUids as string[]).size !== gain.upgradedCardUids.length
+      ) {
+        return false;
+      }
+    }
+  }
   return true;
 }
 
@@ -941,6 +958,17 @@ function validateRun(run: Record<string, unknown>): boolean {
     const acceptedId = typeof offer.acceptedId === 'string' ? offer.acceptedId : null;
     if (acceptedId !== null && !activePacts.includes(acceptedId)) return false;
     if ((offer.ids as string[]).some((id) => id !== acceptedId && activePacts.includes(id))) return false;
+    const gain = isRecord(offer.gain) ? offer.gain : null;
+    if (gain) {
+      if (typeof gain.relicId === 'string' && !ownedRelics.includes(gain.relicId)) return false;
+      if (typeof gain.cardUid === 'string' && !deckUids.has(gain.cardUid)) return false;
+      if (
+        Array.isArray(gain.upgradedCardUids) &&
+        !(gain.upgradedCardUids as string[]).every((uid) => deckUids.has(uid))
+      ) {
+        return false;
+      }
+    }
   }
 
   return true;

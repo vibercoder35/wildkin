@@ -591,10 +591,24 @@ export interface EnemyIntentPreview {
 
 /* ------------------------ Rewards / Shop -------------------------- */
 
+/** Exact reward delivered when a pact is accepted, so the result can name it. */
+export interface PactRewardGain {
+  /** Gold or max HP amount for flat rewards. */
+  amount?: number;
+  /** Relic granted by the pact. */
+  relicId?: string;
+  /** Deck card added by the pact. */
+  cardUid?: string;
+  /** Deck cards upgraded by the pact. */
+  upgradedCardUids?: string[];
+}
+
 export interface PactOffer {
   ids: string[];
   resolved: boolean;
   acceptedId?: string;
+  /** Exact reward from the accepted pact. Missing in older saves. */
+  gain?: PactRewardGain;
 }
 
 export interface RewardState {

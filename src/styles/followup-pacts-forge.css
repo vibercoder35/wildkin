@@ -236,6 +236,26 @@
   color: rgba(245, 234, 208, 0.68);
 }
 
+.reward-pacts__done-reward {
+  padding: 7px 9px;
+  border-radius: 11px;
+  border: 1px solid rgba(159, 224, 141, 0.28);
+  background: rgba(159, 224, 141, 0.09);
+  font-size: 0.76rem;
+  line-height: 1.4;
+  font-weight: 600;
+  color: #e9f8e2;
+}
+
+.reward-pacts__done-reward .label {
+  margin-right: 4px;
+  color: #a9e596;
+}
+
+.reward-pacts__done-reward strong {
+  color: #fff7e4;
+}
+
 .reward-pacts__done-burden {
   padding: 7px 9px;
   border-radius: 11px;

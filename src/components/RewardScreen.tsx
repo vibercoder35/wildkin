@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { ArrowRight, Check, Coins, Heart, PawPrint, Sparkles } from 'lucide-react';
 import { sfx } from '../audio/sound';
 import { ElementIcon } from '../art/ElementIcon';
 import { MonsterArt } from '../art/MonsterArt';
 import { RelicArt } from '../art/RelicArt';
+import { CARDS } from '../data/cards';
 import { MONSTERS } from '../data/monsters';
 import { RELICS } from '../data/relics';
-import { getCardDef, getMonsterDef, getRelicDef, ELEMENT_INFO } from '../game/rules';
+import { getCardDef, getCardStats, getMonsterDef, getRelicDef, ELEMENT_INFO } from '../game/rules';
 import {
   BOND_CARD_LEVEL,
   BOND_EVOLVED_LEVEL,
@@ -78,6 +79,81 @@ export function RewardScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
     ? pactOffer.ids.map((id) => getPactDef(id)).filter((pact): pact is NonNullable<typeof pact> => pact !== null)
     : [];
   const acceptedPactDef = pactOffer?.acceptedId ? getPactDef(pactOffer.acceptedId) : null;
+  /* Name the exact reward the accepted pact delivered, not its generic label. */
+  const pactGain = ((): ReactNode => {
+    if (!acceptedPactDef) return null;
+    const reward = acceptedPactDef.reward;
+    const gain = pactOffer?.gain;
+    const cardNameForUid = (uid: string | undefined): string | null => {
+      if (!uid) return null;
+      const card = run.deck.find((item) => item.uid === uid);
+      const def = card ? CARDS[card.cardId] : undefined;
+      if (!card || !def) return null;
+      return getCardStats(def, card.upgraded, card.upgradePath ?? 'a').name;
+    };
+    switch (reward.type) {
+      case 'grantRelic': {
+        const relicDef = gain?.relicId ? RELICS[gain.relicId] : null;
+        if (relicDef) {
+          return (
+            <>
+              Held item gained: <strong>{relicDef.name}</strong>.
+            </>
+          );
+        }
+        break;
+      }
+      case 'addRandomCard': {
+        const name = cardNameForUid(gain?.cardUid);
+        if (name) {
+          const rarity = reward.rarity.charAt(0).toUpperCase() + reward.rarity.slice(1);
+          return (
+            <>
+              {rarity} card added to your deck: <strong>{name}</strong>.
+            </>
+          );
+        }
+        break;
+      }
+      case 'upgradeRandomCards': {
+        const names = (gain?.upgradedCardUids ?? [])
+          .map(cardNameForUid)
+          .filter((name): name is string => name !== null);
+        if (names.length > 0) {
+          return (
+            <>
+              {names.length === 1 ? 'Card upgraded: ' : 'Cards upgraded: '}
+              {names.map((name, index) => (
+                <span key={`${index}-${name}`}>
+                  {index > 0 ? ', ' : ''}
+                  <strong>{name}</strong>
+                </span>
+              ))}
+              .
+            </>
+          );
+        }
+        break;
+      }
+      case 'gold': {
+        const amount = gain?.amount ?? reward.amount;
+        return (
+          <>
+            Gained <strong>{amount} gold</strong>.
+          </>
+        );
+      }
+      case 'maxHpGain': {
+        const amount = gain?.amount ?? reward.amount;
+        return (
+          <>
+            Every party member gained <strong>+{amount} max HP</strong> and healed {amount} HP.
+          </>
+        );
+      }
+    }
+    return acceptedPactDef.rewardLabel;
+  })();
 
   /* ---- Visible bond growth and Wildkin requests ---- */
   const bondLevelUps = (run.bondLevelUps ?? []).filter((entry) => isBondableSpecies(entry.speciesId));
@@ -350,8 +426,11 @@ export function RewardScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
                     <p className="reward-pacts__done-line">
                       <Check size={15} strokeWidth={3} aria-hidden="true" />
                       <span>
-                        <strong>{acceptedPactDef.name}</strong> is now in your pack. Reward applied: {acceptedPactDef.rewardLabel}
+                        <strong>{acceptedPactDef.name}</strong> is now in your pack.
                       </span>
+                    </p>
+                    <p className="reward-pacts__done-reward">
+                      <span className="label">Reward received</span> {pactGain}
                     </p>
                     <p className="reward-pacts__done-burden">
                       <span className="label">Lasting burden</span> {acceptedPactDef.burdenLabel}
