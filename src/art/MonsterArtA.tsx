@@ -1,5 +1,5 @@
 import type { FC } from 'react';
-import type { MonsterArtProps } from './types';
+import type { EvolvedArtProps, MonsterArtProps } from './types';
 
 const INK = '#13251f';
 
@@ -229,6 +229,19 @@ const Emberkit: FC<MonsterArtProps> = ({ className }) => (
     <circle cx="58" cy="164" r="1.5" fill="#FFF4C2" opacity="0.8" />
     <circle cx="182" cy="44" r="4" fill="url(#emberkit-ember)" />
     <circle cx="48" cy="132" r="2.6" fill="url(#emberkit-ember)" />
+
+    {/* shading, texture and fire tell */}
+    <path d="M94 190C108 201 142 203 158 188C158 200 144 208 124 208C108 208 98 201 94 190Z" fill="#0b1f19" opacity="0.16" />
+    <path d="M84 100C86 74 104 62 124 60C106 68 94 82 92 102Z" fill="#fff6dc" opacity="0.22" />
+    <path d="M146 84C152 78 160 76 166 80M152 94C158 90 164 90 168 92" fill="none" stroke={INK} strokeWidth="2.4" strokeLinecap="round" opacity="0.28" />
+    <path d="M98 166C100 172 100 178 98 182M104 168C106 174 106 180 104 184M142 166C144 172 144 178 142 182M148 170C150 176 150 182 148 186" fill="none" stroke={INK} strokeWidth="2.4" strokeLinecap="round" opacity="0.26" />
+    <path d="M138 131C146 129 155 128 164 128C166 132 163 137 158 137C151 136 144 134 138 133Z" fill="#ffd05a" opacity="0.25" />
+    <circle cx="107" cy="100" r="6" fill="#ffd76a" opacity="0.3" />
+    <circle cx="143" cy="100" r="6" fill="#ffd76a" opacity="0.3" />
+    <circle cx="109" cy="99" r="1.7" fill="#fff3b0" opacity="0.9" />
+    <circle cx="145" cy="99" r="1.7" fill="#fff3b0" opacity="0.9" />
+    <path d="M166 132C174 126 184 128 186 136C187 141 182 144 178 141" fill="none" stroke="#ffb347" strokeWidth="3.2" strokeLinecap="round" opacity="0.75" />
+    <circle cx="189" cy="130" r="2.4" fill="#ffd76a" opacity="0.85" />
   </svg>
 );
 
@@ -276,6 +289,7 @@ const Tidepaw: FC<MonsterArtProps> = ({ className }) => (
 
     <ellipse cx="122" cy="214" rx="82" ry="13" fill="#071713" opacity="0.24" />
 
+    <g transform="rotate(-5 142 190)">
     {/* wavy tail */}
     <path
       d="M142 176C168 188 200 178 206 156C208 146 200 138 208 126C220 136 226 152 219 170C210 192 174 203 140 194Z"
@@ -294,6 +308,7 @@ const Tidepaw: FC<MonsterArtProps> = ({ className }) => (
     <path d="M203 135C209 129 216 126 222 126" fill="none" stroke="#E8FDFF" strokeWidth="2.5" strokeLinecap="round" opacity="0.85" />
     <path d="M165 185C185 185 199 177 205 163" fill="none" stroke="#BFF2F7" strokeWidth="3" strokeLinecap="round" opacity="0.75" />
     <path d="M180 193C196 190 209 180 213 167" fill="none" stroke="#BFF2F7" strokeWidth="2.5" strokeLinecap="round" opacity="0.55" />
+    </g>
 
     {/* body */}
     <path
@@ -347,6 +362,10 @@ const Tidepaw: FC<MonsterArtProps> = ({ className }) => (
     <ellipse cx="156" cy="178" rx="10" ry="8" fill="url(#tidepaw-belly)" stroke={INK} strokeWidth="3.5" />
     <path d="M83 179L86 183M90 178L91 183M152 178L153 183M159 177L157 182" stroke={INK} strokeWidth="2.2" strokeLinecap="round" />
 
+    {/* shading and texture */}
+    <path d="M96 192C110 203 142 204 160 190C158 201 144 208 122 208C106 208 98 201 96 192Z" fill="#0b1f19" opacity="0.15" />
+    <path d="M84 160C88 164 90 170 88 176M154 158C150 162 148 168 150 174M108 190C114 188 120 188 126 190" fill="none" stroke={INK} strokeWidth="2.4" strokeLinecap="round" opacity="0.28" />
+
     {/* ears */}
     <path
       d="M78 74C68 58 76 44 92 48C102 52 104 64 98 74Z"
@@ -365,6 +384,7 @@ const Tidepaw: FC<MonsterArtProps> = ({ className }) => (
     />
     <path d="M154 64C152 54 160 46 168 48C174 52 174 60 170 68Z" fill="#F1B48F" />
 
+    <g transform="rotate(-7 122 148)">
     {/* head + droplet tuft */}
     <path
       d="M70 100C68 70 92 54 122 56C154 54 176 74 174 102C174 130 152 146 122 146C92 146 72 128 70 100Z"
@@ -415,6 +435,14 @@ const Tidepaw: FC<MonsterArtProps> = ({ className }) => (
     <circle cx="145" cy="93" r="2" fill="#E1B77D" />
     <path d="M102 128L72 121M101 133L69 133M102 138L74 146" fill="none" stroke={INK} strokeWidth="2.5" strokeLinecap="round" />
     <path d="M146 128L176 121M147 133L179 133M146 138L174 146" fill="none" stroke={INK} strokeWidth="2.5" strokeLinecap="round" />
+    <path d="M84 92C88 74 104 64 122 62C106 68 96 80 94 98Z" fill="#fff6dc" opacity="0.22" />
+    <circle cx="106" cy="107" r="7" fill="#9fe4ff" opacity="0.3" />
+    <circle cx="140" cy="107" r="7" fill="#9fe4ff" opacity="0.3" />
+    <circle cx="104" cy="102" r="1.8" fill="#e8fbff" opacity="0.95" />
+    <circle cx="138" cy="102" r="1.8" fill="#e8fbff" opacity="0.95" />
+    <path d="M162 90C168 84 176 86 178 92C172 96 164 94 162 90Z" fill="#9fe4ff" stroke={INK} strokeWidth="2.6" strokeLinejoin="round" />
+    <circle cx="184" cy="82" r="3" fill="#8fe1f5" opacity="0.9" />
+    </g>
 
     {/* shell + pearl charm */}
     <path d="M100 140C112 153 134 153 146 140" fill="none" stroke="#C7893F" strokeWidth="4" strokeLinecap="round" />
@@ -553,7 +581,12 @@ const Mossling: FC<MonsterArtProps> = ({ className }) => (
       stroke={INK}
       strokeWidth="4.5"
       strokeLinejoin="round"
+      transform="rotate(-22 156 160)"
     />
+
+    {/* shading and texture */}
+    <path d="M90 196C104 206 142 206 160 192C156 203 142 209 122 209C104 209 96 203 90 196Z" fill="#0b1f19" opacity="0.15" />
+    <path d="M86 162C88 168 88 174 86 179M93 164C95 170 95 176 93 182M154 162C152 168 152 174 154 179M147 164C145 170 145 176 147 182" fill="none" stroke={INK} strokeWidth="2.4" strokeLinecap="round" opacity="0.28" />
 
     {/* leaf ears */}
     <path
@@ -573,6 +606,7 @@ const Mossling: FC<MonsterArtProps> = ({ className }) => (
     />
     <path d="M168 112C178 106 188 98 194 90" fill="none" stroke="#DDF3AD" strokeWidth="2.8" strokeLinecap="round" opacity="0.7" />
 
+    <g transform="rotate(-6 122 102)">
     {/* head sprout */}
     <path
       d="M116 102C112 84 114 64 120 48C126 62 129 84 128 100Z"
@@ -611,6 +645,14 @@ const Mossling: FC<MonsterArtProps> = ({ className }) => (
     <circle cx="133" cy="52" r="2" fill="#E8FFFF" opacity="0.85" />
     <Sparkle x={152} y={36} s={0.55} fill="#FFF3B8" />
     <Sparkle x={98} y={40} s={0.45} fill="#FFF3B8" />
+    <g transform="translate(84 33) scale(0.72)">
+      <path d="M0 0C-8 -8 -8 -20 0 -26C8 -20 8 -8 0 0Z" fill="#f6a6b8" stroke={INK} strokeWidth="3.2" strokeLinejoin="round" />
+      <path d="M0 0C8 -8 20 -8 26 0C20 8 8 8 0 0Z" fill="#f9c1cf" stroke={INK} strokeWidth="3.2" strokeLinejoin="round" />
+      <path d="M0 0C8 8 8 20 0 26C-8 20 -8 8 0 0Z" fill="#f6a6b8" stroke={INK} strokeWidth="3.2" strokeLinejoin="round" />
+      <path d="M0 0C-8 8 -20 8 -26 0C-20 -8 -8 -8 0 0Z" fill="#f9c1cf" stroke={INK} strokeWidth="3.2" strokeLinejoin="round" />
+      <circle cx="0" cy="0" r="6" fill="#ffd76a" stroke={INK} strokeWidth="3" />
+    </g>
+    </g>
 
     {/* face */}
     <ellipse cx="98" cy="146" rx="11.5" ry="14" fill={INK} />
@@ -652,6 +694,15 @@ const Mossling: FC<MonsterArtProps> = ({ className }) => (
     <Sparkle x={190} y={104} s={0.55} fill="#F4F8C8" />
     <Sparkle x={50} y={110} s={0.45} fill="#F4F8C8" />
     <circle cx="70" cy="86" r="3" fill="#B8F1F8" opacity="0.85" />
+
+    {/* shading, texture and grass tell */}
+    <path d="M80 150C82 122 100 106 122 104C104 112 92 128 90 154Z" fill="#fff6dc" opacity="0.2" />
+    <circle cx="98" cy="146" r="8" fill="#c9ef8e" opacity="0.26" />
+    <circle cx="144" cy="146" r="8" fill="#c9ef8e" opacity="0.26" />
+    <circle cx="94" cy="140" r="2" fill="#e6ffb0" opacity="0.95" />
+    <circle cx="140" cy="140" r="2" fill="#e6ffb0" opacity="0.95" />
+    <path d="M180 128C186 122 194 124 196 130C190 134 182 132 180 128Z" fill="#b5e47b" stroke={INK} strokeWidth="2.6" strokeLinejoin="round" />
+    <circle cx="200" cy="120" r="2.6" fill="#c9ef8e" opacity="0.9" />
   </svg>
 );
 
@@ -802,6 +853,18 @@ const Voltfin: FC<MonsterArtProps> = ({ className }) => (
     <Sparkle x={74} y={42} s={0.45} fill="#FFF09A" />
     <circle cx="46" cy="144" r="3" fill="#FFE36B" stroke={INK} strokeWidth="2" />
     <circle cx="204" cy="144" r="2.6" fill="#FFE36B" stroke={INK} strokeWidth="2" />
+
+    {/* shading, texture and electric tell */}
+    <path d="M92 188C108 200 144 202 164 184C160 197 144 205 124 205C106 205 96 198 92 188Z" fill="#0b1f19" opacity="0.15" />
+    <path d="M84 116C84 90 102 72 126 68C108 76 96 92 94 120Z" fill="#fff6dc" opacity="0.25" />
+    <path d="M156 176C160 182 162 188 160 194M148 180C152 186 154 192 152 198M86 168C90 172 94 176 98 178M94 174C98 178 102 182 106 184" fill="none" stroke={INK} strokeWidth="2.4" strokeLinecap="round" opacity="0.26" />
+    <path d="M150 168C154 172 160 174 166 172M144 176C148 180 154 182 160 180" fill="none" stroke={INK} strokeWidth="2.4" strokeLinecap="round" opacity="0.28" />
+    <circle cx="147" cy="113" r="12" fill="#fff0a2" opacity="0.28" />
+    <circle cx="102" cy="113" r="6" fill="#fff0a2" opacity="0.28" />
+    <circle cx="144" cy="106" r="2.4" fill="#fffbe0" opacity="0.95" />
+    <circle cx="100" cy="108" r="1.9" fill="#fffbe0" opacity="0.95" />
+    <path d="M174 118L182 110L178 104L188 96" fill="none" stroke="#ffe36b" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="M66 122L60 114L64 108L56 100" fill="none" stroke="#ffe36b" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
   </svg>
 );
 
@@ -908,6 +971,12 @@ const Cindercub: FC<MonsterArtProps> = ({ className }) => (
     <path d="M173 168C181 172 181 183 172 186C163 185 160 176 164 170Z" fill="url(#cindercub-ember)" stroke={INK} strokeWidth="3.5" strokeLinejoin="round" />
     <path d="M71 181L74 185M78 179L79 185M168 175L169 181M175 173L175 180" stroke={INK} strokeWidth="2.2" strokeLinecap="round" />
 
+    {/* shading and texture */}
+    <path d="M94 190C108 201 144 203 160 186C158 199 144 208 122 208C106 208 96 200 94 190Z" fill="#0b1f19" opacity="0.18" />
+    <path d="M96 134C100 140 102 146 100 152M104 136C108 142 110 148 108 154M142 132C138 138 136 144 138 150M150 134C146 140 144 146 146 152" fill="none" stroke="#1d1311" strokeWidth="2.4" strokeLinecap="round" opacity="0.3" />
+    <path d="M154 178C158 174 164 172 168 174M148 186C152 182 158 180 163 182" fill="none" stroke="#1d1311" strokeWidth="2.4" strokeLinecap="round" opacity="0.3" />
+
+    <g transform="rotate(6 122 152)">
     {/* ears */}
     <path
       d="M62 74C50 54 68 34 90 42C104 48 108 64 100 78Z"
@@ -984,6 +1053,14 @@ const Cindercub: FC<MonsterArtProps> = ({ className }) => (
       strokeLinejoin="round"
     />
     <path d="M130 48C124 42 127 34 134 30C136 38 143 40 138 48Z" fill="#FFE88C" opacity="0.9" />
+    <path d="M76 102C80 82 96 68 116 64C100 72 88 86 86 106Z" fill="#fff6dc" opacity="0.2" />
+    <circle cx="103" cy="108" r="6.5" fill="#ffb347" opacity="0.3" />
+    <circle cx="141" cy="108" r="6.5" fill="#ffb347" opacity="0.3" />
+    <circle cx="101" cy="105" r="1.7" fill="#fff3b0" opacity="0.95" />
+    <circle cx="139" cy="105" r="1.7" fill="#fff3b0" opacity="0.95" />
+    <path d="M140 140C148 136 156 138 158 146" fill="none" stroke="#ffb347" strokeWidth="3.2" strokeLinecap="round" opacity="0.7" />
+    <circle cx="162" cy="142" r="2.6" fill="#ffd76a" opacity="0.85" />
+    </g>
 
     {/* floating embers */}
     <Sparkle x={52} y={118} s={0.6} fill="#FFD05A" opacity={0.9} />
@@ -1157,6 +1234,18 @@ const Bubblefin: FC<MonsterArtProps> = ({ className }) => {
       <circle cx="190" cy="200" r="5" fill="url(#bubblefin-bubble)" stroke={INK} strokeWidth="2.5" />
       <Sparkle x={188} y={54} s={0.55} fill="#E2FBFD" opacity={0.9} />
       <Sparkle x={42} y={64} s={0.4} fill="#E2FBFD" opacity={0.8} />
+
+      {/* shading, texture and water tell */}
+      <path d="M86 190C100 203 144 204 164 188C160 200 144 207 122 207C102 207 92 199 86 190Z" fill="#0b1f19" opacity="0.15" />
+      <path d="M74 118C76 94 92 74 114 66C98 76 86 94 84 120Z" fill="#fff6dc" opacity="0.22" />
+      <path d="M150 92C154 96 156 102 154 108M142 90C146 94 148 100 146 106M96 178C100 182 104 186 108 188M104 184C108 188 112 192 116 194" fill="none" stroke="#1b6f7f" strokeWidth="2.4" strokeLinecap="round" opacity="0.3" />
+      <circle cx="100" cy="113" r="11" fill="#9fe4ff" opacity="0.28" />
+      <circle cx="147" cy="109" r="11" fill="#9fe4ff" opacity="0.28" />
+      <circle cx="96" cy="107" r="2.2" fill="#eafcff" opacity="0.95" />
+      <circle cx="143" cy="103" r="2.2" fill="#eafcff" opacity="0.95" />
+      <circle cx="172" cy="76" r="5.5" fill="#c9f6fb" stroke={INK} strokeWidth="2.6" />
+      <path d="M169 74C170 72 172 71 174 71" fill="none" stroke="#ffffff" strokeWidth="1.8" strokeLinecap="round" opacity="0.9" />
+      <circle cx="160" cy="62" r="3" fill="#c9f6fb" stroke={INK} strokeWidth="2.2" />
     </svg>
   );
 };
@@ -1320,6 +1409,18 @@ const Thistleback: FC<MonsterArtProps> = ({ className }) => {
       <Sparkle x={202} y={68} s={0.45} fill="#F4F1C4" opacity={0.8} />
       <circle cx="52" cy="180" r="2.8" fill="#D995E0" opacity="0.85" />
       <circle cx="206" cy="190" r="2.4" fill="#D995E0" opacity="0.8" />
+
+      {/* shading, texture and grass tell */}
+      <path d="M84 192C98 205 138 207 158 190C154 202 138 210 112 210C96 210 88 203 84 192Z" fill="#0b1f19" opacity="0.15" />
+      <path d="M76 118C80 102 92 92 110 88C98 96 88 108 86 124Z" fill="#fff6dc" opacity="0.2" />
+      <path d="M104 112C110 104 118 98 126 96M114 118C120 110 128 104 136 102" fill="none" stroke="#234d37" strokeWidth="2.4" strokeLinecap="round" opacity="0.32" />
+      <path d="M86 180C86 170 90 160 96 152M150 184C152 174 150 162 146 152M96 194C102 192 108 192 114 194" fill="none" stroke="#b68f5a" strokeWidth="2.4" strokeLinecap="round" opacity="0.35" />
+      <circle cx="105" cy="162" r="7" fill="#c9ef8e" opacity="0.26" />
+      <circle cx="142" cy="160" r="6.5" fill="#c9ef8e" opacity="0.26" />
+      <circle cx="102" cy="157" r="1.8" fill="#e6ffb0" opacity="0.95" />
+      <circle cx="139" cy="155" r="1.8" fill="#e6ffb0" opacity="0.95" />
+      <path d="M198 134C204 128 212 128 216 132C210 138 202 138 198 134Z" fill="#e3a7ea" stroke={INK} strokeWidth="2.6" strokeLinejoin="round" />
+      <circle cx="220" cy="126" r="2.4" fill="#d995e0" opacity="0.9" />
     </svg>
   );
 };
@@ -1451,6 +1552,13 @@ const Sparkit: FC<MonsterArtProps> = ({ className }) => (
     <ellipse cx="149" cy="200" rx="11" ry="7" fill="url(#sparkit-cream)" stroke={INK} strokeWidth="4" />
     <path d="M119 200L119 206M125 199L125 206M144 200L144 206M150 199L150 205" stroke={INK} strokeWidth="2.3" strokeLinecap="round" />
 
+    {/* shading and texture */}
+    <path d="M84 194C100 206 142 208 162 190C160 202 144 210 120 210C102 210 90 203 84 194Z" fill="#0b1f19" opacity="0.15" />
+    <path d="M82 152C86 138 100 128 116 126C102 134 92 146 90 160Z" fill="#fff6dc" opacity="0.22" />
+    <path d="M148 182C152 178 158 176 164 176M136 186C140 182 146 180 152 180M92 176C96 180 98 186 96 192" fill="none" stroke="#8f5b16" strokeWidth="2.4" strokeLinecap="round" opacity="0.3" />
+    <path d="M98 164C102 168 104 174 102 180" fill="none" stroke="#8f5b16" strokeWidth="2.4" strokeLinecap="round" opacity="0.28" />
+
+    <g transform="rotate(-5 150 148)">
     {/* long ears */}
     <path
       d="M126 82C110 64 100 42 104 16C124 26 142 48 148 72Z"
@@ -1526,6 +1634,13 @@ const Sparkit: FC<MonsterArtProps> = ({ className }) => (
     <Sparkle x={76} y={116} s={0.5} fill="#FFE15A" />
     <Sparkle x={216} y={104} s={0.5} fill="#FFE15A" />
     <Sparkle x={214} y={144} s={0.4} fill="#FFE15A" />
+    <circle cx="137" cy="107" r="9" fill="#fff0a2" opacity="0.3" />
+    <circle cx="167" cy="107" r="9.5" fill="#fff0a2" opacity="0.3" />
+    <circle cx="134.5" cy="103" r="2" fill="#fffbe0" opacity="0.95" />
+    <circle cx="164.5" cy="102.5" r="2.1" fill="#fffbe0" opacity="0.95" />
+    <path d="M98 110L104 102L100 96L108 88" fill="none" stroke="#ffe36b" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="M198 104L204 96L200 90L208 82" fill="none" stroke="#ffe36b" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+    </g>
 
     {/* ambient bolts + sparkles */}
     <path d="M0 0L-9 15L-2 15L-7 28L8 9L1 9L6 0Z" transform="translate(44 92) scale(0.82)" fill="#FFE05A" stroke={INK} strokeWidth="3.6" strokeLinejoin="round" />
@@ -1534,6 +1649,237 @@ const Sparkit: FC<MonsterArtProps> = ({ className }) => (
     <Sparkle x={64} y={68} s={0.45} fill="#FFE37A" opacity={0.85} />
     <Sparkle x={214} y={70} s={0.5} fill="#FFE37A" opacity={0.85} />
     <circle cx="202" cy="52" r="3" fill="#FFDD5C" opacity="0.85" />
+  </svg>
+);
+
+/* ================================================================== *
+ *  EVOLVED FORMS — unique layers stacked over the base art
+ * ================================================================== */
+
+const EvolvedEmberkit: FC<EvolvedArtProps> = ({ uid, className }) => (
+  <svg viewBox="0 0 240 240" className={className} aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id={`${uid}-mane`} x1="0" y1="1" x2="0.7" y2="0">
+        <stop offset="0" stopColor="#EF5127" />
+        <stop offset="0.5" stopColor="#FFA33C" />
+        <stop offset="1" stopColor="#FFE57A" />
+      </linearGradient>
+    </defs>
+    {/* flaming ear tufts */}
+    <path d="M74 30C64 18 68 6 82 2C80 10 84 16 94 12C90 22 86 30 82 38Z" fill={`url(#${uid}-mane)`} stroke={INK} strokeWidth="4.2" strokeLinejoin="round" />
+    <path d="M172 26C174 12 186 4 198 8C190 14 190 22 196 30C186 32 178 36 172 42Z" fill={`url(#${uid}-mane)`} stroke={INK} strokeWidth="4.2" strokeLinejoin="round" />
+    {/* flame collar */}
+    <path d="M94 144C102 154 112 156 120 148C126 160 138 160 146 148C152 156 158 154 164 144C162 164 144 174 124 170C108 170 98 160 94 144Z" fill={`url(#${uid}-mane)`} stroke={INK} strokeWidth="4.4" strokeLinejoin="round" />
+    {/* grand tail plumes */}
+    <path d="M198 120C218 108 234 88 230 64C220 78 208 80 200 72C196 90 198 106 198 120Z" fill={`url(#${uid}-mane)`} stroke={INK} strokeWidth="4.6" strokeLinejoin="round" />
+    <path d="M214 102C220 92 224 82 224 72" fill="none" stroke="#FFF0B0" strokeWidth="2.6" strokeLinecap="round" opacity="0.8" />
+    <path d="M156 192C186 204 222 186 226 156C228 140 220 130 222 116C210 128 212 146 204 158C194 174 178 180 158 178Z" fill={`url(#${uid}-mane)`} stroke={INK} strokeWidth="4.6" strokeLinejoin="round" />
+    <circle cx="196" cy="16" r="3" fill="#FFE57A" opacity="0.9" />
+    <circle cx="232" cy="136" r="2.6" fill="#FFE57A" opacity="0.85" />
+  </svg>
+);
+
+const EvolvedTidepaw: FC<EvolvedArtProps> = ({ uid, className }) => (
+  <svg viewBox="0 0 240 240" className={className} aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id={`${uid}-wave`} x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stopColor="#E1FCFF" />
+        <stop offset="0.55" stopColor="#86E1F1" />
+        <stop offset="1" stopColor="#3FA9CF" />
+      </linearGradient>
+    </defs>
+    {/* shell halo */}
+    <path d="M24 82C42 46 78 22 122 20C166 20 200 44 216 82" fill="none" stroke="#FFD98A" strokeWidth="6" strokeLinecap="round" />
+    <path d="M24 82C42 46 78 22 122 20C166 20 200 44 216 82" fill="none" stroke="#FFF4CF" strokeWidth="2.2" strokeLinecap="round" strokeDasharray="2 11" />
+    <circle cx="44" cy="50" r="5.4" fill="#FFE8B0" stroke={INK} strokeWidth="2.6" />
+    <circle cx="122" cy="8" r="6" fill="#FFE8B0" stroke={INK} strokeWidth="2.6" />
+    <circle cx="200" cy="50" r="5.4" fill="#FFE8B0" stroke={INK} strokeWidth="2.6" />
+    {/* wave ribbons */}
+    <path d="M28 138C10 116 20 86 48 74C36 92 36 110 50 122C40 124 32 130 28 138Z" fill={`url(#${uid}-wave)`} stroke={INK} strokeWidth="4.4" strokeLinejoin="round" />
+    <path d="M212 92C232 74 236 50 222 32C218 50 206 58 192 60C202 68 210 78 212 92Z" fill={`url(#${uid}-wave)`} stroke={INK} strokeWidth="4.4" strokeLinejoin="round" />
+    <path d="M40 26C70 10 104 4 140 8" fill="none" stroke="#BFF2F7" strokeWidth="3.4" strokeLinecap="round" opacity="0.85" />
+    <path d="M20 164C36 176 56 180 74 176" fill="none" stroke="#86E1F1" strokeWidth="3.4" strokeLinecap="round" opacity="0.8" />
+    <circle cx="30" cy="150" r="3.4" fill="#9FE4FF" stroke={INK} strokeWidth="2.2" />
+  </svg>
+);
+
+const EvolvedMossling: FC<EvolvedArtProps> = ({ uid, className }) => (
+  <svg viewBox="0 0 240 240" className={className} aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id={`${uid}-petal`} x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stopColor="#FFE1EA" />
+        <stop offset="0.55" stopColor="#F6A6B8" />
+        <stop offset="1" stopColor="#D9708F" />
+      </linearGradient>
+      <linearGradient id={`${uid}-leaf`} x1="0" y1="1" x2="1" y2="0">
+        <stop offset="0" stopColor="#3E7D47" />
+        <stop offset="0.6" stopColor="#82C55A" />
+        <stop offset="1" stopColor="#B5E47B" />
+      </linearGradient>
+    </defs>
+    {/* flowering branch crown */}
+    <path d="M104 52C86 44 70 34 58 20" fill="none" stroke={INK} strokeWidth="10" strokeLinecap="round" />
+    <path d="M104 52C86 44 70 34 58 20" fill="none" stroke="#8F6C42" strokeWidth="4.6" strokeLinecap="round" />
+    <path d="M148 50C164 42 182 32 198 20" fill="none" stroke={INK} strokeWidth="10" strokeLinecap="round" />
+    <path d="M148 50C164 42 182 32 198 20" fill="none" stroke="#8F6C42" strokeWidth="4.6" strokeLinecap="round" />
+    <path d="M60 24C44 18 28 24 18 38C36 42 52 36 60 24Z" fill={`url(#${uid}-leaf)`} stroke={INK} strokeWidth="4" strokeLinejoin="round" />
+    <path d="M196 24C212 18 228 24 238 38C220 42 204 36 196 24Z" fill={`url(#${uid}-leaf)`} stroke={INK} strokeWidth="4" strokeLinejoin="round" />
+    <path d="M74 44C58 46 46 56 42 70C58 68 70 58 74 44Z" fill={`url(#${uid}-leaf)`} stroke={INK} strokeWidth="3.6" strokeLinejoin="round" />
+    <path d="M182 44C198 46 210 56 214 70C198 68 186 58 182 44Z" fill={`url(#${uid}-leaf)`} stroke={INK} strokeWidth="3.6" strokeLinejoin="round" />
+    <g transform="translate(52 26)">
+      {[0, 72, 144, 216, 288].map((a) => (
+        <ellipse key={a} cx="0" cy="-9" rx="6.6" ry="9.2" fill={`url(#${uid}-petal)`} stroke={INK} strokeWidth="3" transform={`rotate(${a})`} />
+      ))}
+      <circle r="5.4" fill="#FFD76A" stroke={INK} strokeWidth="2.8" />
+    </g>
+    <g transform="translate(200 26)">
+      {[0, 72, 144, 216, 288].map((a) => (
+        <ellipse key={a} cx="0" cy="-9" rx="6.6" ry="9.2" fill={`url(#${uid}-petal)`} stroke={INK} strokeWidth="3" transform={`rotate(${a})`} />
+      ))}
+      <circle r="5.4" fill="#FFD76A" stroke={INK} strokeWidth="2.8" />
+    </g>
+    <circle cx="72" cy="8" r="3.4" fill="#FFD76A" opacity="0.9" />
+    <circle cx="184" cy="6" r="3" fill="#FFE1EA" opacity="0.9" />
+  </svg>
+);
+
+const EvolvedVoltfin: FC<EvolvedArtProps> = ({ uid, className }) => (
+  <svg viewBox="0 0 240 240" className={className} aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id={`${uid}-bolt`} x1="0" y1="1" x2="0.8" y2="0">
+        <stop offset="0" stopColor="#F39A24" />
+        <stop offset="0.5" stopColor="#FFD24A" />
+        <stop offset="1" stopColor="#FFF6A8" />
+      </linearGradient>
+    </defs>
+    {/* forked lightning wings */}
+    <path d="M58 150L20 138L36 126L8 100L44 106L40 84L74 112Z" fill={`url(#${uid}-bolt)`} stroke={INK} strokeWidth="4.6" strokeLinejoin="round" />
+    <path d="M192 110L226 96L212 86L238 58L204 68L206 44L178 80Z" fill={`url(#${uid}-bolt)`} stroke={INK} strokeWidth="4.6" strokeLinejoin="round" />
+    <path d="M66 40L52 22L66 22L58 2L82 18L92 4L94 34Z" fill={`url(#${uid}-bolt)`} stroke={INK} strokeWidth="4.2" strokeLinejoin="round" />
+    {/* arc halo */}
+    <path d="M108 14C140 0 178 6 202 26" fill="none" stroke="#FFE36B" strokeWidth="4" strokeLinecap="round" opacity="0.85" strokeDasharray="10 8" />
+    <path d="M38 62C60 38 84 26 110 24" fill="none" stroke="#FFE36B" strokeWidth="4" strokeLinecap="round" opacity="0.85" strokeDasharray="2 10" />
+    <circle cx="106" cy="16" r="4.6" fill="#FFF6A8" stroke={INK} strokeWidth="2.4" />
+    <circle cx="206" cy="30" r="4.6" fill="#FFF6A8" stroke={INK} strokeWidth="2.4" />
+    <path d="M36 110L26 100L34 92L24 80" fill="none" stroke="#FFE36B" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="M216 132L226 122L218 114L228 102" fill="none" stroke="#FFE36B" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
+const EvolvedCindercub: FC<EvolvedArtProps> = ({ uid, className }) => (
+  <svg viewBox="0 0 240 240" className={className} aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id={`${uid}-flame`} x1="0" y1="1" x2="0.7" y2="0">
+        <stop offset="0" stopColor="#ED5A2A" />
+        <stop offset="0.5" stopColor="#FFA43C" />
+        <stop offset="1" stopColor="#FFE67C" />
+      </linearGradient>
+    </defs>
+    {/* ember mane */}
+    <path d="M104 56C92 38 96 16 114 4C112 16 122 22 132 12C134 28 142 38 150 46C134 42 118 46 104 56Z" fill={`url(#${uid}-flame)`} stroke={INK} strokeWidth="4.6" strokeLinejoin="round" />
+    <path d="M74 132C52 126 38 108 42 86C54 100 66 100 72 88C76 104 82 118 92 128Z" fill={`url(#${uid}-flame)`} stroke={INK} strokeWidth="4.6" strokeLinejoin="round" />
+    <path d="M170 132C194 124 208 106 204 84C192 100 180 100 174 88C170 104 164 118 154 128Z" fill={`url(#${uid}-flame)`} stroke={INK} strokeWidth="4.6" strokeLinejoin="round" />
+    <path d="M96 146C104 156 114 156 120 148C126 160 136 160 142 148C148 156 156 156 162 146C162 164 146 176 124 174C106 174 98 162 96 146Z" fill={`url(#${uid}-flame)`} stroke={INK} strokeWidth="4.4" strokeLinejoin="round" />
+    <circle cx="62" cy="132" r="5" fill="#FFD05A" opacity="0.9" />
+    <circle cx="180" cy="130" r="4.4" fill="#FFD05A" opacity="0.9" />
+    <path d="M118 34C112 28 114 20 122 16C124 24 130 26 126 34Z" fill="#FFF0A8" opacity="0.85" />
+    <circle cx="132" cy="34" r="2.6" fill="#FFE88C" opacity="0.9" />
+  </svg>
+);
+
+const EvolvedBubblefin: FC<EvolvedArtProps> = ({ uid, className }) => (
+  <svg viewBox="0 0 240 240" className={className} aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id={`${uid}-fin`} x1="0" y1="0" x2="0.8" y2="1">
+        <stop offset="0" stopColor="#8FE9DD" />
+        <stop offset="0.55" stopColor="#39AFC0" />
+        <stop offset="1" stopColor="#1C7996" />
+      </linearGradient>
+      <radialGradient id={`${uid}-bubble`} cx="0.35" cy="0.3" r="0.75">
+        <stop offset="0" stopColor="#FFFFFF" />
+        <stop offset="0.5" stopColor="#C9F6FB" />
+        <stop offset="1" stopColor="#7CDDEB" />
+      </radialGradient>
+    </defs>
+    {/* grand fins */}
+    <path d="M64 166C36 164 12 182 16 206C38 208 62 196 76 176Z" fill={`url(#${uid}-fin)`} stroke={INK} strokeWidth="5" strokeLinejoin="round" />
+    <path d="M28 190L52 186M32 198L58 192" fill="none" stroke={INK} strokeWidth="2.4" strokeLinecap="round" opacity="0.6" />
+    <path d="M178 166C206 162 230 178 228 202C208 206 184 196 170 178Z" fill={`url(#${uid}-fin)`} stroke={INK} strokeWidth="5" strokeLinejoin="round" />
+    <path d="M212 188L190 186M210 196L186 192" fill="none" stroke={INK} strokeWidth="2.4" strokeLinecap="round" opacity="0.6" />
+    {/* bubble crown */}
+    <circle cx="122" cy="22" r="10" fill={`url(#${uid}-bubble)`} stroke={INK} strokeWidth="3.2" />
+    <circle cx="99" cy="32" r="8" fill={`url(#${uid}-bubble)`} stroke={INK} strokeWidth="3" />
+    <circle cx="145" cy="30" r="8.5" fill={`url(#${uid}-bubble)`} stroke={INK} strokeWidth="3" />
+    <circle cx="81" cy="46" r="5.4" fill={`url(#${uid}-bubble)`} stroke={INK} strokeWidth="2.6" />
+    <circle cx="164" cy="44" r="5.8" fill={`url(#${uid}-bubble)`} stroke={INK} strokeWidth="2.6" />
+    <path d="M116 18C118 15 121 13 124 13M94 28C96 26 98 25 100 25M140 26C142 24 144 23 146 23" fill="none" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" opacity="0.9" />
+    {/* pearl streamers */}
+    <circle cx="52" cy="128" r="6" fill="#FFE8B0" stroke={INK} strokeWidth="2.8" />
+    <circle cx="38" cy="146" r="4.4" fill="#FFE8B0" stroke={INK} strokeWidth="2.6" />
+    <circle cx="196" cy="124" r="6" fill="#FFE8B0" stroke={INK} strokeWidth="2.8" />
+    <circle cx="210" cy="142" r="4.4" fill="#FFE8B0" stroke={INK} strokeWidth="2.6" />
+    <circle cx="50" cy="126" r="1.8" fill="#FFFFFF" opacity="0.9" />
+    <circle cx="194" cy="122" r="1.8" fill="#FFFFFF" opacity="0.9" />
+  </svg>
+);
+
+const EvolvedThistleback: FC<EvolvedArtProps> = ({ uid, className }) => (
+  <svg viewBox="0 0 240 240" className={className} aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id={`${uid}-quill`} x1="0" y1="1" x2="1" y2="0">
+        <stop offset="0" stopColor="#376B3F" />
+        <stop offset="0.55" stopColor="#6CA653" />
+        <stop offset="1" stopColor="#D6EC9A" />
+      </linearGradient>
+      <linearGradient id={`${uid}-flower`} x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stopColor="#F3CCF7" />
+        <stop offset="0.55" stopColor="#B364C8" />
+        <stop offset="1" stopColor="#7E3F9E" />
+      </linearGradient>
+    </defs>
+    {/* long crown quills */}
+    <path d="M92 86C68 66 48 42 32 10C62 26 84 48 106 72Z" fill={`url(#${uid}-quill)`} stroke={INK} strokeWidth="4.6" strokeLinejoin="round" />
+    <path d="M124 84C122 54 118 26 110 4C132 26 142 54 144 84Z" fill={`url(#${uid}-quill)`} stroke={INK} strokeWidth="4.6" strokeLinejoin="round" />
+    <path d="M188 84C204 60 218 38 232 16C224 48 210 72 196 90Z" fill={`url(#${uid}-quill)`} stroke={INK} strokeWidth="4.6" strokeLinejoin="round" />
+    {/* crown bloom */}
+    <g transform="translate(132 44) scale(0.85)">
+      <path d="M0 4C-18 -8 -21 -28 -6 -40C4 -28 6 -10 0 4Z" fill={`url(#${uid}-flower)`} stroke={INK} strokeWidth="3.4" strokeLinejoin="round" />
+      <path d="M0 4C8 -10 22 -22 36 -18C32 -2 18 8 0 4Z" fill={`url(#${uid}-flower)`} stroke={INK} strokeWidth="3.4" strokeLinejoin="round" />
+      <path d="M0 4C-16 6 -30 18 -28 32C-12 30 2 18 0 4Z" fill={`url(#${uid}-flower)`} stroke={INK} strokeWidth="3.4" strokeLinejoin="round" />
+      <path d="M0 4C8 18 22 26 36 22C30 8 16 2 0 4Z" fill={`url(#${uid}-flower)`} stroke={INK} strokeWidth="3.4" strokeLinejoin="round" />
+      <circle cx="2" cy="2" r="9" fill="#FFE7A8" stroke={INK} strokeWidth="3.2" />
+      <circle cx="-1" cy="-1" r="3" fill="#FFF6D8" opacity="0.9" />
+    </g>
+    <circle cx="104" cy="30" r="4.4" fill={`url(#${uid}-flower)`} stroke={INK} strokeWidth="2.6" />
+    <circle cx="166" cy="34" r="4" fill={`url(#${uid}-flower)`} stroke={INK} strokeWidth="2.6" />
+    {/* golden tips */}
+    <circle cx="34" cy="12" r="3.4" fill="#FFE8A8" stroke={INK} strokeWidth="2.2" />
+    <circle cx="111" cy="6" r="3.4" fill="#FFE8A8" stroke={INK} strokeWidth="2.2" />
+    <circle cx="230" cy="18" r="3.4" fill="#FFE8A8" stroke={INK} strokeWidth="2.2" />
+  </svg>
+);
+
+const EvolvedSparkit: FC<EvolvedArtProps> = ({ uid, className }) => (
+  <svg viewBox="0 0 240 240" className={className} aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id={`${uid}-bolt`} x1="0" y1="1" x2="0.8" y2="0">
+        <stop offset="0" stopColor="#F39A24" />
+        <stop offset="0.5" stopColor="#FFC637" />
+        <stop offset="1" stopColor="#FFF06E" />
+      </linearGradient>
+    </defs>
+    {/* second lightning tail */}
+    <path d="M78 170L48 164L58 150L32 138L56 130L50 112L74 120L76 100L96 126L86 140L102 150Z" fill={`url(#${uid}-bolt)`} stroke={INK} strokeWidth="4.6" strokeLinejoin="round" />
+    <path d="M56 148L68 140L62 130L76 116" fill="none" stroke="#FFF8BA" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" opacity="0.8" />
+    {/* storm ear tips */}
+    <path d="M106 24L88 18L98 10L92 2L112 8L120 16Z" fill={`url(#${uid}-bolt)`} stroke={INK} strokeWidth="3.8" strokeLinejoin="round" />
+    <path d="M170 20L188 10L184 2L204 8L198 16L212 24Z" fill={`url(#${uid}-bolt)`} stroke={INK} strokeWidth="3.8" strokeLinejoin="round" />
+    {/* storm halo */}
+    <path d="M34 124C38 66 80 26 132 18C184 12 222 48 228 102" fill="none" stroke="#FFE36B" strokeWidth="4" strokeLinecap="round" opacity="0.8" strokeDasharray="12 9" />
+    <circle cx="32" cy="130" r="4.4" fill="#FFF06E" stroke={INK} strokeWidth="2.4" />
+    <circle cx="228" cy="108" r="4.4" fill="#FFF06E" stroke={INK} strokeWidth="2.4" />
+    <path d="M214 148L224 138L216 130L226 118" fill="none" stroke="#FFE36B" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="M22 92L30 84L26 76L36 66" fill="none" stroke="#FFE36B" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
   </svg>
 );
 
@@ -1546,4 +1892,15 @@ export const MONSTER_ART_A: Record<string, FC<MonsterArtProps>> = {
   bubblefin: Bubblefin,
   thistleback: Thistleback,
   sparkit: Sparkit,
+};
+
+export const EVOLVED_ART_A: Record<string, FC<EvolvedArtProps>> = {
+  emberkit: EvolvedEmberkit,
+  tidepaw: EvolvedTidepaw,
+  mossling: EvolvedMossling,
+  voltfin: EvolvedVoltfin,
+  cindercub: EvolvedCindercub,
+  bubblefin: EvolvedBubblefin,
+  thistleback: EvolvedThistleback,
+  sparkit: EvolvedSparkit,
 };

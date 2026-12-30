@@ -1,10 +1,11 @@
 import type { FC } from 'react';
-import type { MonsterArtProps } from './types';
-import { MONSTER_ART_A } from './MonsterArtA';
-import { MONSTER_ART_B } from './MonsterArtB';
-import { MONSTER_ART_C } from './MonsterArtC';
-import { MONSTER_ART_D } from './MonsterArtD';
-import { MONSTER_ART_E } from './MonsterArtE';
+import type { EvolvedArtProps, MonsterArtProps } from './types';
+import { useArtUid } from './artId';
+import { EVOLVED_ART_A, MONSTER_ART_A } from './MonsterArtA';
+import { EVOLVED_ART_B, MONSTER_ART_B } from './MonsterArtB';
+import { EVOLVED_ART_C, MONSTER_ART_C } from './MonsterArtC';
+import { EVOLVED_ART_D, MONSTER_ART_D } from './MonsterArtD';
+import { EVOLVED_ART_E, MONSTER_ART_E } from './MonsterArtE';
 
 const ALL_ART: Record<string, FC<MonsterArtProps>> = {
   ...MONSTER_ART_A,
@@ -12,6 +13,14 @@ const ALL_ART: Record<string, FC<MonsterArtProps>> = {
   ...MONSTER_ART_C,
   ...MONSTER_ART_D,
   ...MONSTER_ART_E,
+};
+
+const ALL_EVOLVED: Record<string, FC<EvolvedArtProps>> = {
+  ...EVOLVED_ART_A,
+  ...EVOLVED_ART_B,
+  ...EVOLVED_ART_C,
+  ...EVOLVED_ART_D,
+  ...EVOLVED_ART_E,
 };
 
 const Fallback: FC<MonsterArtProps> = ({ className }) => (
@@ -26,7 +35,7 @@ const Fallback: FC<MonsterArtProps> = ({ className }) => (
 
 export interface MonsterArtImageProps extends MonsterArtProps {
   monsterId: string;
-  /** True for a bonded species at max bond: adds a golden aura, crown and sigil. */
+  /** True for a bonded species at max bond: adds the species' evolved layer, golden aura, crown and sigil. */
   evolved?: boolean;
 }
 
@@ -57,13 +66,25 @@ function EvolvedOverlay() {
   );
 }
 
-/** Dispatcher for every wildkin illustration. Renders a friendly fallback for unknown ids. */
+/**
+ * Dispatcher for every wildkin illustration. Renders a friendly fallback for unknown ids.
+ * In evolved mode, the species' unique evolved layer sits above the base art and below
+ * the shared golden aura overlay. New gradient/filter ids in that layer use a per-instance
+ * prefix (`uid`) so the same species shown twice never clashes.
+ */
 export function MonsterArt({ monsterId, className, evolved = false }: MonsterArtImageProps) {
+  const uid = useArtUid(monsterId);
   const Art = ALL_ART[monsterId] ?? Fallback;
   if (!evolved) return <Art className={className} />;
+  const EvolvedArt = ALL_EVOLVED[monsterId];
   return (
     <span className={`wk-art-shell wk-art-shell--evolved ${className ?? ''}`.trim()} data-evolved="true">
       <Art className="wk-art-base" />
+      {EvolvedArt ? (
+        <span className="wk-art-evolved-addon" aria-hidden="true">
+          <EvolvedArt uid={uid} className="wk-art-addon-svg" />
+        </span>
+      ) : null}
       <EvolvedOverlay />
     </span>
   );

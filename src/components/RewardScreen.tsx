@@ -3,6 +3,7 @@ import { ArrowRight, Check, Coins, Heart, PawPrint, Sparkles } from 'lucide-reac
 import { sfx } from '../audio/sound';
 import { ElementIcon } from '../art/ElementIcon';
 import { MonsterArt } from '../art/MonsterArt';
+import { CatchBurst } from './CatchBurst';
 import { RelicArt } from '../art/RelicArt';
 import { CARDS } from '../data/cards';
 import { MONSTERS } from '../data/monsters';
@@ -457,6 +458,7 @@ export function RewardScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
               }}
             >
               <MonsterArt monsterId={caughtDef.id} />
+              <CatchBurst />
               <span className="reward-stamp">Caught!</span>
             </div>
             <div className="reward-catch__body">
@@ -524,6 +526,9 @@ export function RewardScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
                     >
                       <span className="reward-bond-up__icon" aria-hidden="true">
                         <Sparkles size={15} />
+                      </span>
+                      <span className="reward-bond-up__art" aria-hidden="true">
+                        <MonsterArt monsterId={def.id} evolved={level >= BOND_EVOLVED_LEVEL} />
                       </span>
                       <div className="reward-bond-up__body">
                         <strong>

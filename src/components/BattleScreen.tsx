@@ -16,9 +16,11 @@ import {
   Swords,
 } from 'lucide-react';
 import { sfx, type SfxName } from '../audio/sound';
+import { ArenaBackdrop } from '../art/ArenaBackdrop';
 import { ElementIcon } from '../art/ElementIcon';
 import { MonsterArt } from '../art/MonsterArt';
 import { BattleLogModal } from './BattleLogModal';
+import { CatchBurst } from './CatchBurst';
 import { BattlePileModal, type BattlePileKind } from './BattlePileModal';
 import { CardView } from './CardView';
 import { HpBar, type HpBarMark } from './HpBar';
@@ -247,6 +249,10 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
   const [floats, setFloats] = useState<{ enemy: FloatFx[]; player: FloatFx[] }>({ enemy: [], player: [] });
   const [enemyHit, setEnemyHit] = useState(false);
   const [playerHit, setPlayerHit] = useState(false);
+  const [playerAttack, setPlayerAttack] = useState(false);
+  const [enemyAttack, setEnemyAttack] = useState(false);
+  const [captured, setCaptured] = useState(false);
+  const [bossIntro, setBossIntro] = useState(false);
   const [shake, setShake] = useState(false);
   const [banner, setBanner] = useState<BannerFx | null>(null);
   const [hint, setHint] = useState<SelectionHint | null>(null);
@@ -312,6 +318,9 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
       let faintName: string | null = null;
       let enemyAttackLanded = false;
       let enemyDamaged = false;
+      let playerAttacked = false;
+      let enemyAttacked = false;
+      let capturedNow = false;
 
       const addFloat = (target: 'enemy' | 'player', text: string, tone: string) => {
         const idx = target === 'enemy' ? enemySlot++ : playerSlot++;
@@ -348,8 +357,12 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
             }
             if (attack && ev.target === 'player') {
               enemyAttackLanded = true;
+              enemyAttacked = true;
               if (ev.amount > 0) setPlayerHit(true);
               if (ev.amount > 0 || ev.blocked > 0) setShake(true);
+            }
+            if (attack && ev.target === 'enemy') {
+              playerAttacked = true;
             }
             if (ev.target === 'enemy' && ev.amount > 0) {
               enemyDamaged = true;
@@ -410,6 +423,7 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
             break;
           }
           case 'capture': {
+            capturedNow = true;
             sounds.add('capture');
             break;
           }
@@ -443,6 +457,18 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
       if (enemyDamaged) {
         setEnemyHit(true);
         schedule(() => setEnemyHit(false), 380);
+      }
+      if (playerAttacked) {
+        setPlayerAttack(true);
+        schedule(() => setPlayerAttack(false), 380);
+      }
+      if (enemyAttacked) {
+        setEnemyAttack(true);
+        schedule(() => setEnemyAttack(false), 380);
+      }
+      if (capturedNow) {
+        setCaptured(true);
+        schedule(() => setCaptured(false), 900);
       }
       if (enemyAttackLanded) {
         schedule(() => {
@@ -481,6 +507,15 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
 
   const battleRef = useRef(battle);
   battleRef.current = battle;
+  const bossIntroKey = battle && battle.kind === 'boss' && battle.turn === 1 ? `${run.id}:${battle.nodeId}` : null;
+
+  /* ---- Boss entrance plays once when a Warden battle opens ---- */
+  useEffect(() => {
+    if (!bossIntroKey) return;
+    setBossIntro(true);
+    const timer = window.setTimeout(() => setBossIntro(false), 1200);
+    return () => window.clearTimeout(timer);
+  }, [bossIntroKey]);
 
   /* ---- Enemy turn auto-resolve (also resumes after a reload) ---- */
   const phase = battle?.phase;
@@ -1101,9 +1136,16 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
           ) : null}
         </div>
 
-        <div className={`enemy-art-wrap ${enemyHit ? 'fx-hit' : ''}`}>
+        <div
+          className={`enemy-art-wrap ${enemyHit ? 'fx-hit' : ''} ${enemyAttack ? 'fx-lunge-enemy' : ''} ${
+            captured ? 'fx-capture' : ''
+          } ${bossIntro ? 'is-boss-intro' : ''}`}
+        >
+          <ArenaBackdrop element={enemyDef.element} />
           <div className="arena-glow" aria-hidden="true" />
-          <MonsterArt monsterId={enemyDef.id} className="enemy-art anim-idle" />
+          <MonsterArt monsterId={enemyDef.id} className={`enemy-art anim-idle anim-idle--${enemyDef.element}`} />
+          {bossIntro ? <div className="boss-intro-ring" aria-hidden="true" /> : null}
+          {captured ? <CatchBurst /> : null}
           <div className="fx-layer" aria-hidden="true">
             {floats.enemy.map((fx) => (
               <span
@@ -1133,9 +1175,13 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
 
       {/* Player zone */}
       <section className="battle-player" aria-label={`Active wildkin: ${activeDef.name}`}>
-        <div className={`player-art-wrap ${playerHit ? 'fx-hit' : ''}`}>
+        <div className={`player-art-wrap ${playerHit ? 'fx-hit' : ''} ${playerAttack ? 'fx-lunge' : ''}`}>
           <div className="player-aura" aria-hidden="true" />
-          <MonsterArt key={activeMonster.uid} monsterId={activeDef.id} className="player-art anim-idle" />
+          <MonsterArt
+            key={activeMonster.uid}
+            monsterId={activeDef.id}
+            className={`player-art anim-idle anim-idle--${activeDef.element}`}
+          />
           <div className="fx-layer" aria-hidden="true">
             {floats.player.map((fx) => (
               <span

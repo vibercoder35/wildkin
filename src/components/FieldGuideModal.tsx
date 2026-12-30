@@ -692,7 +692,11 @@ export function FieldGuideModal({ meta, onClose, onReplay, runs = [], onSetTitle
 
             <aside className="fg-detail paper" ref={detailRef} aria-live="polite" aria-label="Wildkin entry">
               <div className="fg-detail__hero">
-                <div className="fg-detail__art" style={selectedKnown ? spriteBackground(selectedDef.id) : undefined} aria-hidden="true">
+                <div
+                  className={`fg-detail__art ${selectedKnown && selectedBond.evolved ? 'fg-detail__art--ascended' : ''}`}
+                  style={selectedKnown ? spriteBackground(selectedDef.id) : undefined}
+                  aria-hidden="true"
+                >
                   <MonsterArt
                     monsterId={selectedDef.id}
                     className={selectedKnown ? undefined : 'fg-silhouette'}

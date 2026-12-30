@@ -1,5 +1,5 @@
 import type { FC } from 'react';
-import type { MonsterArtProps } from './types';
+import type { EvolvedArtProps, MonsterArtProps } from './types';
 
 const INK = '#13251f';
 
@@ -90,6 +90,27 @@ const Wisp: FC<{ x: number; y: number; s?: number; color?: string }> = ({ x, y, 
   </g>
 );
 
+/** Tiny five-petal blossom used as a grass element tell. */
+const Petal: FC<{ x: number; y: number; s?: number; r?: number }> = ({ x, y, s = 1, r = 0 }) => (
+  <g transform={`translate(${x} ${y}) rotate(${r}) scale(${s})`}>
+    <circle cx="0" cy="0" r="14" fill="#ffe9a8" opacity="0.22" />
+    {[0, 72, 144, 216, 288].map((a) => (
+      <ellipse
+        key={a}
+        cx="0"
+        cy="-6.4"
+        rx="3.4"
+        ry="4.8"
+        fill="#ffd3dc"
+        stroke={INK}
+        strokeWidth="1.8"
+        transform={`rotate(${a})`}
+      />
+    ))}
+    <circle cx="0" cy="0" r="3" fill="#ffe27a" stroke={INK} strokeWidth="1.8" />
+  </g>
+);
+
 /* ------------------------------ PYRELASH ------------------------------ */
 const Pyrelash: FC<MonsterArtProps> = ({ className }) => (
   <svg viewBox="0 0 240 240" className={className} aria-hidden="true" focusable="false">
@@ -149,6 +170,15 @@ const Pyrelash: FC<MonsterArtProps> = ({ className }) => (
     <path d="M82 192 C98 177 140 175 162 190 C154 200 136 203 118 203 C102 203 90 199 82 192 Z" fill="url(#pyrelash-belly)" stroke={INK} strokeWidth="3.4" strokeLinejoin="round" />
     <path d="M98 185 C100 191 100 195 98 199 M116 180 C118 187 118 193 116 200 M134 180 C136 186 136 192 134 199 M150 185 C151 190 150 194 148 197" fill="none" stroke="#b84a20" strokeWidth="2.4" strokeLinecap="round" opacity="0.75" />
 
+    {/* shading pass: lower-body shadow, top-left light and basalt scale texture */}
+    <path d="M72 188 C92 202 142 205 170 190 C162 202 136 207 112 206 C94 205 80 199 72 188 Z" fill="#0b0d14" opacity="0.3" />
+    <path d="M68 174 C72 158 88 147 108 146 C96 152 82 162 77 178 Z" fill="#fff6dc" opacity="0.22" />
+    <path d="M94 150 C110 142 140 143 160 156 C142 148 112 147 96 155 Z" fill="#fff6dc" opacity="0.16" />
+    <g fill="none" strokeLinecap="round">
+      <path d="M96 162 l7 5 M112 157 l8 4 M127 166 l7 5 M141 159 l7 4 M77 177 l6 4 M158 177 l6 4" stroke="#fff6dc" strokeWidth="2" opacity="0.24" />
+      <path d="M101 176 l6 -5 M118 180 l6 -5 M135 174 l7 -5 M88 166 l6 -4 M150 170 l6 -4" stroke="#120c15" strokeWidth="2.6" opacity="0.4" />
+    </g>
+
     {/* back ridges */}
     <path d="M108 148 C102 134 108 122 118 118 C116 128 122 134 118 148 Z" fill="url(#pyrelash-flame)" stroke={INK} strokeWidth="3.4" strokeLinejoin="round" />
     <path d="M130 146 C126 130 134 118 146 114 C142 126 148 132 142 148 Z" fill="url(#pyrelash-flame)" stroke={INK} strokeWidth="3.4" strokeLinejoin="round" />
@@ -166,12 +196,17 @@ const Pyrelash: FC<MonsterArtProps> = ({ className }) => (
     <path d="M74 160 L86 152 L94 156 L84 166 Z" fill="#6a5261" opacity="0.8" />
     <path d="M154 162 L164 168 L160 178 L150 170 Z" fill="#6a5261" opacity="0.65" />
 
-    {/* front leg */}
+    {/* front leg — lifted and thrust forward in a ready-to-strike pose */}
+    <g transform="translate(4 0) rotate(-8 176 180)">
     <path d="M158 180 C164 190 174 198 178 206 L204 206 C206 198 196 186 182 174 Z" fill="url(#pyrelash-body)" stroke={INK} strokeWidth="4.8" strokeLinejoin="round" />
+    <path d="M172 190 l8 4 M184 194 l7 4" fill="none" stroke="#fff6dc" strokeWidth="1.9" strokeLinecap="round" opacity="0.22" />
     <ellipse cx="192" cy="208" rx="20" ry="8.5" fill="#3e3040" stroke={INK} strokeWidth="4.4" />
     <path d="M176 208 L170 212 L178 213 M190 214 L186 218 L195 216 M206 208 L212 211 L205 213" fill="none" stroke="#ffb13b" strokeWidth="2.8" strokeLinecap="round" />
+    </g>
+    <path d="M150 216 L144 221 M162 220 L158 225" fill="none" stroke="#ffb13b" strokeWidth="2.4" strokeLinecap="round" opacity="0.55" />
 
-    {/* head */}
+    {/* head — tilted up for a bolder, ready-to-strike pose */}
+    <g transform="rotate(-5 162 162)">
     <path d="M164 154 C166 134 182 120 200 121 C212 121 221 130 222 144 C223 158 214 172 198 176 C182 180 166 170 164 154 Z" fill="url(#pyrelash-body)" stroke={INK} strokeWidth="5.5" strokeLinejoin="round" />
     <path d="M168 160 C180 170 200 172 214 162 C210 172 200 177 190 176 C180 175 172 170 168 160 Z" fill="#f2a24a" opacity="0.85" />
     <path d="M186 124 C184 112 192 102 202 100 C199 110 204 114 198 124 Z" fill="url(#pyrelash-flame)" stroke={INK} strokeWidth="3.4" strokeLinejoin="round" />
@@ -185,6 +220,22 @@ const Pyrelash: FC<MonsterArtProps> = ({ className }) => (
     <ellipse cx="214" cy="148" rx="2.2" ry="1.5" fill={INK} />
     <circle cx="182" cy="156" r="4" fill="#ff9a3c" opacity="0.6" />
     <path d="M176 158 L182 162 L180 168" fill="none" stroke="#ff9a3c" strokeWidth="2.8" strokeLinecap="round" />
+
+    {/* shading pass: head shadow, top-left light, scale strokes */}
+    <path d="M170 162 C182 175 204 180 218 166 C212 178 196 181 184 178 C176 175 170 169 170 162 Z" fill="#0b0d14" opacity="0.24" />
+    <path d="M168 146 C174 130 190 123 204 126 C190 128 178 136 172 150 Z" fill="#fff6dc" opacity="0.22" />
+    <g fill="none" strokeLinecap="round">
+      <path d="M184 132 l6 -4 M194 124 l6 -3 M206 132 l5 -2 M188 158 l6 2 M206 158 l6 -2" stroke="#140e18" strokeWidth="2.4" opacity="0.4" />
+      <path d="M178 140 l5 -3 M210 142 l5 -1" stroke="#fff6dc" strokeWidth="1.8" opacity="0.26" />
+    </g>
+    {/* fire tell: warm eye glint and a glowing ember wisp at the snout */}
+    <circle cx="200" cy="148" r="1.7" fill="#fff3b0" />
+    <path d="M186 136 l-5 -4 M207 134 l4 -5" fill="none" stroke="#ffe27a" strokeWidth="2" strokeLinecap="round" opacity="0.75" />
+    <circle cx="226" cy="158" r="11" fill="#ff9a3c" opacity="0.22" />
+    <path d="M223 162 C230 154 234 150 236 140 C239 149 235 159 230 167 C226 173 220 170 223 162 Z" fill="url(#pyrelash-flame)" stroke={INK} strokeWidth="3" strokeLinejoin="round" />
+    <circle cx="233" cy="138" r="2" fill="#ffe27a" />
+    <circle cx="229" cy="176" r="1.8" fill="#ffb13b" opacity="0.9" />
+    </g>
 
     <ellipse cx="60" cy="196" rx="10" ry="4" fill="#ff7a2f" opacity="0.18" />
     <Spark x={96} y={84} s={0.7} fill="#ffd166" opacity={0.75} />
@@ -373,6 +424,9 @@ const Bloomoth: FC<MonsterArtProps> = ({ className }) => (
     <ellipse cx="120" cy="223" rx="48" ry="6.5" fill="#081c17" opacity="0.18" />
     <ellipse cx="120" cy="110" rx="106" ry="92" fill="url(#bloomoth-glow)" />
 
+    {/* whole-body lean: a hovering, banked pose */}
+    <g transform="rotate(-4 120 180)">
+
     {/* upper wings */}
     <path d="M114 122 C98 98 84 62 58 46 C38 34 22 48 24 72 C26 100 62 126 110 136 Z" fill="url(#bloomoth-wing)" stroke={INK} strokeWidth="5.4" strokeLinejoin="round" />
     <path d="M126 122 C142 98 156 62 182 46 C202 34 218 48 216 72 C214 100 178 126 130 136 Z" fill="url(#bloomoth-wing)" stroke={INK} strokeWidth="5.4" strokeLinejoin="round" />
@@ -407,6 +461,22 @@ const Bloomoth: FC<MonsterArtProps> = ({ className }) => (
     <circle cx="42" cy="88" r="5" fill="url(#bloomoth-pink)" stroke={INK} strokeWidth="2.2" />
     <circle cx="198" cy="88" r="5" fill="url(#bloomoth-pink)" stroke={INK} strokeWidth="2.2" />
 
+    {/* shading pass: upper-wing light sheen, dust specks and extra veins */}
+    <path d="M104 120 C88 98 68 70 52 50 C64 70 84 100 100 126 Z" fill="#fff6dc" opacity="0.22" />
+    <path d="M136 120 C152 98 172 70 188 50 C176 70 156 100 140 126 Z" fill="#fff6dc" opacity="0.18" />
+    <g fill="none" stroke="#4f7f63" strokeWidth="1.8" strokeLinecap="round" opacity="0.4">
+      <path d="M78 108 C64 96 52 86 44 76 M84 116 C72 108 62 102 54 96" />
+      <path d="M162 108 C176 96 188 86 196 76 M156 116 C168 108 178 102 186 96" />
+    </g>
+    <g fill="#fff7dc" opacity="0.5">
+      <circle cx="54" cy="82" r="2.2" />
+      <circle cx="72" cy="94" r="1.8" />
+      <circle cx="42" cy="66" r="1.6" />
+      <circle cx="186" cy="80" r="2.2" />
+      <circle cx="168" cy="94" r="1.8" />
+      <circle cx="198" cy="66" r="1.6" />
+    </g>
+
     {/* lower wings */}
     <path d="M112 136 C88 134 58 150 50 176 C46 196 66 206 86 194 C104 184 112 160 114 140 Z" fill="url(#bloomoth-wing2)" stroke={INK} strokeWidth="5.4" strokeLinejoin="round" />
     <path d="M128 136 C152 134 182 150 190 176 C194 196 174 206 154 194 C136 184 128 160 126 140 Z" fill="url(#bloomoth-wing2)" stroke={INK} strokeWidth="5.4" strokeLinejoin="round" />
@@ -422,6 +492,16 @@ const Bloomoth: FC<MonsterArtProps> = ({ className }) => (
     <circle cx="78" cy="174" r="5.5" fill="#fff3d0" stroke="#d97c95" strokeWidth="2" />
     <circle cx="162" cy="174" r="12" fill="url(#bloomoth-pink)" stroke={INK} strokeWidth="2.8" opacity="0.92" />
     <circle cx="162" cy="174" r="5.5" fill="#fff3d0" stroke="#d97c95" strokeWidth="2" />
+
+    {/* lower-wing sheen and dust specks */}
+    <path d="M112 146 C98 160 84 174 68 188 C84 184 102 166 114 144 Z" fill="#fff6dc" opacity="0.2" />
+    <path d="M128 146 C142 160 156 174 172 188 C156 184 138 166 126 144 Z" fill="#fff6dc" opacity="0.18" />
+    <g fill="#fff7dc" opacity="0.45">
+      <circle cx="74" cy="162" r="1.8" />
+      <circle cx="92" cy="178" r="1.6" />
+      <circle cx="166" cy="162" r="1.8" />
+      <circle cx="148" cy="178" r="1.6" />
+    </g>
 
     {/* antennae */}
     <g fill="none" strokeLinecap="round">
@@ -449,6 +529,12 @@ const Bloomoth: FC<MonsterArtProps> = ({ className }) => (
     <circle cx="80" cy="156" r="5" fill="url(#bloomoth-fur)" stroke={INK} strokeWidth="3.2" />
     <circle cx="160" cy="156" r="5" fill="url(#bloomoth-fur)" stroke={INK} strokeWidth="3.2" />
 
+    {/* shading pass: lower-body shadow and extra fur strokes */}
+    <path d="M102 168 C110 186 130 190 142 172 C142 188 130 198 120 198 C108 198 100 186 102 168 Z" fill="#6a5636" opacity="0.2" />
+    <g fill="none" stroke="#c9a377" strokeWidth="2.2" strokeLinecap="round" opacity="0.8">
+      <path d="M112 142 l4 -3 M118 148 l4 -3 M124 142 l4 -3 M113 158 l4 -3 M127 158 l4 -3 M118 170 l4 -3 M124 176 l4 -3 M120 136 l4 -3 M106 168 l3 -2 M134 168 l3 -2" />
+    </g>
+
     {/* head */}
     <path d="M108 96 C104 90 106 86 110 84 M114 94 C113 86 115 82 119 80 M121 94 C122 86 124 83 128 82 M127 96 C130 90 134 88 137 87" fill="none" stroke={INK} strokeWidth="3.6" strokeLinecap="round" />
     <circle cx="120" cy="109" r="22" fill="url(#bloomoth-fur)" stroke={INK} strokeWidth="5.2" />
@@ -464,6 +550,15 @@ const Bloomoth: FC<MonsterArtProps> = ({ className }) => (
     <ellipse cx="136" cy="118" rx="5" ry="2.8" fill="#f08ea4" opacity="0.55" />
     <path d="M115 118 Q120 123 125 118" fill="none" stroke={INK} strokeWidth="2.8" strokeLinecap="round" />
     <path d="M106 103 L106 108 M134 103 L134 108" fill="none" stroke={INK} strokeWidth="2.4" strokeLinecap="round" opacity="0.5" />
+
+    {/* shading pass: head highlight and fur strokes; grass tell: leaf sprout tufts and green eye glints */}
+    <path d="M103 105 C104 93 112 86 124 86 C114 91 108 99 107 110 Z" fill="#fff6dc" opacity="0.45" />
+    <path d="M112 100 l4 2 M124 98 l4 2" fill="none" stroke="#c9a377" strokeWidth="1.8" strokeLinecap="round" opacity="0.7" />
+    <circle cx="108" cy="112" r="1.3" fill="#c9ef8e" opacity="0.95" />
+    <circle cx="127.6" cy="112" r="1.3" fill="#c9ef8e" opacity="0.95" />
+    <path d="M106 96 C100 90 94 88 88 90 C92 95 98 98 106 98 Z" fill="#8fc47a" stroke={INK} strokeWidth="2.2" strokeLinejoin="round" />
+    <path d="M134 96 C140 90 146 88 152 90 C148 95 142 98 134 98 Z" fill="#8fc47a" stroke={INK} strokeWidth="2.2" strokeLinejoin="round" />
+    <path d="M96 92 C95 88 97 85 100 84 M146 92 C147 88 145 85 142 84" fill="none" stroke="#4f7f63" strokeWidth="1.8" strokeLinecap="round" opacity="0.8" />
 
     {/* glowing pollen */}
     <g fill="#ffe27a">
@@ -488,10 +583,164 @@ const Bloomoth: FC<MonsterArtProps> = ({ className }) => (
       <ellipse cx="182" cy="124" rx="4" ry="2.2" transform="rotate(30 182 124)" />
       <ellipse cx="150" cy="212" rx="3.6" ry="2" transform="rotate(14 150 212)" />
     </g>
+    {/* grass tell: drifting blossom sprites */}
+    <Petal x={56} y={124} s={0.9} r={-12} />
+    <Petal x={186} y={118} s={0.7} r={18} />
+    </g>
+  </svg>
+);
+
+/* --------------------------- EVOLVED PYRELASH ------------------------- */
+/** Ascended Pyrelash: molten flame wings, magma horns and an ember crown arc. */
+const EvolvedPyrelash: FC<EvolvedArtProps> = ({ uid, className }) => (
+  <svg viewBox="0 0 240 240" className={className} aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id={`${uid}-wing`} x1="0" y1="1" x2="0.6" y2="0">
+        <stop offset="0" stopColor="#d9431f" />
+        <stop offset="0.5" stopColor="#ff9a3c" />
+        <stop offset="1" stopColor="#ffe57a" />
+      </linearGradient>
+      <linearGradient id={`${uid}-horn`} x1="0" y1="1" x2="0.4" y2="0">
+        <stop offset="0" stopColor="#3a2a3a" />
+        <stop offset="0.55" stopColor="#b04a2a" />
+        <stop offset="1" stopColor="#ffd166" />
+      </linearGradient>
+      <radialGradient id={`${uid}-glow`} cx="50%" cy="50%" r="50%">
+        <stop offset="0" stopColor="#ffb347" stopOpacity="0.4" />
+        <stop offset="1" stopColor="#ff7a2f" stopOpacity="0" />
+      </radialGradient>
+    </defs>
+    <circle cx="130" cy="94" r="82" fill={`url(#${uid}-glow)`} opacity="0.55" />
+    {/* molten flame wings */}
+    <path
+      d="M120 142 C106 118 92 84 90 42 C106 58 118 78 124 96 C130 80 136 66 148 52 C146 86 138 120 132 146 Z"
+      fill={`url(#${uid}-wing)`}
+      stroke={INK}
+      strokeWidth="4.6"
+      strokeLinejoin="round"
+    />
+    <path
+      d="M132 140 C142 112 148 82 150 36 C160 56 162 80 160 102 C166 94 170 88 176 84 C172 108 160 130 146 146 Z"
+      fill={`url(#${uid}-wing)`}
+      stroke={INK}
+      strokeWidth="4.6"
+      strokeLinejoin="round"
+    />
+    <g fill="none" strokeLinecap="round" opacity="0.8">
+      <path d="M118 134 C108 110 100 84 96 58" stroke="#fff3b0" strokeWidth="2.6" />
+      <path d="M126 132 C132 110 140 84 146 66" stroke="#fff3b0" strokeWidth="2.2" />
+      <path d="M140 132 C146 108 150 84 152 56" stroke="#fff3b0" strokeWidth="2.6" />
+      <path d="M150 136 C158 118 164 104 170 92" stroke="#fff3b0" strokeWidth="2" />
+    </g>
+    {/* magma horns */}
+    <path
+      d="M183 122 C174 112 168 98 168 82 C178 90 186 100 191 112 C189 116 186 120 183 122 Z"
+      fill={`url(#${uid}-horn)`}
+      stroke={INK}
+      strokeWidth="4"
+      strokeLinejoin="round"
+    />
+    <path
+      d="M193 119 C198 104 206 92 218 82 C214 96 210 108 203 120 C200 121 196 121 193 119 Z"
+      fill={`url(#${uid}-horn)`}
+      stroke={INK}
+      strokeWidth="4"
+      strokeLinejoin="round"
+    />
+    <circle cx="170" cy="86" r="3" fill="#ffe27a" />
+    <circle cx="214" cy="86" r="3" fill="#ffe27a" />
+    <path d="M176 106 C180 110 186 112 192 111" fill="none" stroke="#ffd166" strokeWidth="2.2" strokeLinecap="round" opacity="0.8" />
+    {/* ember crown arc and floating embers */}
+    <path d="M164 98 C178 76 206 68 226 82" fill="none" stroke="#ffd76a" strokeWidth="3.2" strokeDasharray="3 8" strokeLinecap="round" opacity="0.9" />
+    <circle cx="196" cy="64" r="2.8" fill="#ffe27a" />
+    <circle cx="196" cy="64" r="6" fill="#ffb13b" opacity="0.25" />
+    <circle cx="213" cy="72" r="2.2" fill="#ffb13b" />
+    <circle cx="164" cy="68" r="2.2" fill="#ff9a3c" />
+    <circle cx="124" cy="30" r="2" fill="#ffe27a" />
+    <circle cx="96" cy="28" r="1.8" fill="#ffb13b" opacity="0.9" />
+    <circle cx="184" cy="44" r="1.8" fill="#ffe27a" opacity="0.9" />
+    {/* molten collar at the base of the wings */}
+    <path d="M112 148 C128 158 148 158 162 148" fill="none" stroke="#ffe27a" strokeWidth="4.6" strokeLinecap="round" opacity="0.75" />
+  </svg>
+);
+
+/* --------------------------- EVOLVED BLOOMOTH ------------------------- */
+/** Ascended Bloomoth: grand moonpetal wings, a crescent-moon halo and drifting blossom sprites. */
+const EvolvedBloomoth: FC<EvolvedArtProps> = ({ uid, className }) => (
+  <svg viewBox="0 0 240 240" className={className} aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id={`${uid}-wing`} x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stopColor="#eaf7dc" stopOpacity="0.92" />
+        <stop offset="0.55" stopColor="#b9e3d6" stopOpacity="0.88" />
+        <stop offset="1" stopColor="#fff3c4" stopOpacity="0.92" />
+      </linearGradient>
+      <linearGradient id={`${uid}-moon`} x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stopColor="#fff6d8" />
+        <stop offset="1" stopColor="#ffd98a" />
+      </linearGradient>
+      <radialGradient id={`${uid}-halo`} cx="50%" cy="50%" r="50%">
+        <stop offset="0" stopColor="#fff6c8" stopOpacity="0.8" />
+        <stop offset="1" stopColor="#ffe27a" stopOpacity="0" />
+      </radialGradient>
+    </defs>
+    {/* grand moonpetal wings */}
+    <path
+      d="M100 120 C78 106 48 84 8 46 C44 30 74 42 94 64 C90 48 92 30 98 16 C104 36 104 58 100 78 C108 92 110 110 100 120 Z"
+      fill={`url(#${uid}-wing)`}
+      stroke={INK}
+      strokeWidth="4.6"
+      strokeLinejoin="round"
+    />
+    <path
+      d="M130 120 C152 106 182 84 222 46 C186 30 156 42 136 64 C140 48 138 30 132 16 C126 36 126 58 130 78 C122 92 120 110 130 120 Z"
+      fill={`url(#${uid}-wing)`}
+      stroke={INK}
+      strokeWidth="4.6"
+      strokeLinejoin="round"
+    />
+    <g fill="none" stroke="#4f7f63" strokeWidth="2.2" strokeLinecap="round" opacity="0.55">
+      <path d="M92 108 C70 86 46 66 22 50" />
+      <path d="M94 86 C86 68 88 46 94 28" />
+      <path d="M86 94 C64 82 48 74 32 70" />
+      <path d="M138 108 C160 86 184 66 208 50" />
+      <path d="M136 86 C144 68 142 46 136 28" />
+      <path d="M144 94 C166 82 182 74 198 70" />
+    </g>
+    <g fill="#fff7dc" opacity="0.8">
+      <circle cx="34" cy="52" r="2.4" />
+      <circle cx="56" cy="62" r="1.8" />
+      <circle cx="78" cy="44" r="2" />
+      <circle cx="196" cy="52" r="2.4" />
+      <circle cx="174" cy="62" r="1.8" />
+      <circle cx="152" cy="44" r="2" />
+    </g>
+    {/* crescent-moon halo above the crown */}
+    <circle cx="114" cy="40" r="36" fill={`url(#${uid}-halo)`} />
+    <path
+      d="M96 46 C94 28 110 14 130 16 C116 22 106 34 106 50 C106 54 107 58 109 61 C101 58 97 53 96 46 Z"
+      fill={`url(#${uid}-moon)`}
+      stroke="#8a6a2a"
+      strokeWidth="2.4"
+      strokeLinejoin="round"
+    />
+    <circle cx="144" cy="30" r="2.6" fill="#fff3c4" />
+    <circle cx="86" cy="26" r="2" fill="#fff3c4" opacity="0.9" />
+    <circle cx="154" cy="48" r="1.8" fill="#ffe27a" opacity="0.9" />
+    {/* floating moonpetals */}
+    <g fill="#ffd3dc" stroke={INK} strokeWidth="1.6" opacity="0.95">
+      <ellipse cx="66" cy="140" rx="4.6" ry="2.6" transform="rotate(-28 66 140)" />
+      <ellipse cx="170" cy="136" rx="4.6" ry="2.6" transform="rotate(24 170 136)" />
+      <ellipse cx="114" cy="200" rx="4" ry="2.2" transform="rotate(-8 114 200)" />
+    </g>
   </svg>
 );
 
 export const MONSTER_ART_B: Record<string, FC<MonsterArtProps>> = {
   pyrelash: Pyrelash,
   bloomoth: Bloomoth,
+};
+
+export const EVOLVED_ART_B: Record<string, FC<EvolvedArtProps>> = {
+  pyrelash: EvolvedPyrelash,
+  bloomoth: EvolvedBloomoth,
 };

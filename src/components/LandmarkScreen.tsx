@@ -3,6 +3,7 @@ import { ArrowRight, Check, Coins, Copy, Egg, Heart, Sparkles, Star } from 'luci
 import { sfx } from '../audio/sound';
 import { ElementIcon } from '../art/ElementIcon';
 import { MonsterArt } from '../art/MonsterArt';
+import { CatchBurst } from './CatchBurst';
 import { MONSTERS } from '../data/monsters';
 import { getLandmarkChoices, type LandmarkChoice } from '../game/landmarks';
 import { getNodeLabel } from '../game/map';
@@ -375,6 +376,7 @@ export function LandmarkScreen({ run, actions, muted, onMute, onDeck, onBag, onM
                 aria-hidden="true"
               >
                 <MonsterArt monsterId={caughtDef.id} />
+                <CatchBurst />
               </div>
             ) : null}
             <p className="landmark-result__text">{visit.resultText}</p>

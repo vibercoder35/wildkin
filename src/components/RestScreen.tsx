@@ -8,6 +8,7 @@ import { CardView } from './CardView';
 import { HpBar } from './HpBar';
 import { KeywordText, keywordHelpSuffix } from './KeywordText';
 import { MonsterArt } from '../art/MonsterArt';
+import { RestScene } from './RestScene';
 import type { RunScreenProps } from './ScreenProps';
 import { RunHud } from './RunHud';
 import '../styles/followup-upgrades.css';
@@ -104,11 +105,8 @@ export function RestScreen({ run, settings, actions, muted, onMute, onDeck, onBa
               sharpen a card before the path climbs on.
             </p>
           </div>
-          <div className="rest-hero__art" aria-hidden="true">
-            <MonsterArt monsterId={run.party[0]?.speciesId ?? 'mossling'} />
-            <span className="rest-firefly rest-firefly--a" />
-            <span className="rest-firefly rest-firefly--b" />
-            <span className="rest-firefly rest-firefly--c" />
+          <div className="rest-hero__scene">
+            <RestScene party={run.party} />
           </div>
         </header>
 

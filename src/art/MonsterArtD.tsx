@@ -1,5 +1,5 @@
 import type { FC } from 'react';
-import type { MonsterArtProps } from './types';
+import type { EvolvedArtProps, MonsterArtProps } from './types';
 
 const INK = '#13251f';
 
@@ -203,6 +203,17 @@ const Bramblehorn: FC<MonsterArtProps> = ({ className }) => (
       strokeLinejoin="round"
     />
 
+    {/* shading, rim light & wool texture */}
+    <ellipse cx="136" cy="170" rx="48" ry="24" fill="#0b1f19" opacity="0.16" />
+    <path d="M86 124 C96 110 114 104 134 105 C114 111 102 120 95 134 Z" fill="#fff6dc" opacity="0.22" />
+    <g fill="none" stroke="#e2efc6" strokeWidth="2.2" strokeLinecap="round" opacity="0.32">
+      <path d="M110 142 C114 147 120 148 126 145" />
+      <path d="M132 136 C136 141 142 142 148 139" />
+      <path d="M156 148 C160 153 165 154 170 151" />
+      <path d="M100 166 C104 170 109 171 114 169" />
+      <path d="M126 172 C130 176 135 177 140 175" />
+    </g>
+
     {/* scalloped wool clouds along the belly */}
     <g fill="url(#bramblehorn-wool)" stroke={INK} strokeWidth="4.2">
       <circle cx="102" cy="180" r="14" />
@@ -311,14 +322,17 @@ const Bramblehorn: FC<MonsterArtProps> = ({ className }) => (
     <Blossom x={118} y={16} s={0.64} petal="#ffe1ae" center="#f08a5a" />
     <Blossom x={86} y={38} s={0.7} petal="#f4a7b9" />
 
-    {/* front legs */}
+    {/* front legs (near foreleg lifted in a pawing step) */}
     <g stroke={INK} strokeWidth="5" strokeLinejoin="round" strokeLinecap="round">
-      <path d="M82 164 C78 180 78 194 80 206 L98 206 C98 194 100 182 102 168 Z" fill="url(#bramblehorn-bark)" />
+      <g transform="rotate(28 88 166)">
+        <path d="M82 164 C78 180 78 194 80 206 L98 206 C98 194 100 182 102 168 Z" fill="url(#bramblehorn-bark)" />
+        <path d="M80 202 L99 202 L99 213 L77 213 C73 213 73 206 80 202 Z" fill="#2d2520" />
+        <path d="M89 203 L89 212" stroke="#6b5443" strokeWidth="2.2" strokeLinecap="round" />
+      </g>
       <path d="M126 168 C124 182 126 196 128 207 L147 207 C146 196 144 182 144 168 Z" fill="url(#bramblehorn-bark)" />
-      <path d="M80 202 L99 202 L99 213 L77 213 C73 213 73 206 80 202 Z" fill="#2d2520" />
       <path d="M127 203 L147 203 L148 214 L127 214 C123 214 123 207 127 203 Z" fill="#2d2520" />
     </g>
-    <path d="M89 203 L89 212 M137 204 L137 213" stroke="#6b5443" strokeWidth="2.2" strokeLinecap="round" />
+    <path d="M137 204 L137 213" stroke="#6b5443" strokeWidth="2.2" strokeLinecap="round" />
     {/* leg tufts */}
     <g fill="url(#bramblehorn-moss)" stroke={INK} strokeWidth="3.6">
       <circle cx="86" cy="180" r="8" />
@@ -328,7 +342,7 @@ const Bramblehorn: FC<MonsterArtProps> = ({ className }) => (
     </g>
 
     {/* head */}
-    <g>
+    <g transform="rotate(-7 96 140)">
       {/* ear behind horn */}
       <path
         d="M102 120 C114 118 124 122 130 130 C120 138 108 138 99 132 Z"
@@ -369,6 +383,7 @@ const Bramblehorn: FC<MonsterArtProps> = ({ className }) => (
         <circle cx="74" cy="118" r="7.5" />
       </g>
       {/* eye */}
+      <circle cx="78" cy="133" r="12" fill="#c9ef8e" opacity="0.16" />
       <ellipse cx="78" cy="133" rx="10" ry="8" fill="#2a1c18" stroke={INK} strokeWidth="3.4" />
       <ellipse cx="79" cy="133" rx="6.5" ry="5.2" fill="url(#bramblehorn-eye)" />
       <ellipse cx="79" cy="133" rx="2" ry="4.6" fill="#2a1c18" />
@@ -376,6 +391,15 @@ const Bramblehorn: FC<MonsterArtProps> = ({ className }) => (
       <path d="M68 124 C74 120 82 121 88 126" fill="none" stroke={INK} strokeWidth="3.4" strokeLinecap="round" />
       {/* brow leaf */}
       <Leaf x={91} y={122} r={30} s={0.55} fill="#a9d278" />
+      {/* grass tell: sprig tucked behind the ear & drifting petals */}
+      <g fill="none" strokeLinecap="round">
+        <path d="M110 132 C116 124 122 118 130 114" stroke={INK} strokeWidth="4" />
+        <path d="M110 132 C116 124 122 118 130 114" stroke="#8fc77a" strokeWidth="1.8" />
+      </g>
+      <Leaf x={132} y={112} r={-34} s={0.46} fill="#c9ef8e" />
+      <Leaf x={117} y={120} r={22} s={0.36} fill="#9fcd74" />
+      <circle cx="112" cy="150" r="1.7" fill="#f7d3dc" opacity="0.85" />
+      <circle cx="121" cy="142" r="1.3" fill="#ffe9a8" opacity="0.8" />
     </g>
 
     {/* ground grass tufts */}
@@ -464,8 +488,8 @@ const Stormtalon: FC<MonsterArtProps> = ({ className }) => (
     </g>
     <path d="M90 200 C102 192 112 184 118 174 M106 208 C114 198 120 188 122 180 M134 208 C126 198 120 188 118 180 M150 200 C138 192 128 184 122 174" fill="none" stroke="#ffe06a" strokeWidth="2.6" strokeLinecap="round" opacity="0.8" />
 
-    {/* left wing + mirrored right wing */}
-    <g>
+    {/* left wing + mirrored right wing (banked: left low, right high) */}
+    <g transform="rotate(-5 120 112)">
       <path
         d="M108 106 C92 88 66 62 36 44 C24 38 16 46 22 58 C16 66 20 78 28 84 C24 94 30 104 40 108 C38 118 46 128 56 130 C56 140 66 146 76 140 C86 138 98 124 108 114 Z"
         fill="url(#stormtalon-wing)"
@@ -490,8 +514,13 @@ const Stormtalon: FC<MonsterArtProps> = ({ className }) => (
       </g>
       <path d="M49 101 C43 111 37 120 32 127 M65 112 C59 124 53 136 48 143 M81 118 C77 129 72 140 67 148 M96 120 C93 128 90 135 87 141" fill="none" stroke="#ffe06a" strokeWidth="2.4" strokeLinecap="round" opacity="0.8" />
       <path d="M96 102 C84 96 72 86 62 78" fill="none" stroke="#ffe06a" strokeWidth="3.4" strokeLinecap="round" opacity="0.85" />
+      <g fill="none" stroke="#e6eeff" strokeWidth="2" strokeLinecap="round" opacity="0.32">
+        <path d="M52 72 C56 77 58 83 57 89" />
+        <path d="M68 76 C72 81 74 87 73 93" />
+        <path d="M44 96 C48 102 50 108 49 114" />
+      </g>
     </g>
-    <g transform="translate(240 0) scale(-1 1)">
+    <g transform="translate(240 -6) scale(-1 1) rotate(6 120 108)">
       <path
         d="M108 106 C92 88 66 62 36 44 C24 38 16 46 22 58 C16 66 20 78 28 84 C24 94 30 104 40 108 C38 118 46 128 56 130 C56 140 66 146 76 140 C86 138 98 124 108 114 Z"
         fill="url(#stormtalon-wing)"
@@ -514,10 +543,17 @@ const Stormtalon: FC<MonsterArtProps> = ({ className }) => (
       </g>
       <path d="M49 101 C43 111 37 120 32 127 M65 112 C59 124 53 136 48 143 M81 118 C77 129 72 140 67 148 M96 120 C93 128 90 135 87 141" fill="none" stroke="#ffe06a" strokeWidth="2.4" strokeLinecap="round" opacity="0.8" />
       <path d="M96 102 C84 96 72 86 62 78" fill="none" stroke="#ffe06a" strokeWidth="3.4" strokeLinecap="round" opacity="0.85" />
+      <g fill="none" stroke="#e6eeff" strokeWidth="2" strokeLinecap="round" opacity="0.32">
+        <path d="M52 72 C56 77 58 83 57 89" />
+        <path d="M68 76 C72 81 74 87 73 93" />
+        <path d="M44 96 C48 102 50 108 49 114" />
+      </g>
     </g>
 
     {/* torso */}
     <path d="M120 106 C100 108 88 126 90 152 C92 174 104 188 120 190 C136 188 148 174 150 152 C152 126 140 108 120 106 Z" fill="url(#stormtalon-body)" stroke={INK} strokeWidth="5.4" strokeLinejoin="round" />
+    {/* lower-body shadow, rim light & feather texture */}
+    <path d="M94 150 C96 170 106 184 120 188 C136 184 146 170 148 150 C142 170 134 178 120 181 C106 178 98 170 94 150 Z" fill="#0b1f19" opacity="0.2" />
     {/* golden chest feathers */}
     <path d="M120 120 C108 122 101 134 102 150 C103 166 110 177 120 180 C130 177 137 166 138 150 C139 134 132 122 120 120 Z" fill="url(#stormtalon-gold)" stroke={INK} strokeWidth="4.6" strokeLinejoin="round" />
     <g fill="none" stroke={INK} strokeWidth="2.6" strokeLinecap="round" opacity="0.72">
@@ -526,6 +562,10 @@ const Stormtalon: FC<MonsterArtProps> = ({ className }) => (
     <path d="M112 130 C116 134 124 134 128 130 M109 142 C115 147 125 147 131 142" fill="none" stroke="#fff6cc" strokeWidth="2.2" strokeLinecap="round" opacity="0.8" />
     {/* flank feathers */}
     <path d="M92 140 C88 148 88 158 92 166 M148 140 C152 148 152 158 148 166" fill="none" stroke="#7b8fbe" strokeWidth="3" strokeLinecap="round" opacity="0.7" />
+    <g fill="none" stroke="#c9d6f7" strokeWidth="2" strokeLinecap="round" opacity="0.3">
+      <path d="M96 132 C99 136 101 141 101 146" />
+      <path d="M144 132 C141 136 139 141 139 146" />
+    </g>
     <Leaf x={98} y={176} r={42} s={0.72} fill="#3f5282" />
     <Leaf x={142} y={176} r={-42} s={0.72} fill="#3f5282" />
 
@@ -555,6 +595,7 @@ const Stormtalon: FC<MonsterArtProps> = ({ className }) => (
       <path d="M92 48 C98 54 104 62 108 70 M112 44 C115 52 117 60 118 68 M139 48 C138 58 135 66 132 73" fill="none" stroke="#ffe06a" strokeWidth="2.6" strokeLinecap="round" opacity="0.85" />
       {/* head base */}
       <path d="M95 82 C97 64 110 58 122 60 C136 62 146 74 144 90 C142 106 132 114 120 114 C106 114 94 102 95 82 Z" fill="url(#stormtalon-wing-light)" stroke={INK} strokeWidth="5.2" strokeLinejoin="round" />
+      <path d="M100 76 C104 68 112 64 121 63 C113 67 106 72 103 80 Z" fill="#fff6dc" opacity="0.26" />
       {/* dark mask band */}
       <path d="M98 82 C106 75 114 75 120 79 C127 75 135 76 142 83 L138 95 C131 90 126 89 120 92 C114 89 108 90 101 95 Z" fill="#1d2a4a" stroke={INK} strokeWidth="3.2" strokeLinejoin="round" />
       {/* golden cheek discs */}
@@ -580,6 +621,13 @@ const Stormtalon: FC<MonsterArtProps> = ({ className }) => (
       {/* forehead spark gem */}
       <path d="M120 68 L124 76 L120 84 L116 76 Z" fill="#ffe06a" stroke={INK} strokeWidth="2.8" strokeLinejoin="round" />
       <path d="M120 71 L120 81" stroke="#fffbe8" strokeWidth="1.6" strokeLinecap="round" />
+      {/* electric tell: spark arcs crackling off the cheeks */}
+      <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M88 88 L80 82 L84 75 L75 68" stroke={INK} strokeWidth="5.2" />
+        <path d="M88 88 L80 82 L84 75 L75 68" stroke="#ffe06a" strokeWidth="2.4" />
+        <path d="M152 88 L160 82 L156 75 L165 68" stroke={INK} strokeWidth="5.2" />
+        <path d="M152 88 L160 82 L156 75 L165 68" stroke="#ffe06a" strokeWidth="2.4" />
+      </g>
     </g>
 
     {/* foreground cloud wisps & sparks */}
@@ -660,7 +708,8 @@ const Gloomstag: FC<MonsterArtProps> = ({ className }) => (
       <path d="M40 68 C48 44 68 24 92 14 M200 68 C192 44 172 24 148 14" strokeWidth="2.2" opacity="0.22" />
     </g>
 
-    {/* ------------------------------------------------ crown antlers */}
+    {/* ------------------------------------------------ crown antlers (tilted as if turning its head) */}
+    <g transform="rotate(3.2 120 112)">
     <g fill="none" strokeLinecap="round" strokeLinejoin="round">
       {/* left beam & tines: ink underlay */}
       <g stroke={INK}>
@@ -769,6 +818,7 @@ const Gloomstag: FC<MonsterArtProps> = ({ className }) => (
     <Leaf x={178} y={32} r={38} s={0.72} fill="#a9d985" />
     <Leaf x={138} y={54} r={-20} s={0.6} fill="#c2e79a" />
     <Leaf x={96} y={62} r={24} s={0.62} fill="#8fc77a" />
+    </g>
 
     {/* ------------------------------------------------ body & legs */}
     {/* far hindquarter & rear leg */}
@@ -776,6 +826,8 @@ const Gloomstag: FC<MonsterArtProps> = ({ className }) => (
     <path d="M170 208 L188 208 L189 219 L169 219 C165 219 165 212 170 208 Z" fill="#13211f" stroke={INK} strokeWidth="4.4" strokeLinejoin="round" />
     {/* main body */}
     <path d="M104 130 C128 122 158 132 170 156 C178 174 172 194 152 200 C136 206 114 204 102 194 C88 182 86 158 92 144 Z" fill="url(#gloomstag-body)" stroke={INK} strokeWidth="5.6" strokeLinejoin="round" />
+    {/* body shading crescent */}
+    <path d="M150 194 C164 190 172 176 172 160 C174 180 164 196 148 200 C128 206 108 200 98 188 C112 198 134 200 150 194 Z" fill="#071e1c" opacity="0.24" />
     {/* front legs */}
     <g stroke={INK} strokeWidth="5.2" strokeLinejoin="round" strokeLinecap="round">
       <path d="M98 180 C94 192 93 204 94 214 L112 214 C112 204 114 192 116 182 Z" fill="url(#gloomstag-leg)" />
@@ -796,6 +848,14 @@ const Gloomstag: FC<MonsterArtProps> = ({ className }) => (
       strokeLinejoin="round"
     />
     <path d="M108 138 C122 132 140 134 154 140" fill="none" stroke="#e2f5b8" strokeWidth="2.4" strokeLinecap="round" opacity="0.7" />
+    {/* moss & bark texture strokes */}
+    <g fill="none" stroke="#a9d6b6" strokeWidth="2" strokeLinecap="round" opacity="0.3">
+      <path d="M104 122 C108 120 112 120 116 122" />
+      <path d="M104 128 C108 126 112 126 115 128" />
+      <path d="M164 168 C168 172 170 178 170 184" />
+      <path d="M154 188 C158 190 162 190 166 188" />
+      <path d="M110 150 C114 152 118 152 122 150" />
+    </g>
     {/* hanging moss tendrils on chest */}
     <g fill="none" strokeLinecap="round">
       <path d="M108 156 C106 168 110 176 106 186" stroke={INK} strokeWidth="5.4" />
@@ -839,6 +899,7 @@ const Gloomstag: FC<MonsterArtProps> = ({ className }) => (
     <path d="M102 118 C104 132 100 144 94 156 C104 150 112 148 120 148 C128 148 136 150 146 156 C140 144 136 132 138 118 Z" fill="url(#gloomstag-body-dark)" stroke={INK} strokeWidth="5.2" strokeLinejoin="round" />
     {/* face */}
     <path d="M120 94 C104 96 95 110 98 126 C100 134 107 138 109 146 C109 157 113 164 120 166 C127 164 131 157 131 146 C133 138 140 134 142 126 C145 110 136 96 120 94 Z" fill="url(#gloomstag-face)" stroke={INK} strokeWidth="5.2" strokeLinejoin="round" />
+    <path d="M104 116 C106 106 114 100 124 98 C116 102 109 107 107 117 Z" fill="#e8fff5" opacity="0.22" />
     {/* pale muzzle */}
     <path d="M111 140 C115 136 125 136 129 140 C131 150 126 161 120 164 C114 161 109 150 111 140 Z" fill="#d7e4c2" stroke={INK} strokeWidth="3.8" strokeLinejoin="round" />
     <path d="M113 143 C117 141 123 141 127 143" fill="none" stroke="#f6ffe8" strokeWidth="2" strokeLinecap="round" opacity="0.8" />
@@ -846,6 +907,8 @@ const Gloomstag: FC<MonsterArtProps> = ({ className }) => (
     <path d="M114 153 C116 150 124 150 126 153 C126 158 123 161 120 162 C117 161 114 158 114 153 Z" fill="#1d2f2c" stroke={INK} strokeWidth="2.6" />
     <path d="M120 162 L120 166 M113 166 C116 169 120 169 122 167 C124 169 128 169 131 166" fill="none" stroke={INK} strokeWidth="2.6" strokeLinecap="round" />
     <circle cx="117" cy="154.5" r="1.2" fill="#c8fff0" opacity="0.7" />
+    {/* grass tell: verdant breath mist below the muzzle */}
+    <circle cx="120" cy="176" r="13" fill="#aef7d9" opacity="0.14" />
     {/* cheek moss fluff */}
     <g fill="url(#gloomstag-moss)" stroke={INK} strokeWidth="3.6">
       <circle cx="100" cy="132" r="8" />
@@ -853,6 +916,15 @@ const Gloomstag: FC<MonsterArtProps> = ({ className }) => (
       <circle cx="105" cy="142" r="6" />
       <circle cx="135" cy="142" r="6" />
     </g>
+    {/* grass tell: fresh sprig from the cheek moss & pollen motes */}
+    <g fill="none" strokeLinecap="round">
+      <path d="M140 140 C146 136 150 130 152 124" stroke={INK} strokeWidth="4" />
+      <path d="M140 140 C146 136 150 130 152 124" stroke="#9fdc84" strokeWidth="1.8" />
+    </g>
+    <Leaf x={153} y={122} r={-24} s={0.44} fill="#c9ef8e" />
+    <Leaf x={132} y={146} r={44} s={0.34} fill="#8fc77a" />
+    <circle cx="130" cy="104" r="2" fill="#c9ef8e" opacity="0.85" />
+    <circle cx="108" cy="92" r="1.6" fill="#fff2a6" opacity="0.85" />
     {/* luminous eyes */}
     <g>
       <circle cx="107" cy="122" r="13" fill="#aef7d9" opacity="0.22" />
@@ -930,4 +1002,162 @@ export const MONSTER_ART_D: Record<string, FC<MonsterArtProps>> = {
   bramblehorn: Bramblehorn,
   stormtalon: Stormtalon,
   gloomstag: Gloomstag,
+};
+
+/* --------------------------- EVOLVED ART ---------------------------- */
+
+const EvolvedBramblehorn: FC<EvolvedArtProps> = ({ uid, className }) => (
+  <svg viewBox="0 0 240 240" className={className} aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id={`${uid}-bloom`} x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stopColor="#fff0b8" />
+        <stop offset="0.5" stopColor="#f7a8bd" />
+        <stop offset="1" stopColor="#c977b4" />
+      </linearGradient>
+      <linearGradient id={`${uid}-vine`} x1="0" y1="1" x2="1" y2="0">
+        <stop offset="0" stopColor="#3f7250" />
+        <stop offset="0.55" stopColor="#8fc77a" />
+        <stop offset="1" stopColor="#e2f5b8" />
+      </linearGradient>
+      <radialGradient id={`${uid}-glow`} cx="50%" cy="50%" r="50%">
+        <stop offset="0" stopColor="#ffe9a8" stopOpacity="0.4" />
+        <stop offset="1" stopColor="#ffe9a8" stopOpacity="0" />
+      </radialGradient>
+    </defs>
+    <ellipse cx="100" cy="120" rx="112" ry="104" fill={`url(#${uid}-glow)`} opacity="0.55" />
+    {/* flowering wreath crowning the horns */}
+    <g transform="rotate(-7 96 140)">
+      <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M62 20 C74 4 92 -2 108 6" stroke={INK} strokeWidth="6.4" />
+        <path d="M62 20 C74 4 92 -2 108 6" stroke={`url(#${uid}-vine)`} strokeWidth="3" />
+        <path d="M132 4 C148 0 162 10 168 24" stroke={INK} strokeWidth="6.4" />
+        <path d="M132 4 C148 0 162 10 168 24" stroke={`url(#${uid}-vine)`} strokeWidth="3" />
+      </g>
+      <path d="M84 10 C88 2 96 0 100 4 C104 0 112 2 116 10 C108 14 92 14 84 10 Z" fill={`url(#${uid}-bloom)`} stroke={INK} strokeWidth="3.6" strokeLinejoin="round" />
+      <path d="M118 20 C124 12 134 12 138 18 C134 26 124 28 118 20 Z" fill={`url(#${uid}-bloom)`} stroke={INK} strokeWidth="3.4" strokeLinejoin="round" />
+      <path d="M52 38 C58 30 68 30 72 36 C68 44 58 46 52 38 Z" fill={`url(#${uid}-bloom)`} stroke={INK} strokeWidth="3.4" strokeLinejoin="round" />
+      <Blossom x={76} y={6} s={0.9} petal="#fff0b8" center="#f2a25a" />
+      <Blossom x={104} y={2} s={0.7} petal="#f7a8bd" />
+      <Blossom x={148} y={8} s={0.76} petal="#f7a8bd" />
+      <Blossom x={166} y={26} s={0.62} petal="#ffe1ae" center="#f08a5a" />
+      <Leaf x={90} y={-2} r={-30} s={0.6} fill="#c9ef8e" />
+      <Leaf x={130} y={0} r={24} s={0.58} fill="#9fcd74" />
+      {/* loose petals drifting down */}
+      <circle cx="60" cy="54" r="2.4" fill="#f7c3d0" opacity="0.85" />
+      <circle cx="140" cy="46" r="2" fill="#ffe9a8" opacity="0.85" />
+      <circle cx="92" cy="34" r="1.8" fill="#f7c3d0" opacity="0.8" />
+    </g>
+    <Spark x={52} y={14} s={0.65} fill="#fff3c4" opacity={0.9} />
+    <Spark x={176} y={40} s={0.6} fill="#fff3c4" opacity={0.9} />
+  </svg>
+);
+
+const EvolvedStormtalon: FC<EvolvedArtProps> = ({ uid, className }) => (
+  <svg viewBox="0 0 240 240" className={className} aria-hidden="true" focusable="false">
+    <defs>
+      <radialGradient id={`${uid}-halo`} cx="50%" cy="50%" r="50%">
+        <stop offset="0" stopColor="#fff2a6" stopOpacity="0.42" />
+        <stop offset="0.6" stopColor="#8fd6ff" stopOpacity="0.18" />
+        <stop offset="1" stopColor="#8fd6ff" stopOpacity="0" />
+      </radialGradient>
+      <linearGradient id={`${uid}-bolt`} x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stopColor="#fff6c4" />
+        <stop offset="0.5" stopColor="#ffd455" />
+        <stop offset="1" stopColor="#ff9f2e" />
+      </linearGradient>
+    </defs>
+    <circle cx="120" cy="84" r="88" fill={`url(#${uid}-halo)`} />
+    {/* grand lightning crest crowning the head */}
+    <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M108 52 L94 26 L106 30 L100 8" stroke={INK} strokeWidth="10" />
+      <path d="M108 52 L94 26 L106 30 L100 8" stroke={`url(#${uid}-bolt)`} strokeWidth="5" />
+      <path d="M120 46 L120 4" stroke={INK} strokeWidth="11" />
+      <path d="M120 46 L120 4" stroke={`url(#${uid}-bolt)`} strokeWidth="5.6" />
+      <path d="M132 52 L146 26 L134 30 L140 8" stroke={INK} strokeWidth="10" />
+      <path d="M132 52 L146 26 L134 30 L140 8" stroke={`url(#${uid}-bolt)`} strokeWidth="5" />
+    </g>
+    <path d="M92 54 C102 40 112 34 120 32 C128 34 138 40 148 54 C138 46 128 42 120 42 C112 42 102 46 92 54 Z" fill={`url(#${uid}-bolt)`} stroke={INK} strokeWidth="3.6" strokeLinejoin="round" />
+    <circle cx="120" cy="27" r="5.5" fill="#fff6c4" stroke={INK} strokeWidth="3" />
+    <circle cx="120" cy="27" r="2.2" fill="#fffbe8" />
+    {/* storm arcs racing along the banked wings */}
+    <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M26 84 L42 88 L36 100 L56 104 L50 118 L70 124" stroke={INK} strokeWidth="7" />
+      <path d="M26 84 L42 88 L36 100 L56 104 L50 118 L70 124" stroke={`url(#${uid}-bolt)`} strokeWidth="3" />
+      <path d="M214 68 L198 74 L204 86 L184 90 L190 104 L170 110" stroke={INK} strokeWidth="7" />
+      <path d="M214 68 L198 74 L204 86 L184 90 L190 104 L170 110" stroke={`url(#${uid}-bolt)`} strokeWidth="3" />
+    </g>
+    {/* wing-tip lightning feathers */}
+    <g fill={`url(#${uid}-bolt)`} stroke={INK} strokeWidth="3.6" strokeLinejoin="round">
+      <path d="M16 140 C28 146 38 152 48 160 C36 158 24 152 16 140 Z" />
+      <path d="M224 118 C212 126 200 132 190 140 C202 138 214 130 224 118 Z" />
+    </g>
+    <Spark x={52} y={32} s={0.65} fill="#fff3bd" opacity={0.9} />
+    <Spark x={190} y={28} s={0.65} fill="#fff3bd" opacity={0.9} />
+  </svg>
+);
+
+const EvolvedGloomstag: FC<EvolvedArtProps> = ({ uid, className }) => (
+  <svg viewBox="0 0 240 240" className={className} aria-hidden="true" focusable="false">
+    <defs>
+      <radialGradient id={`${uid}-haze`} cx="50%" cy="50%" r="50%">
+        <stop offset="0" stopColor="#d8fff0" stopOpacity="0.22" />
+        <stop offset="0.55" stopColor="#4cc4a2" stopOpacity="0.16" />
+        <stop offset="1" stopColor="#4cc4a2" stopOpacity="0" />
+      </radialGradient>
+      <linearGradient id={`${uid}-rune`} x1="0" y1="1" x2="0.4" y2="0">
+        <stop offset="0" stopColor="#3bbf9d" />
+        <stop offset="0.5" stopColor="#9ff2d4" />
+        <stop offset="1" stopColor="#f6ffe0" />
+      </linearGradient>
+      <linearGradient id={`${uid}-gold`} x1="0" y1="1" x2="1" y2="0">
+        <stop offset="0" stopColor="#ffe9a8" />
+        <stop offset="1" stopColor="#fffbe8" />
+      </linearGradient>
+    </defs>
+    {/* night-grove aura ring */}
+    <circle cx="120" cy="118" r="110" fill={`url(#${uid}-haze)`} />
+    <circle cx="120" cy="112" r="104" fill="none" stroke={`url(#${uid}-rune)`} strokeWidth="2.4" strokeDasharray="3 10" strokeLinecap="round" opacity="0.8" />
+    <circle cx="120" cy="112" r="94" fill="none" stroke="#fff2a6" strokeWidth="1.2" opacity="0.4" />
+    {/* glowing rune veins along the antlers + greater golden crown spire */}
+    <g transform="rotate(3.2 120 112)" fill="none" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M111 110 C104 94 92 78 82 62 C74 48 68 34 60 22" stroke={`url(#${uid}-rune)`} strokeWidth="7" opacity="0.28" />
+      <path d="M111 110 C104 94 92 78 82 62 C74 48 68 34 60 22" stroke={`url(#${uid}-rune)`} strokeWidth="2.6" />
+      <path d="M129 110 C136 94 148 78 158 62 C166 48 172 34 180 22" stroke={`url(#${uid}-rune)`} strokeWidth="7" opacity="0.28" />
+      <path d="M129 110 C136 94 148 78 158 62 C166 48 172 34 180 22" stroke={`url(#${uid}-rune)`} strokeWidth="2.6" />
+      <path d="M93 79 C79 75 63 69 49 59" stroke={`url(#${uid}-rune)`} strokeWidth="2.2" opacity="0.9" />
+      <path d="M147 79 C161 75 177 69 191 59" stroke={`url(#${uid}-rune)`} strokeWidth="2.2" opacity="0.9" />
+      <path d="M120 40 C117 30 112 22 104 14" stroke={INK} strokeWidth="9" />
+      <path d="M120 40 C117 30 112 22 104 14" stroke={`url(#${uid}-gold)`} strokeWidth="4.4" />
+      <path d="M120 40 C123 30 128 22 136 14" stroke={INK} strokeWidth="9" />
+      <path d="M120 40 C123 30 128 22 136 14" stroke={`url(#${uid}-gold)`} strokeWidth="4.4" />
+      <path d="M120 38 L120 6" stroke={INK} strokeWidth="10" />
+      <path d="M120 38 L120 6" stroke={`url(#${uid}-gold)`} strokeWidth="5" />
+      <path d="M96 24 C102 18 108 14 116 12 M144 24 C138 18 132 14 124 12" stroke={`url(#${uid}-rune)`} strokeWidth="2.4" />
+    </g>
+    {/* floating rune glyphs above the crown */}
+    <g>
+      <circle cx="126" cy="14" r="11" fill="#9ff2d4" opacity="0.22" />
+      <path d="M126 5 L132 14 L126 23 L120 14 Z" fill={`url(#${uid}-gold)`} stroke={INK} strokeWidth="2.4" strokeLinejoin="round" />
+      <circle cx="86" cy="24" r="8" fill="#9ff2d4" opacity="0.16" />
+      <path d="M86 18 L91 24 L86 30 L81 24 Z" fill={`url(#${uid}-rune)`} stroke={INK} strokeWidth="2.2" strokeLinejoin="round" />
+      <circle cx="158" cy="24" r="8" fill="#9ff2d4" opacity="0.16" />
+      <path d="M158 18 L163 24 L158 30 L153 24 Z" fill={`url(#${uid}-rune)`} stroke={INK} strokeWidth="2.2" strokeLinejoin="round" />
+    </g>
+    {/* drifting starlight */}
+    <g fill="#fff2a6">
+      <circle cx="68" cy="6" r="2" opacity="0.9" />
+      <circle cx="174" cy="6" r="2" opacity="0.9" />
+      <circle cx="44" cy="34" r="1.6" opacity="0.8" />
+      <circle cx="196" cy="34" r="1.6" opacity="0.8" />
+      <circle cx="14" cy="90" r="1.8" opacity="0.75" />
+      <circle cx="226" cy="90" r="1.8" opacity="0.75" />
+    </g>
+    <Spark x={120} y={72} s={0.7} fill="#fffbe8" opacity={0.9} />
+  </svg>
+);
+
+export const EVOLVED_ART_D: Record<string, FC<EvolvedArtProps>> = {
+  bramblehorn: EvolvedBramblehorn,
+  stormtalon: EvolvedStormtalon,
+  gloomstag: EvolvedGloomstag,
 };
