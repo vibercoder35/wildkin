@@ -5,6 +5,7 @@ import {
   Check,
   Coins,
   Crown,
+  Flame,
   Footprints,
   Heart,
   HeartCrack,
@@ -30,6 +31,8 @@ import { getSummitBoonChoices, getSummitBoonName } from '../game/summit';
 import { formatSeed, formatShareText } from '../game/seed';
 import { isAssistedRun } from '../game/assists';
 import { getMilestoneDef } from '../game/milestones';
+import { getBestCard } from '../game/runStats';
+import { buildDefeatRecap } from '../game/defeatRecap';
 import { MAX_SUMMIT_LEG, type MetaState, type RunState, type StartRunOptions } from '../game/types';
 import '../styles/followup-result.css';
 
@@ -73,6 +76,9 @@ export function ResultScreen({ run, meta, onTitle, onNewRun, onSummit, onChooseB
   const oathRecord = meta.oathRecords?.[String(oathRank)];
   const newOathRule = run.newOath ? OATH_RULES.find((rule) => rule.rank === run.newOath) : undefined;
   const clearedFloors = getClearedFloors(run);
+  const climbStats = run.stats;
+  const bestCard = getBestCard(climbStats);
+  const defeatRecap = won ? null : buildDefeatRecap(run);
   const wardenDefeats = getWardenDefeats(run);
   const reachedFloor = getResultFloor(run);
   const shareText = formatShareText({
@@ -363,6 +369,76 @@ export function ResultScreen({ run, meta, onTitle, onNewRun, onSummit, onChooseB
           </section>
         </div>
 
+        {defeatRecap ? (
+          <section className="surface result-defeat-recap" aria-label="How the run ended" data-defeat-recap>
+            <h2 className="panel-heading">
+              How the run ended
+              <span>What stopped this climb</span>
+            </h2>
+            <ul className="result-defeat-recap__lines">
+              {defeatRecap.lines.map((line, index) => (
+                <li key={index}>{line}</li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
+        {climbStats ? (
+          <section className="surface result-climb-report" aria-label="Climb report" data-climb-report>
+            <h2 className="panel-heading">
+              Climb report
+              <span>How the party fought</span>
+            </h2>
+            <div className="result-climb-report__grid">
+              <div className="result-climb-report__tile" data-stat="damage">
+                <span className="result-climb-report__icon" aria-hidden="true">
+                  <Flame size={17} />
+                </span>
+                <span className="result-climb-report__body">
+                  <strong>{climbStats.damageDealt.toLocaleString()}</strong>
+                  <span>Damage dealt</span>
+                </span>
+              </div>
+              <div className="result-climb-report__tile" data-stat="cards">
+                <span className="result-climb-report__icon" aria-hidden="true">
+                  <Layers size={17} />
+                </span>
+                <span className="result-climb-report__body">
+                  <strong>{climbStats.cardsPlayed.toLocaleString()}</strong>
+                  <span>Cards played</span>
+                </span>
+              </div>
+              <div className="result-climb-report__tile" data-stat="best-card">
+                <span className="result-climb-report__icon" aria-hidden="true">
+                  <Star size={17} />
+                </span>
+                <span className="result-climb-report__body">
+                  <strong>{bestCard ? bestCard.name : '—'}</strong>
+                  <span>{bestCard ? `Best card · ${bestCard.damage.toLocaleString()} damage` : 'Best card'}</span>
+                </span>
+              </div>
+              <div className="result-climb-report__tile" data-stat="caught">
+                <span className="result-climb-report__icon" aria-hidden="true">
+                  <PawPrint size={17} />
+                </span>
+                <span className="result-climb-report__body">
+                  <strong>{run.totalCaught}</strong>
+                  <span>Wildkin caught</span>
+                </span>
+              </div>
+              <div className="result-climb-report__tile" data-stat="bond">
+                <span className="result-climb-report__icon" aria-hidden="true">
+                  <Sparkles size={17} />
+                </span>
+                <span className="result-climb-report__body">
+                  <strong>{climbStats.bondEarned > 0 ? `+${climbStats.bondEarned.toLocaleString()}` : '0'}</strong>
+                  <span>Bond earned</span>
+                </span>
+              </div>
+            </div>
+          </section>
+        ) : null}
+
         {newMilestoneDefs.length > 0 ? (
           <section className="surface result-milestones" aria-label="Milestones unlocked">
             <h2 className="panel-heading">Milestones unlocked</h2>
@@ -461,7 +537,7 @@ export function ResultScreen({ run, meta, onTitle, onNewRun, onSummit, onChooseB
               <span className="label" style={{ color: '#f6c453' }}>
                 Still waiting in the reeds
               </span>
-              <h3>Defeat Gloomstag to unlock Voltfin</h3>
+              <h3>Defeat a Grove Warden to unlock Voltfin</h3>
               <p>{voltfin.name}, {voltfin.title.toLowerCase()}, becomes a playable starter when you win a run at the crown of the Spire.</p>
             </div>
           </section>

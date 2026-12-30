@@ -52,17 +52,17 @@ function enterWild(run: RunState): RunState {
 
 function prepareNeutralCindercubFight(run: RunState, hp = 100): RunState {
   const b = run.battle!;
-  b.enemy.speciesId = 'cindercub';
-  b.enemy.kind = 'wild';
-  b.enemy.hp = hp;
-  b.enemy.maxHp = hp;
-  b.enemy.block = 0;
-  b.enemy.burn = 0;
-  b.enemy.weak = 0;
-  b.enemy.vulnerable = 0;
-  b.enemy.strength = 0;
-  b.enemy.patternIndex = 0;
-  b.enemy.enraged = false;
+  b.enemies[0].speciesId = 'cindercub';
+  b.enemies[0].kind = 'wild';
+  b.enemies[0].hp = hp;
+  b.enemies[0].maxHp = hp;
+  b.enemies[0].block = 0;
+  b.enemies[0].burn = 0;
+  b.enemies[0].weak = 0;
+  b.enemies[0].vulnerable = 0;
+  b.enemies[0].strength = 0;
+  b.enemies[0].patternIndex = 0;
+  b.enemies[0].enraged = false;
   return run;
 }
 
@@ -150,10 +150,10 @@ describe('assist mode', () => {
 
     const plainBattle = prepareNeutralCindercubFight(enterWild(createRun('emberkit', { seed: 777 })));
     const assistBattle = prepareNeutralCindercubFight(enterWild(createRun('emberkit', { seed: 777, assists })));
-    expect(assistBattle.battle!.enemy.assistDamageMult).toBe(ASSIST_ENEMY_DAMAGE_MULTIPLIER);
+    expect(assistBattle.battle!.enemies[0].assistDamageMult).toBe(ASSIST_ENEMY_DAMAGE_MULTIPLIER);
     const activeDef = getMonsterDef('emberkit');
-    const plainIntent = getEnemyIntent(plainBattle.battle!.enemy, activeDef, emptyStatus());
-    const assistIntent = getEnemyIntent(assistBattle.battle!.enemy, activeDef, emptyStatus());
+    const plainIntent = getEnemyIntent(plainBattle.battle!.enemies[0], activeDef, emptyStatus());
+    const assistIntent = getEnemyIntent(assistBattle.battle!.enemies[0], activeDef, emptyStatus());
     expect(plainIntent.isAttack).toBe(true);
     expect(assistIntent.totalDamage!).toBeLessThan(plainIntent.totalDamage!);
 
@@ -172,8 +172,8 @@ describe('assist mode', () => {
   it('gives caught wildkin the extra HP boost too', () => {
     const run = prepareNeutralCindercubFight(enterWild(createRun('emberkit', { seed: 777, assists: { extraHp: true, softerEnemies: false } })), 100);
     const battle = run.battle!;
-    battle.enemy.hp = 1;
-    expect(battle.enemy.hp * 10).toBeLessThan(battle.enemy.maxHp * 3);
+    battle.enemies[0].hp = 1;
+    expect(battle.enemies[0].hp * 10).toBeLessThan(battle.enemies[0].maxHp * 3);
     battle.energy = 3;
     battle.hand = [{ uid: 'capture_test', cardId: 'capture_orb', upgraded: false }];
     const res = playCardAction(run, 0);
@@ -262,7 +262,7 @@ describe('Wildkin requests', () => {
     expect(run.requests?.completed).toEqual([]);
 
     // Fourth Fire card kills the enemy: progress caps at 3, victory readies it, and spoils pay out.
-    run.battle!.enemy.hp = 1;
+    run.battle!.enemies[0].hp = 1;
     const res = playCardAction(run, 0);
     expect(res.run.phase).toBe('victory');
     expect(res.run.requests?.active).toBeNull();
@@ -348,7 +348,7 @@ describe('battle log', () => {
     expect(run.battle!.log?.[0]?.text).toContain('Battle start');
     const b = run.battle!;
     b.energy = 10;
-    b.enemy.block = 2;
+    b.enemies[0].block = 2;
     b.hand = [{ uid: 'log-card', cardId: 'ember_pounce', upgraded: false }];
 
     const res = playCardAction(run, 0);
@@ -366,18 +366,19 @@ describe('battle log', () => {
     expect(log.some((entry) => entry.kind === 'card' && entry.text.includes('Played Ember Pounce'))).toBe(true);
     const damage = [...log].reverse().find((entry) => entry.kind === 'damage');
     expect(damage).toBeTruthy();
-    expect(damage!.text).toContain('Ember Pounce deals 9 damage to Cindercub');
-    expect(damage!.text).toContain('2 absorbed by Block, 7 HP lost');
-    expect(damage!.text).toContain('Enemy HP 100 → 93');
+    // Emberkit (Fire) uses Ember Pounce (Fire) on Cindercub (Fire): 9 base x 1.25 same type = 11.25 -> 11.
+    expect(damage!.text).toContain('Ember Pounce deals 11 damage to Cindercub');
+    expect(damage!.text).toContain('2 absorbed by Block, 9 HP lost');
+    expect(damage!.text).toContain('Enemy HP 100 → 91');
     expect(damage!.detail).toMatch(/Base 7 \+ 2 Fire relic = 9 base/);
-    expect(damage!.detail).toContain('→ 9 per hit');
-    expect(damage!.detail).toContain('Enemy Block absorbed 2; 7 HP lost; HP 100 → 93.');
+    expect(damage!.detail).toContain('same type ×1.25 → 11 per hit');
+    expect(damage!.detail).toContain('Enemy Block absorbed 2; 9 HP lost; HP 100 → 91.');
   });
 
   it('logs enemy attacks with scaled math, strength, statuses and Block absorption', () => {
     const plain = prepareNeutralCindercubFight(enterWild(createRun('emberkit', { seed: 777 })), 100);
-    plain.battle!.enemy.strength = 1;
-    const move = getCurrentMove(plain.battle!.enemy);
+    plain.battle!.enemies[0].strength = 1;
+    const move = getCurrentMove(plain.battle!.enemies[0]);
     const ended = endTurnAction(plain);
     const res = resolveEnemyTurnAction(ended.run);
     const log = res.run.battle!.log!;
@@ -396,7 +397,7 @@ describe('battle log', () => {
       enterWild(createRun('emberkit', { seed: 777, assists: { extraHp: false, softerEnemies: true } })),
       100,
     );
-    const move = getCurrentMove(assisted.battle!.enemy);
+    const move = getCurrentMove(assisted.battle!.enemies[0]);
     const ended = endTurnAction(assisted);
     const res = resolveEnemyTurnAction(ended.run);
     const log = res.run.battle!.log!;
@@ -420,7 +421,7 @@ describe('battle log', () => {
   });
 
   it('caps the log at 80 entries while keeping increasing ids', () => {
-    const battle = createBattle(createRun('emberkit', { seed: 1 }), buildEnemy('wild', 0, 'cindercub'), 'n-0-0');
+    const battle = createBattle(createRun('emberkit', { seed: 1 }), [buildEnemy('wild', 0, 'cindercub')], 'n-0-0');
     for (let i = 0; i < 100; i += 1) {
       appendBattleLog(battle, { turn: 1 + Math.floor(i / 5), kind: 'system', text: `entry ${i}` });
     }

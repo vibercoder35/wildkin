@@ -6,20 +6,27 @@ import {
   emptyStatus,
   canCaptureEnemy,
   getCaptureThresholdHp,
+  getAliveEnemies,
+  getEffectiveCardCost,
   getEnemyIntent,
+  getFlatArmorTrait,
+  getTargetEnemy,
   ELEMENT_INFO,
   relicAmount,
   elementDamageBonus,
 } from './rules';
 import { findNextLivingUid } from './combat';
 import type {
+  BattleEnemy,
   CardEffects,
   CardInstance,
   CombatantStatus,
   Effectiveness,
   EnemyIntentPreview,
+  MonsterDef,
   RunState,
   StatusApplication,
+  TypeMatch,
   UpgradePathId,
 } from './types';
 
@@ -40,6 +47,8 @@ export interface CardPlayPreview {
   hpDamage?: number;
   lethal: boolean;
   effectiveness?: Effectiveness;
+  /** Same-type bonus, off-type penalty, or neutral (no type-match change). */
+  typeMatch?: TypeMatch;
   /** Active modifiers that changed the damage calculation. */
   statusBonuses: string[];
   /** Total Block the card grants (card Block + Swap Bell, if it switches). */
@@ -67,6 +76,16 @@ export interface CardPlayPreview {
     destination: 'party' | 'reserve';
     destinationLabel: string;
   };
+  /** True when damage and enemy statuses hit every living enemy. */
+  allEnemies?: boolean;
+  /** Per-enemy direct damage for all-enemies cards. */
+  aoeTargets?: Array<{ name: string; totalDamage: number; blocked?: number; hpDamage: number; lethal: boolean }>;
+  /** Total damage dealt by detonateStatus (absent when the card has no detonate effect). */
+  detonateDamage?: number;
+  /** Status stacks doubled by doubleStatus (null when there was nothing to double). */
+  doubledStatus?: { status: 'burn' | 'weak' | 'vulnerable'; from: number; to: number } | null;
+  /** True when the enemy had the status required by triggerVsStatus. */
+  triggerVsStatusMet?: boolean;
   /** Short, ordered lines describing the real outcome of playing the card. */
   lines: string[];
 }
@@ -132,7 +151,7 @@ export function previewCardPlay(run: RunState, instance: CardInstance): CardPlay
   const def = getCardDef(instance.cardId);
   const stats = getCardStats(def, instance.upgraded, instance.upgradePath);
   const effects: CardEffects = stats.effects;
-  const enemy = battle.enemy;
+  const enemy = getTargetEnemy(battle);
   const enemyDef = getMonsterDef(enemy.speciesId);
   const baseStatus = statusOf(run, battle.activeUid);
 
@@ -143,7 +162,7 @@ export function previewCardPlay(run: RunState, instance: CardInstance): CardPlay
     cardId: def.id,
     name: stats.name,
     upgraded: instance.upgraded,
-    cost: stats.cost,
+    cost: getEffectiveCardCost(run, battle, def, instance.upgraded, instance.upgradePath),
     isAttack: def.type === 'attack',
     lethal: false,
     statusBonuses,
@@ -180,72 +199,233 @@ export function previewCardPlay(run: RunState, instance: CardInstance): CardPlay
     preview.switchTo = { uid: postSwitch.uid, name: postSwitch.name };
     lines.push(`Switch to ${postSwitch.name}`);
   }
+  const switchedThisTurn = Boolean(postSwitch?.switched) || battle.turnFlags?.switched === true;
+  const switchBonus = switchedThisTurn ? effects.switchBonus : undefined;
+  const switchBonusDamage = Math.max(0, switchBonus?.damage ?? 0);
+  const switchBonusBlock = Math.max(0, switchBonus?.block ?? 0);
+  const switchBonusEnergy = Math.max(0, switchBonus?.energy ?? 0);
+  const switchBonusDraw = Math.max(0, switchBonus?.draw ?? 0);
+  // Switch held items fire for this card's own switch only (earlier manual switches already fired).
+  const switchRelicBlock = postSwitch?.switched ? relicAmount(run, 'blockOnSwitch') : 0;
+  const switchRelicDraw = postSwitch?.switched ? relicAmount(run, 'switchDraw') : 0;
+  const switchRelicHeal = postSwitch?.switched ? relicAmount(run, 'switchHeal') : 0;
 
-  /* ---- Damage hits ---- */
+  /* ---- Status check bonus: checked before this card's own damage and statuses ---- */
+  let triggerBlock = 0;
+  let triggerEnergy = 0;
+  let triggerDraw = 0;
+  if (effects.triggerVsStatus) {
+    const trig = effects.triggerVsStatus;
+    if ((enemy[trig.status] ?? 0) > 0) {
+      preview.triggerVsStatusMet = true;
+      triggerBlock = Math.max(0, trig.block ?? 0);
+      triggerEnergy = Math.max(0, trig.energy ?? 0);
+      triggerDraw = Math.max(0, trig.draw ?? 0);
+      const label = trig.status.charAt(0).toUpperCase() + trig.status.slice(1);
+      const parts: string[] = [];
+      if (triggerEnergy > 0) parts.push(`gain ${triggerEnergy} Energy`);
+      if (triggerDraw > 0) parts.push(`draw ${triggerDraw} card${triggerDraw === 1 ? '' : 's'}`);
+      if (triggerBlock > 0) parts.push(`gain ${triggerBlock} Block`);
+      lines.push(`Enemy has ${label}: ${parts.join(', ')}`);
+    } else {
+      preview.triggerVsStatusMet = false;
+    }
+  }
+
+  // Real remaining HP and Block of the target through the previewed card.
+  let targetHpLeft = enemy.hp;
+  let targetBlockLeft = enemy.block;
+  let targetAlive = enemy.hp > 0;
+
+  /* ---- Damage hits (target or every living enemy for allEnemies cards) ---- */
   if (effects.damage && effects.damage > 0) {
     const hits = Math.max(1, effects.hits ?? 1);
     preview.hits = hits;
+    preview.allEnemies = Boolean(effects.allEnemies);
     const keenFang = def.type === 'attack' && battle.attacksPlayed === 0 ? relicAmount(run, 'firstAttackBonus') : 0;
-    const calc = calcPlayerCardHit({
-      run,
-      cardDef: def,
-      effects,
-      upgradedHitBonus: keenFang,
-      activeStatus,
-      enemyStatus: enemy,
-      enemyElement: enemyDef.element,
-      keenFangActive: keenFang > 0,
-    });
-    const elementBonus = elementDamageBonus(run, def.element);
-    const bonusStatus = effects.bonusVsStatus;
-    const bonusActive = bonusStatus ? (enemy[bonusStatus.status] ?? 0) > 0 : false;
-
-    if (bonusStatus && bonusActive) {
-      statusBonuses.push(`+${bonusStatus.amount} vs ${bonusStatus.status.charAt(0).toUpperCase()}${bonusStatus.status.slice(1)}`);
+    const attackerElement = activeMonster ? getMonsterDef(activeMonster.speciesId).element : undefined;
+    interface TargetSim {
+      enemy: BattleEnemy;
+      def: MonsterDef;
+      calc: ReturnType<typeof calcPlayerCardHit>;
+      totalDamage: number;
+      blocked: number;
+      hpDamage: number;
+      hpLeft: number;
+      blockLeft: number;
+      lethal: boolean;
     }
-    if (elementBonus > 0) {
-      statusBonuses.push(`+${elementBonus} ${ELEMENT_INFO[def.element].label} relic`);
+    const sims: TargetSim[] = [];
+    const damageTargets = effects.allEnemies ? getAliveEnemies(battle) : [enemy];
+    for (const dmgTarget of damageTargets) {
+      const dmgDef = getMonsterDef(dmgTarget.speciesId);
+      const calc = calcPlayerCardHit({
+        run,
+        cardDef: def,
+        effects,
+        upgradedHitBonus: keenFang,
+        flatDamageBonus: switchBonusDamage,
+        activeStatus,
+        enemyStatus: dmgTarget,
+        enemyElement: dmgDef.element,
+        enemySpeciesId: dmgDef.id,
+        enemyExtraTraitSpeciesId: dmgTarget.extraTraitSpeciesId,
+        attackerElement,
+        keenFangActive: keenFang > 0,
+      });
+      const totalDamage = Math.max(0, calc.amount) * hits;
+      const blocked = Math.min(dmgTarget.block, totalDamage);
+      const hpDamage = Math.min(dmgTarget.hp, totalDamage - blocked);
+      sims.push({
+        enemy: dmgTarget,
+        def: dmgDef,
+        calc,
+        totalDamage,
+        blocked,
+        hpDamage,
+        hpLeft: Math.max(0, dmgTarget.hp - hpDamage),
+        blockLeft: Math.max(0, dmgTarget.block - blocked),
+        lethal: dmgTarget.hp > 0 && hpDamage >= dmgTarget.hp,
+      });
     }
-    if (keenFang > 0) statusBonuses.push(`+${keenFang} Keen Fang first attack`);
-    if (activeStatus.strength !== 0) {
-      statusBonuses.push(`${activeStatus.strength > 0 ? '+' : ''}${activeStatus.strength} Strength`);
+    const primary = sims.find((sim) => sim.enemy === enemy) ?? sims[0];
+    if (primary) {
+      const calc = primary.calc;
+      const armorTrait = getFlatArmorTrait({
+        speciesId: primary.def.id,
+        extraTraitSpeciesId: primary.enemy.extraTraitSpeciesId,
+      });
+      const flatArmor = armorTrait?.amount ?? 0;
+      const elementBonus = elementDamageBonus(run, def.element);
+      const bonusStatus = effects.bonusVsStatus;
+      const bonusActive = bonusStatus ? (primary.enemy[bonusStatus.status] ?? 0) > 0 : false;
+
+      if (bonusStatus && bonusActive) {
+        statusBonuses.push(`+${bonusStatus.amount} vs ${bonusStatus.status.charAt(0).toUpperCase()}${bonusStatus.status.slice(1)}`);
+      }
+      if (calc.statusBonus > 0) statusBonuses.push(`+${calc.statusBonus} Hunter's Lens vs status`);
+      if (switchBonusDamage > 0) statusBonuses.push(`+${switchBonusDamage} switch bonus`);
+      if (elementBonus > 0) {
+        statusBonuses.push(`+${elementBonus} ${ELEMENT_INFO[def.element].label} relic`);
+      }
+      if (keenFang > 0) statusBonuses.push(`+${keenFang} Keen Fang first attack`);
+      if (activeStatus.strength !== 0) {
+        statusBonuses.push(`${activeStatus.strength > 0 ? '+' : ''}${activeStatus.strength} Strength`);
+      }
+      if (activeStatus.weak > 0) statusBonuses.push('Weak ×0.75');
+      if (primary.enemy.vulnerable > 0) statusBonuses.push('Vulnerable ×1.5');
+      if (calc.effectiveness === 'super') statusBonuses.push('Super effective ×1.5');
+      if (calc.effectiveness === 'resisted') statusBonuses.push('Resisted ×0.75');
+      if (calc.typeMatch === 'same') statusBonuses.push('Same type ×1.25');
+      if (calc.typeMatch === 'off') statusBonuses.push('Off type ×0.8');
+      if (flatArmor > 0 && armorTrait) statusBonuses.push(`${armorTrait.name} −${flatArmor} per hit`);
+
+      preview.baseDamage = Math.max(0, calc.base);
+      preview.damagePerHit = calc.amount;
+      preview.totalDamage = primary.totalDamage;
+      preview.effectiveness = calc.effectiveness;
+      preview.typeMatch = calc.typeMatch;
+      if (primary.enemy.block > 0 || primary.blocked > 0) preview.blocked = primary.blocked;
+      preview.hpDamage = primary.hpDamage;
+      preview.lethal = primary.lethal;
+
+      targetHpLeft = primary.hpLeft;
+      targetBlockLeft = primary.blockLeft;
+      targetAlive = primary.hpLeft > 0;
+
+      if (effects.allEnemies && sims.length > 1) {
+        for (const sim of sims) {
+          lines.push(
+            hits > 1
+              ? `Deal ${sim.calc.amount} × ${hits} = ${sim.totalDamage} damage to ${sim.def.name}`
+              : `Deal ${sim.totalDamage} damage to ${sim.def.name}`,
+          );
+          if (sim.blocked > 0) {
+            lines.push(`${sim.def.name} Block absorbs ${sim.blocked}: ${sim.hpDamage} HP damage`);
+          }
+          if (sim.lethal) lines.push(`Defeats ${sim.def.name}`);
+        }
+        if (calc.effectiveness === 'super') lines.push('Super effective (×1.5)');
+        if (calc.effectiveness === 'resisted') lines.push('Resisted (×0.75)');
+        if (calc.typeMatch === 'same') lines.push('Same-type move (×1.25)');
+        if (calc.typeMatch === 'off') lines.push('Off-type move (×0.8)');
+        if (flatArmor > 0 && armorTrait) lines.push(`${armorTrait.name}: −${flatArmor} damage per hit`);
+        const wiped = sims.every((sim) => sim.lethal);
+        preview.aoeTargets = sims.map((sim) => ({
+          name: sim.def.name,
+          totalDamage: sim.totalDamage,
+          ...(sim.blocked > 0 ? { blocked: sim.blocked } : {}),
+          hpDamage: sim.hpDamage,
+          lethal: sim.lethal,
+        }));
+        preview.lethal = wiped;
+        if (wiped) lines.push('Lethal — defeats all enemies');
+      } else {
+        if (hits > 1) lines.push(`Deal ${calc.amount} × ${hits} = ${primary.totalDamage} damage`);
+        else lines.push(`Deal ${primary.totalDamage} damage`);
+        if (calc.effectiveness === 'super') lines.push('Super effective (×1.5)');
+        if (calc.effectiveness === 'resisted') lines.push('Resisted (×0.75)');
+        if (calc.typeMatch === 'same') lines.push('Same-type move (×1.25)');
+        if (calc.typeMatch === 'off') lines.push('Off-type move (×0.8)');
+        if (flatArmor > 0 && armorTrait) lines.push(`${armorTrait.name}: −${flatArmor} damage per hit`);
+        if (primary.enemy.block > 0) {
+          lines.push(
+            primary.blocked > 0
+              ? `Enemy Block absorbs ${primary.blocked}: ${primary.hpDamage} HP damage`
+              : `Enemy Block absorbs 0: ${primary.hpDamage} HP damage`,
+          );
+        }
+        if (primary.lethal) lines.push(`Lethal — defeats ${enemyDef.name}`);
+      }
     }
-    if (activeStatus.weak > 0) statusBonuses.push('Weak ×0.75');
-    if (enemy.vulnerable > 0) statusBonuses.push('Vulnerable ×1.5');
-    if (calc.effectiveness === 'super') statusBonuses.push('Super effective ×1.5');
-    if (calc.effectiveness === 'resisted') statusBonuses.push('Resisted ×0.75');
-
-    const totalDamage = Math.max(0, calc.amount) * hits;
-    const blocked = Math.min(enemy.block, totalDamage);
-    const hpDamage = Math.min(enemy.hp, totalDamage - blocked);
-
-    preview.baseDamage = Math.max(0, calc.base);
-    preview.damagePerHit = calc.amount;
-    preview.totalDamage = totalDamage;
-    preview.effectiveness = calc.effectiveness;
-    if (enemy.block > 0 || blocked > 0) preview.blocked = blocked;
-    preview.hpDamage = hpDamage;
-    preview.lethal = enemy.hp > 0 && hpDamage >= enemy.hp;
-
-    if (hits > 1) lines.push(`Deal ${calc.amount} × ${hits} = ${totalDamage} damage`);
-    else lines.push(`Deal ${totalDamage} damage`);
-    if (calc.effectiveness === 'super') lines.push('Super effective (×1.5)');
-    if (calc.effectiveness === 'resisted') lines.push('Resisted (×0.75)');
-    if (enemy.block > 0) {
-      lines.push(
-        blocked > 0
-          ? `Enemy Block absorbs ${blocked}: ${hpDamage} HP damage`
-          : `Enemy Block absorbs 0: ${hpDamage} HP damage`,
-      );
-    }
-    if (preview.lethal) lines.push(`Lethal — defeats ${enemyDef.name}`);
+    // Only wiping every enemy ends the card here; a dead target in a pack lets later effects resolve.
+    const battleContinues = effects.allEnemies
+      ? sims.some((sim) => !sim.lethal)
+      : primary?.lethal
+        ? getAliveEnemies(battle).length > 1
+        : true;
+    if (!battleContinues) return preview;
   }
 
-  /* ---- A direct-damage KO ends the card before later effects ---- */
-  if (preview.lethal) return preview;
+  /* ---- Detonate a status: damage per stack, then remove every stack ---- */
+  if (effects.detonateStatus) {
+    const det = effects.detonateStatus;
+    const label = det.status.charAt(0).toUpperCase() + det.status.slice(1);
+    if (targetAlive) {
+      const stacks = Math.max(0, enemy[det.status] ?? 0);
+      if (stacks <= 0) {
+        preview.detonateDamage = 0;
+        lines.push(`No ${label} to detonate`);
+      } else {
+        const dmg = stacks * det.damagePerStack;
+        const blocked = Math.min(targetBlockLeft, dmg);
+        const hpLoss = Math.min(targetHpLeft, dmg - blocked);
+        targetBlockLeft -= blocked;
+        targetHpLeft -= hpLoss;
+        preview.detonateDamage = dmg;
+        lines.push(
+          `Detonate ${stacks} ${label}: ${dmg} damage${blocked > 0 ? ` (${blocked} absorbed by Block, ${hpLoss} HP lost)` : ''}; ${label} removed`,
+        );
+        if (targetHpLeft <= 0) {
+          targetAlive = false;
+          preview.lethal = true;
+          lines.push(`Lethal — defeats ${enemyDef.name}`);
+        }
+      }
+    }
+    // Detonate ends the battle when it drops the last enemy (or every enemy for allEnemies cards).
+    if (!targetAlive) {
+      if (effects.allEnemies) {
+        const othersAlive = getAliveEnemies(battle).some((other) => other !== enemy && other.hp > 0);
+        if (!othersAlive) return preview;
+      } else if (getAliveEnemies(battle).length <= 1) {
+        return preview;
+      }
+    }
+  }
 
-  /* ---- Apply statuses to the enemy ---- */
-  if (effects.applyEnemy) {
+  /* ---- Apply statuses to the enemy (skipped when the target is already down) ---- */
+  if (effects.applyEnemy && targetAlive) {
     let burnBonus = 0;
     if (effects.applyEnemy.burn && effects.applyEnemy.burn > 0) {
       burnBonus = relicAmount(run, 'burnBonus');
@@ -258,6 +438,20 @@ export function previewCardPlay(run: RunState, instance: CardInstance): CardPlay
     if (Object.keys(applied).length > 0) {
       preview.applyEnemy = applied;
       addStatusLines(lines, 'enemy', applied);
+    }
+  }
+
+  /* ---- Double the target's status stacks (after this card's own statuses) ---- */
+  if (effects.doubleStatus && targetAlive) {
+    const key = effects.doubleStatus;
+    const label = key.charAt(0).toUpperCase() + key.slice(1);
+    const from = Math.max(0, (enemy[key] ?? 0) + (preview.applyEnemy?.[key] ?? 0));
+    if (from > 0) {
+      preview.doubledStatus = { status: key, from, to: from * 2 };
+      lines.push(`Double ${label}: ${from} → ${from * 2}`);
+    } else {
+      preview.doubledStatus = null;
+      lines.push(`No ${label} to double`);
     }
   }
 
@@ -274,9 +468,10 @@ export function previewCardPlay(run: RunState, instance: CardInstance): CardPlay
     }
   }
 
-  /* ---- Block (card Block plus Swap Bell when a switch happened) ---- */
-  const blockFromCard = effects.block && effects.block > 0 ? effects.block : 0;
-  const blockFromRelic = postSwitch?.switched ? relicAmount(run, 'blockOnSwitch') : 0;
+  /* ---- Block (card Block, trigger/switch bonuses, and Swap Bell on a switch) ---- */
+  const blockFromCard =
+    (effects.block && effects.block > 0 ? effects.block : 0) + switchBonusBlock + triggerBlock;
+  const blockFromRelic = switchRelicBlock;
   if (blockFromCard > 0 || blockFromRelic > 0) {
     preview.blockFromCard = blockFromCard || undefined;
     preview.blockFromRelic = blockFromRelic || undefined;
@@ -288,12 +483,13 @@ export function previewCardPlay(run: RunState, instance: CardInstance): CardPlay
     lines.push(`Gain ${preview.block} Block${postSwitch?.switched ? ` (${parts.join(' + ')})` : ''}`);
   }
 
-  /* ---- Heal active (real heal, capped by missing HP) ---- */
-  if (effects.heal && effects.heal > 0) {
-    preview.healRaw = effects.heal;
+  /* ---- Heal active (card heal plus Mending Moss on a switch, capped by missing HP) ---- */
+  const healRequested = (effects.heal && effects.heal > 0 ? effects.heal : 0) + switchRelicHeal;
+  if (healRequested > 0) {
+    preview.healRaw = healRequested;
     preview.healTarget = activeMonster ? getMonsterDef(activeMonster.speciesId).name : undefined;
     if (activeMonster) {
-      const healed = Math.max(0, Math.min(activeMonster.maxHp - activeMonster.hp, effects.heal));
+      const healed = Math.max(0, Math.min(activeMonster.maxHp - activeMonster.hp, healRequested));
       preview.heal = healed;
       lines.push(healed > 0 ? `Heal ${healed} HP` : 'Heal 0 HP (already at full HP)');
     } else {
@@ -301,17 +497,20 @@ export function previewCardPlay(run: RunState, instance: CardInstance): CardPlay
     }
   }
 
-  /* ---- Energy ---- */
-  if (effects.energy && effects.energy > 0) {
-    preview.energyGain = effects.energy;
-    lines.push(`Gain ${effects.energy} Energy`);
+  /* ---- Energy (card Energy plus trigger/switch bonuses) ---- */
+  const energyTotal = (effects.energy && effects.energy > 0 ? effects.energy : 0) + switchBonusEnergy + triggerEnergy;
+  if (energyTotal > 0) {
+    preview.energyGain = energyTotal;
+    lines.push(`Gain ${energyTotal} Energy`);
   }
 
-  /* ---- Draw (real cards available in draw + discard) ---- */
-  if (effects.draw && effects.draw > 0) {
-    preview.drawRequested = effects.draw;
+  /* ---- Draw (card draw plus trigger/switch bonuses, capped by cards available) ---- */
+  const drawRequested =
+    (effects.draw && effects.draw > 0 ? effects.draw : 0) + switchBonusDraw + triggerDraw + switchRelicDraw;
+  if (drawRequested > 0) {
+    preview.drawRequested = drawRequested;
     const available = battle.drawPile.length + battle.discardPile.length;
-    preview.draw = Math.min(effects.draw, available);
+    preview.draw = Math.min(drawRequested, available);
     lines.push(preview.draw > 0 ? `Draw ${preview.draw} card${preview.draw === 1 ? '' : 's'}` : 'No cards left to draw');
   }
 
@@ -335,8 +534,17 @@ export function previewCardPlay(run: RunState, instance: CardInstance): CardPlay
 export interface IncomingDamagePreview {
   activeUid: string;
   activeName: string;
+  /** Intent of the targeted enemy (use `sources` for every enemy in a pack). */
   intent: EnemyIntentPreview;
-  /** Total damage before Block from the current intent (0 for non-attacks). */
+  /** One entry per living enemy with its current attack. */
+  sources: Array<{
+    index: number;
+    name: string;
+    intent: EnemyIntentPreview;
+    totalDamage: number;
+    isAttack: boolean;
+  }>;
+  /** Total damage before Block from all living enemies' current intents (0 for non-attacks). */
   totalDamage: number;
   /** Damage absorbed by the active wildkin's Block. */
   blocked: number;
@@ -361,9 +569,22 @@ export function previewIncomingDamage(run: RunState): IncomingDamagePreview | nu
   if (!active) return null;
   const activeDef = getMonsterDef(active.speciesId);
   const activeStatus = statusOf(run, battle.activeUid);
-  const intent = getEnemyIntent(battle.enemy, activeDef, activeStatus);
-  const isAttack = intent.isAttack && (intent.totalDamage ?? 0) > 0;
-  const totalDamage = isAttack ? Math.max(0, intent.totalDamage ?? 0) : 0;
+  const target = getTargetEnemy(battle);
+  const targetIntent = getEnemyIntent(target, activeDef, activeStatus);
+  const sources = getAliveEnemies(battle).map((enemy) => {
+    const index = battle.enemies.indexOf(enemy);
+    const intent = index >= 0 && enemy === target ? targetIntent : getEnemyIntent(enemy, activeDef, activeStatus);
+    const attack = intent.isAttack && (intent.totalDamage ?? 0) > 0;
+    return {
+      index,
+      name: getMonsterDef(enemy.speciesId).name,
+      intent,
+      totalDamage: attack ? Math.max(0, intent.totalDamage ?? 0) : 0,
+      isAttack: attack,
+    };
+  });
+  const totalDamage = sources.reduce((sum, source) => sum + source.totalDamage, 0);
+  const isAttack = totalDamage > 0;
   const block = Math.max(0, activeStatus.block);
   const blocked = Math.min(block, totalDamage);
   const hpLoss = Math.min(active.hp, Math.max(0, totalDamage - blocked));
@@ -371,7 +592,8 @@ export function previewIncomingDamage(run: RunState): IncomingDamagePreview | nu
   return {
     activeUid: active.uid,
     activeName: activeDef.name,
-    intent,
+    intent: targetIntent,
+    sources,
     totalDamage,
     blocked,
     hpLoss,

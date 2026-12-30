@@ -202,23 +202,31 @@ describe('Warden’s Oath rules', () => {
     expect(clampOath(0)).toBe(0);
     expect(clampOath(2.9)).toBe(2);
     expect(clampOath(5)).toBe(5);
-    expect(clampOath(99)).toBe(5);
+    expect(clampOath(10)).toBe(10);
+    expect(clampOath(99)).toBe(10);
     expect(clampOath(Number.NaN)).toBe(0);
     expect(clampOath(Number.POSITIVE_INFINITY)).toBe(0);
 
     expect(oathRoman(0)).toBe('');
     expect(oathRoman(1)).toBe('I');
     expect(oathRoman(5)).toBe('V');
-    expect(oathRoman(99)).toBe('V');
+    expect(oathRoman(6)).toBe('VI');
+    expect(oathRoman(9)).toBe('IX');
+    expect(oathRoman(10)).toBe('X');
+    expect(oathRoman(99)).toBe('X');
     expect(oathLabel(0)).toBe('No Oath');
     expect(oathLabel(1)).toBe('Oath I');
     expect(oathLabel(4)).toBe('Oath IV');
+    expect(oathLabel(10)).toBe('Oath X');
 
     expect(getActiveOathRules(0)).toEqual([]);
     expect(getActiveOathRules(1).map((rule) => rule.rank)).toEqual([1]);
     expect(getActiveOathRules(3).map((rule) => rule.rank)).toEqual([1, 2, 3]);
-    expect(getActiveOathRules(9)).toEqual(OATH_RULES);
-    expect(OATH_RULES).toHaveLength(5);
+    expect(getActiveOathRules(9).map((rule) => rule.rank)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(getActiveOathRules(10)).toEqual(OATH_RULES);
+    expect(getActiveOathRules(99)).toEqual(OATH_RULES);
+    expect(OATH_RULES).toHaveLength(10);
+    expect(OATH_RULES.map((rule) => rule.rank)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     for (const rule of OATH_RULES) {
       expect(rule.name.length).toBeGreaterThan(0);
       expect(rule.description.length).toBeGreaterThan(0);
@@ -237,6 +245,11 @@ describe('Warden’s Oath rules', () => {
     expect(oathEnemyHpMultiplier('wild', 5)).toBeCloseTo(1.1, 10);
     expect(oathEnemyHpMultiplier('elite', 5)).toBeCloseTo(1.1, 10);
     expect(oathEnemyHpMultiplier('boss', 5)).toBeCloseTo(1.375, 10);
+    for (const rank of [6, 9, 10]) {
+      expect(oathEnemyHpMultiplier('wild', rank)).toBeCloseTo(1.1, 10);
+      expect(oathEnemyHpMultiplier('elite', rank)).toBeCloseTo(1.1, 10);
+      expect(oathEnemyHpMultiplier('boss', rank)).toBeCloseTo(1.375, 10);
+    }
   });
 
   it('grants starting Strength only at Oath III and V', () => {
@@ -246,6 +259,7 @@ describe('Warden’s Oath rules', () => {
       expect(oathEnemyStartStrength(kind, 3)).toBe(kind === 'wild' ? 0 : 1);
       expect(oathEnemyStartStrength(kind, 4)).toBe(kind === 'wild' ? 0 : 1);
       expect(oathEnemyStartStrength(kind, 5)).toBe(kind === 'wild' ? 0 : kind === 'elite' ? 1 : 3);
+      expect(oathEnemyStartStrength(kind, 10)).toBe(kind === 'wild' ? 0 : kind === 'elite' ? 1 : 3);
     }
   });
 
@@ -254,10 +268,12 @@ describe('Warden’s Oath rules', () => {
     expect(oathRestHealBase(1)).toBe(0.3);
     expect(oathRestHealBase(2)).toBe(0.2);
     expect(oathRestHealBase(5)).toBe(0.2);
+    expect(oathRestHealBase(10)).toBe(0.2);
 
     expect(oathGoldMultiplier(0)).toBe(1);
     expect(oathGoldMultiplier(3)).toBe(1);
     expect(oathGoldMultiplier(4)).toBe(0.75);
     expect(oathGoldMultiplier(5)).toBe(0.75);
+    expect(oathGoldMultiplier(10)).toBe(0.75);
   });
 });

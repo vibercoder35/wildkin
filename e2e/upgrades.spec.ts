@@ -100,7 +100,7 @@ test('Daily Spire uses the fixed setup, scores the first try, and marks later tr
   expect(errors).toEqual([]);
 });
 
-test('Field Guide lists all 50 cards and 20 held items with seen/owned/unknown states and the Ascended bond look', async ({ page }) => {
+test('Field Guide lists all 66 cards and 20 held items with seen/owned/unknown states and the Ascended bond look', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await loadState(page, {
@@ -117,7 +117,7 @@ test('Field Guide lists all 50 cards and 20 held items with seen/owned/unknown s
   await expect(guide).toBeVisible();
 
   await guide.getByRole('tab', { name: /Cards/ }).click();
-  await expect(guide.locator('.fg-codex-row')).toHaveCount(50);
+  await expect(guide.locator('.fg-codex-row')).toHaveCount(66);
   await expect(guide.locator('.fg-codex-row[data-card-id="ember_pounce"]')).toHaveAttribute('data-state', 'seen');
   await expect(guide.locator('.fg-codex-row[data-state="unknown"]').first()).toBeVisible();
   const unknownCards = await guide.locator('.fg-codex-row[data-state="unknown"]').count();

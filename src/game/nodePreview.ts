@@ -1,4 +1,6 @@
-import { BOSS_ID, EARLY_WILD_IDS, ELITE_IDS, LATE_WILD_IDS, MONSTERS } from '../data/monsters';
+import { EARLY_WILD_IDS, ELITE_IDS, LATE_WILD_IDS, MONSTERS } from '../data/monsters';
+import { getMapBossSpecies } from './map';
+import { GATEKEEPER_REWARDS, getGatekeeperSpecies } from './gatekeeper';
 import { ELEMENT_INFO, getEffectiveness } from './rules';
 import type { Element, MapNode, MonsterRole, RunState } from './types';
 
@@ -111,7 +113,7 @@ export function getNodePreview(run: RunState, node: MapNode): NodePreview {
       summary =
         row <= 4
           ? 'Early wild wildkin roam floors 1–5. One of these appears at random.'
-          : 'Late wild wildkin roam floors 6–12. One of these appears at random.';
+          : 'Late wild wildkin roam floors 6–11. One of these appears at random.';
       rewards.push('Win for gold and a card choice. Catch below 30% HP to recruit.');
       break;
     }
@@ -123,10 +125,17 @@ export function getNodePreview(run: RunState, node: MapNode): NodePreview {
       break;
     }
     case 'boss': {
-      encounters = compact([BOSS_ID].map(encounterFor));
+      encounters = compact([getMapBossSpecies(run.map)].map(encounterFor));
       heading = 'Grove Warden';
-      summary = 'The Warden waits at the crown of the Spire.';
+      summary = 'One of the Grove Wardens waits at the crown of the Spire.';
       rewards.push('Defeat the Warden to finish the climb and unlock the next step.');
+      break;
+    }
+    case 'gatekeeper': {
+      encounters = compact([getGatekeeperSpecies(run.seed)].map(encounterFor));
+      heading = 'Gatekeeper';
+      summary = 'A seasoned elite trainer guards floor 7. Every path passes through this stop.';
+      rewards.push(GATEKEEPER_REWARDS);
       break;
     }
     case 'rest': {

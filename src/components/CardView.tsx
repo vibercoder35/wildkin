@@ -27,6 +27,8 @@ export interface CardViewProps {
   upgraded?: boolean;
   /** Branching upgrade path for upgraded cards. Omitted or 'a' = classic. */
   upgradePath?: UpgradePathId;
+  /** Effective Energy cost when held-item rules change it (defaults to the printed cost). */
+  cost?: number;
   /** False when the card cannot currently be played (shown dimmed / red cost). */
   playable?: boolean;
   /** Capture cards glow when the enemy is below 30% HP. */
@@ -41,6 +43,7 @@ export function CardView({
   cardId,
   upgraded = false,
   upgradePath = 'a',
+  cost,
   playable = true,
   catchReady = false,
   keywordsInButton = false,
@@ -48,6 +51,7 @@ export function CardView({
 }: CardViewProps) {
   const def = getCardDef(cardId);
   const stats = getCardStats(def, upgraded, upgradePath);
+  const effectiveCost = cost ?? stats.cost;
   const altUpgrade = upgraded && upgradePath === 'b' ? getUpgradeVariants(def)[1] : null;
   const info = ELEMENT_INFO[def.element];
   const style = {
@@ -71,8 +75,8 @@ export function CardView({
     <div className={classes} style={style} data-card-id={def.id} data-upgrade-path={upgraded ? upgradePath : undefined}>
       <div className="wk-card__inner">
         <div className="wk-card__head">
-          <div className="wk-card__cost" aria-label={`Costs ${stats.cost} Energy`}>
-            {stats.cost}
+          <div className="wk-card__cost" aria-label={`Costs ${effectiveCost} Energy`}>
+            {effectiveCost}
           </div>
           <div className="wk-card__name">{stats.name}</div>
           <ElementIcon element={def.element} className="wk-card__el" />

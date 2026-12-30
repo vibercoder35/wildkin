@@ -37,6 +37,11 @@ export function clampBondLevel(level: number): number {
   return Math.max(0, Math.min(MAX_BOND_LEVEL, Math.floor(level)));
 }
 
+/** True for species that can be caught and join your party. Only they earn bond points. */
+export function isBondableSpecies(speciesId: string | null | undefined): boolean {
+  return Boolean(speciesId && MONSTERS[speciesId]?.recruitable);
+}
+
 export function getBondLevel(points: number): number {
   const safe = Number.isFinite(points) && points > 0 ? Math.floor(points) : 0;
   let level = 0;
@@ -68,6 +73,7 @@ export function getBondProgress(points: number): BondProgress {
 export function getBondLevelsSnapshot(bonds: Record<string, number> | undefined): Record<string, number> {
   const out: Record<string, number> = {};
   for (const id of Object.keys(MONSTERS)) {
+    if (!isBondableSpecies(id)) continue;
     const level = getBondLevel(bonds?.[id] ?? 0);
     if (level > 0) out[id] = level;
   }
@@ -86,13 +92,13 @@ export function getEvolvedMonsterName(def: Pick<MonsterDef, 'name'>): string {
   return `Ascended ${def.name}`;
 }
 
-/** Apply bond gains from combat events to meta. Unknown species are ignored. */
+/** Apply bond gains from combat events to meta. Unknown and non-catchable species are ignored. */
 export function applyBondEvents(meta: MetaState, events: CombatEvent[]): MetaState {
   let changed = false;
   let bonds: Record<string, number> | null = null;
   for (const event of events) {
     if (event.type !== 'bond') continue;
-    if (!MONSTERS[event.speciesId] || event.amount <= 0) continue;
+    if (!isBondableSpecies(event.speciesId) || event.amount <= 0) continue;
     if (!bonds) bonds = { ...meta.bonds };
     bonds[event.speciesId] = (bonds[event.speciesId] ?? 0) + Math.floor(event.amount);
     changed = true;

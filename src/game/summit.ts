@@ -8,6 +8,10 @@ export const SUMMIT_ALT_PATTERNS: Record<string, string[]> = {
   bramblehorn: ['bramblehorn_volley', 'bramblehorn_snare', 'bramblehorn_charge', 'bramblehorn_guard'],
   stormtalon: ['stormtalon_cry', 'stormtalon_flurry', 'stormtalon_stoop', 'stormtalon_wings'],
   gloomstag: ['gloomstag_bloom', 'gloomstag_crash', 'gloomstag_sweep', 'gloomstag_bark'],
+  cairnox: ['cairnox_rockslide', 'cairnox_quake', 'cairnox_slam', 'cairnox_wall'],
+  winterwing: ['winterwing_screech', 'winterwing_gale', 'winterwing_dive', 'winterwing_rime'],
+  terravore: ['terravore_quake', 'terravore_slam', 'terravore_bind', 'terravore_hide'],
+  rimefang: ['rimefang_howl', 'rimefang_fangs', 'rimefang_pounce', 'rimefang_veil'],
 };
 
 /** Seed-based move-set variant: 1 uses the alternate Summit pattern, 0 uses the base pattern. */

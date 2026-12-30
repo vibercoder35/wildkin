@@ -3,18 +3,28 @@ import type {
   BattleState,
   CardEffects,
   CardInstance,
+  CardType,
   CombatEvent,
   CombatantStatus,
   Effectiveness,
   Element,
+  FoeTurnState,
   MonsterInstance,
   RunState,
   StatusName,
+  TypeMatch,
 } from './types';
 import { BASE_ENERGY, HAND_SIZE } from './types';
 import { MONSTERS } from '../data/monsters';
+import { getFoeTrait, type FoeTraitDef } from './foeTraits';
 import { randomShuffle } from './rng';
-import { dailyStartBlock } from './daily';
+import {
+  dailyEnemyBurnBonus,
+  dailyStartBlock,
+  dailyStartStrength,
+  dailyTurn1Draw,
+} from './daily';
+import { oathWardenEnrageThreshold } from './oath';
 import { pactFirstTurnEnergyPenalty } from './pacts';
 import { getEnemyPattern } from './summit';
 import { appendBattleLog, type BattleLogDraft } from './battleLog';
@@ -26,10 +36,15 @@ import {
   elementDamageBonus,
   emptyStatus,
   enemyMoveBaseDamage,
+  getAliveEnemies,
   getCardDef,
   getCardStats,
   getCurrentMove,
+  getEffectiveCardCost,
+  getFlatArmorTrait,
   getMonsterDef,
+  getTargetEnemy,
+  getTargetEnemyIndex,
   relicAmount,
   scaleEnemyAmount,
 } from './rules';
@@ -56,6 +71,37 @@ function mustActive(run: RunState): MonsterInstance {
 function ensureStatus(battle: BattleState, uid: string): CombatantStatus {
   if (!battle.partyStatus[uid]) battle.partyStatus[uid] = emptyStatus();
   return battle.partyStatus[uid];
+}
+
+/** Per-turn habit bookkeeping. Old saved battles may not have it yet. */
+function ensureFoeTurn(battle: BattleState): FoeTurnState {
+  if (!battle.foeTurn || typeof battle.foeTurn.cardsPlayed !== 'number' || !Array.isArray(battle.foeTurn.triggered)) {
+    battle.foeTurn = { cardsPlayed: 0, triggered: [] };
+  }
+  return battle.foeTurn;
+}
+
+/** Per-turn player rule flags. Old saved battles may not have them yet. */
+function ensureTurnFlags(battle: BattleState) {
+  if (
+    !battle.turnFlags ||
+    typeof battle.turnFlags.cardsPlayed !== 'number' ||
+    typeof battle.turnFlags.skillsPlayed !== 'number' ||
+    typeof battle.turnFlags.switched !== 'boolean'
+  ) {
+    battle.turnFlags = { cardsPlayed: 0, skillsPlayed: 0, switched: false };
+  }
+  return battle.turnFlags;
+}
+
+/** Habits an enemy has: its species habit plus any second habit (Oath X). */
+function getEnemyTraitList(enemy: BattleEnemy): FoeTraitDef[] {
+  const traits: FoeTraitDef[] = [];
+  const primary = getFoeTrait(enemy.speciesId);
+  if (primary) traits.push(primary);
+  const extra = getFoeTrait(enemy.extraTraitSpeciesId);
+  if (extra && !traits.some((trait) => trait.name === extra.name)) traits.push(extra);
+  return traits;
 }
 
 const STATUS_LABEL: Record<StatusName, string> = {
@@ -137,18 +183,26 @@ function signed(value: number): string {
 function playerHitDetail(input: {
   effects: CardEffects;
   upgradedHitBonus: number;
+  /** Flat damage added per hit from a switch-bonus card effect. */
+  flatDamageBonus?: number;
+  /** Extra base damage from Hunter's Lens while the target has a status. */
+  statusBonus?: number;
   elementBonus: number;
   cardElement: Element | 'none';
   activeStatus: CombatantStatus;
   enemyStatus: CombatantStatus;
-  calc: { base: number; amount: number; effectiveness: Effectiveness };
+  calc: { base: number; amount: number; effectiveness: Effectiveness; typeMatch: TypeMatch };
   hits: number;
+  /** Flat damage reduction from an enemy habit (Stonehide), applied per hit after multipliers. */
+  flatArmor?: { amount: number; name: string };
 }): string {
   const pieces = [`Base ${input.effects.damage ?? 0}`];
   const bonus = input.effects.bonusVsStatus;
   if (bonus && (input.enemyStatus[bonus.status] ?? 0) > 0) {
     pieces.push(`+ ${bonus.amount} vs ${STATUS_LABEL[bonus.status]}`);
   }
+  if (input.statusBonus && input.statusBonus > 0) pieces.push(`+ ${input.statusBonus} Hunter's Lens vs status`);
+  if (input.flatDamageBonus && input.flatDamageBonus > 0) pieces.push(`+ ${input.flatDamageBonus} switch bonus`);
   if (input.upgradedHitBonus > 0) pieces.push(`+ ${input.upgradedHitBonus} Keen Fang`);
   if (input.elementBonus > 0) pieces.push(`+ ${input.elementBonus} ${ELEMENT_INFO[input.cardElement].label} relic`);
   if (input.activeStatus.strength !== 0) pieces.push(`${signed(input.activeStatus.strength)} Strength`);
@@ -157,6 +211,9 @@ function playerHitDetail(input: {
   if (input.enemyStatus.vulnerable > 0) parts.push('Vulnerable ×1.5');
   if (input.calc.effectiveness === 'super') parts.push('super effective ×1.5');
   if (input.calc.effectiveness === 'resisted') parts.push('resisted ×0.75');
+  if (input.calc.typeMatch === 'same') parts.push('same type ×1.25');
+  if (input.calc.typeMatch === 'off') parts.push('off type ×0.8');
+  if (input.flatArmor && input.flatArmor.amount > 0) parts.push(`− ${input.flatArmor.amount} ${input.flatArmor.name}`);
   let text = `${parts.join('; ')} → ${input.calc.amount} per hit`;
   if (input.hits > 1) text += ` × ${input.hits} hits = ${input.calc.amount * input.hits} before Block`;
   return `${text}.`;
@@ -238,7 +295,10 @@ function returnPlayedCard(card: CardInstance, defExhaust: boolean, battle: Battl
  * - Energy is 3 (+1 with First Spark Battery).
  * - Start-of-battle relics apply immediately.
  */
-export function createBattle(run: RunState, enemy: BattleEnemy, nodeId: string): BattleState {
+export function createBattle(run: RunState, enemies: BattleEnemy[], nodeId: string): BattleState {
+  if (!Array.isArray(enemies) || enemies.length === 0) throw new Error('Battle needs at least one enemy');
+  const battleEnemies = enemies.slice(0, 3);
+  const lead = battleEnemies[0];
   const active = run.party.find((m) => m.hp > 0) ?? run.party[0];
   const partyStatus: Record<string, CombatantStatus> = {};
   for (const m of run.party) partyStatus[m.uid] = emptyStatus();
@@ -247,11 +307,15 @@ export function createBattle(run: RunState, enemy: BattleEnemy, nodeId: string):
   const firstTurnEnergy = Math.max(0, BASE_ENERGY + energyBonus - pactFirstTurnEnergyPenalty(run));
   const startBlock = relicAmount(run, 'startBlock') + dailyStartBlock(run);
   if (startBlock > 0 && active) partyStatus[active.uid].block = startBlock;
+  const startStrength = relicAmount(run, 'startStrength') + dailyStartStrength(run);
+  if (startStrength > 0) {
+    for (const uid of Object.keys(partyStatus)) partyStatus[uid].strength += startStrength;
+  }
 
   const battle: BattleState = {
-    kind: enemy.kind,
+    kind: lead.kind,
     nodeId,
-    floorRow: enemy.floorRow,
+    floorRow: lead.floorRow,
     activeUid: active.uid,
     partyStatus,
     energy: firstTurnEnergy,
@@ -261,20 +325,27 @@ export function createBattle(run: RunState, enemy: BattleEnemy, nodeId: string):
     hand: [],
     discardPile: [],
     exhaustPile: [],
-    enemy,
+    enemies: battleEnemies,
+    targetIndex: 0,
     phase: 'player',
     cardsPlayed: 0,
     attacksPlayed: 0,
     captured: false,
     log: [],
+    foeTurn: { cardsPlayed: 0, triggered: [] },
+    turnFlags: { cardsPlayed: 0, skillsPlayed: 0, switched: false },
   };
+  const names = battleEnemies.map((enemy) => getMonsterDef(enemy.speciesId).name);
   appendBattleLog(battle, {
     turn: 1,
     kind: 'system',
-    text: `Battle start — ${getMonsterDef(enemy.speciesId).name} appears.`,
+    text:
+      names.length > 1
+        ? `Battle start — ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} appear.`
+        : `Battle start — ${names[0]} appears.`,
   });
 
-  const firstDraw = HAND_SIZE + relicAmount(run, 'turn1Draw');
+  const firstDraw = HAND_SIZE + relicAmount(run, 'turn1Draw') + dailyTurn1Draw(run);
   // Draw directly from the battle state before it is attached to the run.
   let drawn = 0;
   for (let i = 0; i < firstDraw; i += 1) {
@@ -299,8 +370,8 @@ export function canPlayCardInstance(run: RunState, instance: CardInstance): bool
   if (!b || b.phase !== 'player') return false;
   const def = getCardDef(instance.cardId);
   const stats = getCardStats(def, instance.upgraded, instance.upgradePath);
-  if (stats.cost > b.energy) return false;
-  if (stats.effects.capture) return canCaptureEnemy(b.enemy);
+  if (getEffectiveCardCost(run, b, def, instance.upgraded, instance.upgradePath) > b.energy) return false;
+  if (stats.effects.capture) return canCaptureEnemy(getTargetEnemy(b));
   return true;
 }
 
@@ -315,7 +386,7 @@ export function canPlayCard(run: RunState, handIndex: number): boolean {
 /** Index of a playable Capture card in hand, or -1. */
 export function findCaptureCardIndex(run: RunState): number {
   const b = run.battle;
-  if (!b || b.phase !== 'player' || !canCaptureEnemy(b.enemy)) return -1;
+  if (!b || b.phase !== 'player' || !canCaptureEnemy(getTargetEnemy(b))) return -1;
   return b.hand.findIndex((inst) => {
     const stats = getCardStats(getCardDef(inst.cardId), inst.upgraded, inst.upgradePath);
     return Boolean(stats.effects.capture) && canPlayCardInstance(run, inst);
@@ -335,6 +406,7 @@ function switchTo(
   const target = run.party.find((m) => m.uid === targetUid);
   if (!target || target.hp <= 0) return false;
   battle.activeUid = targetUid;
+  ensureTurnFlags(battle).switched = true;
   events.push({
     type: 'switch',
     toUid: targetUid,
@@ -342,11 +414,22 @@ function switchTo(
     automatic: opts.automatic,
   });
   if (opts.triggerRelic) {
+    // Voluntary switches (manual swap or switch cards) trigger switch held items.
     const bonus = relicAmount(run, 'blockOnSwitch');
     if (bonus > 0) {
       const status = ensureStatus(battle, targetUid);
       status.block += bonus;
       events.push({ type: 'block', target: 'player', amount: bonus });
+    }
+    const drawN = relicAmount(run, 'switchDraw');
+    if (drawN > 0) drawCards(run, drawN, events);
+    const healN = relicAmount(run, 'switchHeal');
+    if (healN > 0) {
+      const healed = Math.min(Math.max(0, target.maxHp - target.hp), healN);
+      if (healed > 0) {
+        target.hp += healed;
+        events.push({ type: 'heal', target: 'player', amount: healed });
+      }
     }
   }
   return true;
@@ -380,14 +463,13 @@ export function switchActive(run: RunState, targetUid: string): ActionResult {
 /* ------------------------------ Damage ---------------------------- */
 
 function applyEnemyDamage(
-  battle: BattleState,
+  enemy: BattleEnemy,
   amount: number,
   effectiveness: Effectiveness,
   source: 'attack' | 'burn' | 'self',
   events: CombatEvent[],
   label?: string,
 ): number {
-  const enemy = battle.enemy;
   const blocked = Math.min(enemy.block, amount);
   enemy.block -= blocked;
   const hpLoss = Math.min(enemy.hp, amount - blocked);
@@ -402,6 +484,137 @@ function applyEnemyDamage(
     label,
   });
   return hpLoss;
+}
+
+/* --------------------------- Foe habits --------------------------- */
+
+/** Flat damage reduction an enemy's habit applies to each attack hit (0 when it has none). */
+export function foeFlatArmor(speciesId: string | null | undefined): { amount: number; name: string } | null {
+  const trait = getFoeTrait(speciesId);
+  if (!trait || trait.effect.type !== 'flatArmor' || trait.effect.amount <= 0) return null;
+  return { amount: trait.effect.amount, name: trait.name };
+}
+
+/**
+ * Damage an enemy habit deals directly to the active wildkin. Ignores Block and
+ * can faint the active wildkin: handleActiveFaint then auto-switches or ends the
+ * battle in defeat.
+ */
+function applyFoeSelfDamage(
+  run: RunState,
+  battle: BattleState,
+  trait: FoeTraitDef,
+  rawDamage: number,
+  events: CombatEvent[],
+  log: BattleLogDraft[],
+  turn: number,
+  defeatedBy: string,
+): void {
+  const active = mustActive(run);
+  const activeName = getMonsterDef(active.speciesId).name;
+  const hpBefore = active.hp;
+  const loss = Math.max(0, Math.min(Math.floor(rawDamage), active.hp));
+  if (loss <= 0) return;
+  active.hp -= loss;
+  events.push({
+    type: 'damage',
+    target: 'player',
+    amount: loss,
+    blocked: 0,
+    effectiveness: 'neutral',
+    source: 'self',
+  });
+  log.push({
+    turn,
+    kind: 'damage',
+    text: `${trait.name}: ${activeName} takes ${loss} damage (ignores Block).`,
+    detail: `${trait.description} ${activeName} HP ${hpBefore} → ${active.hp}.`,
+  });
+  if (active.hp <= 0) {
+    const faintMark = events.length;
+    handleActiveFaint(run, battle, events, defeatedBy);
+    log.push(...eventLogDrafts(events, faintMark, turn));
+  }
+}
+
+/**
+ * Run an elite or Warden habit after a played card has fully resolved.
+ * Never called once the enemy is defeated or the battle has ended.
+ */
+function applyFoeTraitOnCardPlay(
+  run: RunState,
+  battle: BattleState,
+  enemy: BattleEnemy,
+  trait: FoeTraitDef,
+  info: { cardElement: Element | 'none'; cardType: CardType; grantedBlock: boolean },
+  events: CombatEvent[],
+  log: BattleLogDraft[],
+  turn: number,
+): void {
+  const enemyDef = getMonsterDef(enemy.speciesId);
+  const effect = trait.effect;
+  const foeTurn = ensureFoeTurn(battle);
+
+  switch (effect.type) {
+    case 'strengthOnElement': {
+      if (info.cardElement !== effect.element) break;
+      enemy.strength += effect.amount;
+      events.push({ type: 'status', target: 'enemy', status: 'strength', amount: effect.amount });
+      log.push({ turn, kind: 'status', text: `${trait.name}: ${enemyDef.name} gains +${effect.amount} Strength.` });
+      break;
+    }
+    case 'healOnElement': {
+      if (info.cardElement !== effect.element) break;
+      const healed = Math.min(Math.max(0, enemy.maxHp - enemy.hp), effect.amount);
+      if (healed > 0) {
+        enemy.hp += healed;
+        events.push({ type: 'heal', target: 'enemy', amount: healed });
+        log.push({ turn, kind: 'heal', text: `${trait.name}: ${enemyDef.name} heals ${healed} HP.` });
+      }
+      break;
+    }
+    case 'blockOnBlockGain': {
+      if (!info.grantedBlock) break;
+      enemy.block += effect.amount;
+      events.push({ type: 'block', target: 'enemy', amount: effect.amount });
+      log.push({ turn, kind: 'block', text: `${trait.name}: ${enemyDef.name} gains ${effect.amount} Block.` });
+      break;
+    }
+    case 'thornsOnAttack': {
+      if (info.cardType !== 'attack') break;
+      applyFoeSelfDamage(run, battle, trait, effect.damage, events, log, turn, enemyDef.name);
+      break;
+    }
+    case 'strengthOnSkill': {
+      if (info.cardType !== 'skill') break;
+      enemy.strength += effect.amount;
+      events.push({ type: 'status', target: 'enemy', status: 'strength', amount: effect.amount });
+      log.push({ turn, kind: 'status', text: `${trait.name}: ${enemyDef.name} gains +${effect.amount} Strength.` });
+      break;
+    }
+    case 'weakOnFirstAttack':
+    case 'weakOnFirstSkill': {
+      const cardType = effect.type === 'weakOnFirstAttack' ? 'attack' : 'skill';
+      if (info.cardType !== cardType) break;
+      const key = `weak:${effect.type}`;
+      if (foeTurn.triggered.includes(key)) break;
+      foeTurn.triggered.push(key);
+      const active = mustActive(run);
+      const activeName = getMonsterDef(active.speciesId).name;
+      ensureStatus(battle, active.uid).weak += effect.amount;
+      events.push({ type: 'status', target: 'player', status: 'weak', amount: effect.amount });
+      log.push({ turn, kind: 'status', text: `${trait.name}: ${activeName} gains ${effect.amount} Weak.` });
+      break;
+    }
+    case 'pulseEveryCards': {
+      if (effect.every <= 0 || foeTurn.cardsPlayed % effect.every !== 0) break;
+      applyFoeSelfDamage(run, battle, trait, effect.damage, events, log, turn, enemyDef.name);
+      break;
+    }
+    case 'flatArmor':
+    default:
+      break;
+  }
 }
 
 /* ----------------------------- Play card -------------------------- */
@@ -425,8 +638,9 @@ export function playCard(run: RunState, handIndex: number): ActionResult {
   const effects: CardEffects = stats.effects;
   const events: CombatEvent[] = [];
   const turn = b.turn;
+  const cost = getEffectiveCardCost(next, b, def, card.upgraded, card.upgradePath);
 
-  b.energy -= stats.cost;
+  b.energy -= cost;
   b.hand.splice(handIndex, 1);
   b.cardsPlayed += 1;
 
@@ -434,7 +648,7 @@ export function playCard(run: RunState, handIndex: number): ActionResult {
     type: 'cardPlayed',
     cardId: card.cardId,
     cardName: stats.name,
-    cost: stats.cost,
+    cost,
     element: def.element,
     cardType: def.type,
     ...(def.monsterId ? { monsterId: def.monsterId } : {}),
@@ -442,8 +656,20 @@ export function playCard(run: RunState, handIndex: number): ActionResult {
   });
 
   const log: BattleLogDraft[] = [
-    { turn, kind: 'card', text: `Played ${stats.name}${stats.cost > 0 ? ` (${stats.cost} Energy)` : ''}.` },
+    { turn, kind: 'card', text: `Played ${stats.name}${cost > 0 ? ` (${cost} Energy)` : ''}.` },
   ];
+
+  /** End the battle in victory once every enemy is down. */
+  const finishBattleWin = (): ActionResult => {
+    b.phase = 'won';
+    const returnMark = events.length;
+    returnPlayedCard(card, Boolean(def.exhaust), b, events);
+    events.push({ type: 'victory', reason: 'defeat' });
+    events.push({ type: 'bond', speciesId: mustActive(next).speciesId, amount: 2 });
+    log.push(...eventLogDrafts(events, returnMark, turn));
+    appendBattleLog(b, log);
+    return { run: next, events };
+  };
 
   /* ---- Bond growth: playing a card builds trust with its species ---- */
   const bondActor = mustActive(next);
@@ -452,7 +678,7 @@ export function playCard(run: RunState, handIndex: number): ActionResult {
 
   /* ---- Capture ends the battle on the spot ---- */
   if (effects.capture) {
-    const enemy = b.enemy;
+    const enemy = getTargetEnemy(b);
     const enemyDef = getMonsterDef(enemy.speciesId);
     b.captured = true;
     b.phase = 'won';
@@ -478,96 +704,204 @@ export function playCard(run: RunState, handIndex: number): ActionResult {
   let active = mustActive(next);
   let activeStatus = ensureStatus(b, active.uid);
 
-  /* ---- Damage hits ---- */
+  const flags = ensureTurnFlags(b);
+  const switchedThisTurn = flags.switched;
+  flags.cardsPlayed += 1;
+  if (def.type === 'skill') flags.skillsPlayed += 1;
+  const switchBonus = switchedThisTurn ? effects.switchBonus : undefined;
+  const switchBonusDamage = Math.max(0, switchBonus?.damage ?? 0);
+  const switchBonusBlock = Math.max(0, switchBonus?.block ?? 0);
+  const switchBonusEnergy = Math.max(0, switchBonus?.energy ?? 0);
+  const switchBonusDraw = Math.max(0, switchBonus?.draw ?? 0);
+  let grantedBlockThisCard = false;
+
+  /* ---- Status check bonus: checked before this card applies anything ---- */
+  if (effects.triggerVsStatus) {
+    const trig = effects.triggerVsStatus;
+    const trigTarget = getTargetEnemy(b);
+    if ((trigTarget[trig.status] ?? 0) > 0) {
+      const before = events.length;
+      log.push({ turn, kind: 'system', text: `${stats.name}: enemy has ${STATUS_LABEL[trig.status]} — bonus applies.` });
+      if (trig.block && trig.block > 0) {
+        active = mustActive(next);
+        activeStatus = ensureStatus(b, active.uid);
+        activeStatus.block += trig.block;
+        grantedBlockThisCard = true;
+        events.push({ type: 'block', target: 'player', amount: trig.block });
+      }
+      if (trig.energy && trig.energy > 0) {
+        b.energy += trig.energy;
+        events.push({ type: 'energy', amount: trig.energy });
+      }
+      if (trig.draw && trig.draw > 0) {
+        drawCards(next, trig.draw, events);
+      }
+      log.push(...eventLogDrafts(events, before, turn));
+    }
+  }
+
+  /* ---- Damage hits (target or every living enemy for allEnemies cards) ---- */
   if (effects.damage && effects.damage > 0) {
     const hits = Math.max(1, effects.hits ?? 1);
     const keenFang = cardTypeIsAttack(def.type) && b.attacksPlayed === 0 ? relicAmount(next, 'firstAttackBonus') : 0;
     const elementBonus = elementDamageBonus(next, def.element);
-    const enemyDef = getMonsterDef(b.enemy.speciesId);
-    const enemyHpStart = b.enemy.hp;
-    const enemyBlockStart = b.enemy.block;
-    let totalBlocked = 0;
-    let totalHpLoss = 0;
-    let hitsLanded = 0;
-    let lastCalc: ReturnType<typeof calcPlayerCardHit> | null = null;
-    let lastActiveStatus: CombatantStatus | null = null;
-    let lastEnemyStatus: CombatantStatus | null = null;
-    for (let h = 0; h < hits; h += 1) {
-      if (b.enemy.hp <= 0) break;
-      activeStatus = ensureStatus(b, b.activeUid);
-      const enemyStatusSnapshot: CombatantStatus = { ...b.enemy };
-      const calc = calcPlayerCardHit({
-        run: next,
-        cardDef: def,
-        effects,
-        upgradedHitBonus: keenFang,
-        activeStatus,
-        enemyStatus: b.enemy,
-        enemyElement: enemyDef.element,
-        keenFangActive: keenFang > 0,
+    const damageTargets = effects.allEnemies ? getAliveEnemies(b) : [getTargetEnemy(b)];
+    for (const dmgTarget of damageTargets) {
+      if (dmgTarget.hp <= 0) continue;
+      const enemyDef = getMonsterDef(dmgTarget.speciesId);
+      const enemyHpStart = dmgTarget.hp;
+      const enemyBlockStart = dmgTarget.block;
+      let totalBlocked = 0;
+      let totalHpLoss = 0;
+      let hitsLanded = 0;
+      let lastCalc: ReturnType<typeof calcPlayerCardHit> | null = null;
+      let lastActiveStatus: CombatantStatus | null = null;
+      let lastEnemyStatus: CombatantStatus | null = null;
+      const armorTrait = getFlatArmorTrait({
+        speciesId: enemyDef.id,
+        extraTraitSpeciesId: dmgTarget.extraTraitSpeciesId,
       });
-      const blockedBefore = Math.min(b.enemy.block, calc.amount);
-      const hpLoss = applyEnemyDamage(b, calc.amount, calc.effectiveness, 'attack', events, stats.name);
-      totalBlocked += blockedBefore;
-      totalHpLoss += hpLoss;
-      hitsLanded += 1;
-      lastCalc = calc;
-      lastActiveStatus = { ...activeStatus };
-      lastEnemyStatus = enemyStatusSnapshot;
+      for (let h = 0; h < hits; h += 1) {
+        if (dmgTarget.hp <= 0) break;
+        activeStatus = ensureStatus(b, b.activeUid);
+        const enemyStatusSnapshot: CombatantStatus = { ...dmgTarget };
+        const activeMonster = next.party.find((m) => m.uid === b.activeUid);
+        const attackerElement = activeMonster ? getMonsterDef(activeMonster.speciesId).element : undefined;
+        const calc = calcPlayerCardHit({
+          run: next,
+          cardDef: def,
+          effects,
+          upgradedHitBonus: keenFang,
+          flatDamageBonus: switchBonusDamage,
+          activeStatus,
+          enemyStatus: dmgTarget,
+          enemyElement: enemyDef.element,
+          enemySpeciesId: enemyDef.id,
+          enemyExtraTraitSpeciesId: dmgTarget.extraTraitSpeciesId,
+          attackerElement,
+          keenFangActive: keenFang > 0,
+        });
+        const blockedBefore = Math.min(dmgTarget.block, calc.amount);
+        const hpLoss = applyEnemyDamage(dmgTarget, calc.amount, calc.effectiveness, 'attack', events, stats.name);
+        totalBlocked += blockedBefore;
+        totalHpLoss += hpLoss;
+        hitsLanded += 1;
+        lastCalc = calc;
+        lastActiveStatus = { ...activeStatus };
+        lastEnemyStatus = enemyStatusSnapshot;
+      }
+      if (hitsLanded > 0 && lastCalc && lastActiveStatus && lastEnemyStatus) {
+        const dmgText =
+          hitsLanded > 1
+            ? `${lastCalc.amount} × ${hitsLanded} = ${lastCalc.amount * hitsLanded} damage`
+            : `${lastCalc.amount} damage`;
+        let text = `${stats.name} deals ${dmgText} to ${enemyDef.name}`;
+        if (enemyBlockStart > 0 || totalBlocked > 0) {
+          text += ` (${totalBlocked} absorbed by Block, ${totalHpLoss} HP lost)`;
+        }
+        text += `. Enemy HP ${enemyHpStart} → ${Math.max(0, dmgTarget.hp)}.`;
+        if (dmgTarget.hp <= 0) text += ' Defeated!';
+        const math = playerHitDetail({
+          effects,
+          upgradedHitBonus: keenFang,
+          flatDamageBonus: switchBonusDamage,
+          statusBonus: lastCalc.statusBonus,
+          elementBonus,
+          cardElement: def.element,
+          activeStatus: lastActiveStatus,
+          enemyStatus: lastEnemyStatus,
+          calc: lastCalc,
+          hits: hitsLanded,
+          flatArmor: armorTrait ?? undefined,
+        });
+        const detail = `${math} Enemy Block absorbed ${totalBlocked}; ${totalHpLoss} HP lost; HP ${enemyHpStart} → ${Math.max(0, dmgTarget.hp)}.`;
+        log.push({ turn, kind: 'damage', text, detail });
+      }
+      if (dmgTarget.hp <= 0) {
+        dmgTarget.hp = 0;
+        log.push({ turn, kind: 'system', text: `${enemyDef.name} is defeated!` });
+      }
     }
     if (cardTypeIsAttack(def.type)) b.attacksPlayed += 1;
-    if (hitsLanded > 0 && lastCalc && lastActiveStatus && lastEnemyStatus) {
-      const dmgText =
-        hitsLanded > 1
-          ? `${lastCalc.amount} × ${hitsLanded} = ${lastCalc.amount * hitsLanded} damage`
-          : `${lastCalc.amount} damage`;
-      let text = `${stats.name} deals ${dmgText} to ${enemyDef.name}`;
-      if (enemyBlockStart > 0 || totalBlocked > 0) {
-        text += ` (${totalBlocked} absorbed by Block, ${totalHpLoss} HP lost)`;
-      }
-      text += `. Enemy HP ${enemyHpStart} → ${b.enemy.hp}.`;
-      if (b.enemy.hp <= 0) text += ' Defeated!';
-      const math = playerHitDetail({
-        effects,
-        upgradedHitBonus: keenFang,
-        elementBonus,
-        cardElement: def.element,
-        activeStatus: lastActiveStatus,
-        enemyStatus: lastEnemyStatus,
-        calc: lastCalc,
-        hits: hitsLanded,
-      });
-      const detail = `${math} Enemy Block absorbed ${totalBlocked}; ${totalHpLoss} HP lost; HP ${enemyHpStart} → ${b.enemy.hp}.`;
-      log.push({ turn, kind: 'damage', text, detail });
+    if (b.enemies[b.targetIndex] && b.enemies[b.targetIndex].hp <= 0) b.targetIndex = getTargetEnemyIndex(b);
+    if (getAliveEnemies(b).length === 0) {
+      log.push({ turn, kind: 'system', text: 'All enemies are defeated. Battle won.' });
+      return finishBattleWin();
     }
   }
 
-  if (b.enemy.hp <= 0) {
-    b.enemy.hp = 0;
-    b.phase = 'won';
-    const returnMark = events.length;
-    returnPlayedCard(card, Boolean(def.exhaust), b, events);
-    events.push({ type: 'victory', reason: 'defeat' });
-    events.push({ type: 'bond', speciesId: mustActive(next).speciesId, amount: 2 });
-    log.push(...eventLogDrafts(events, returnMark, turn));
-    log.push({ turn, kind: 'system', text: `${getMonsterDef(b.enemy.speciesId).name} is defeated. Battle won.` });
-    appendBattleLog(b, log);
-    return { run: next, events };
+  /* ---- Detonate a status: damage per stack, then remove every stack ---- */
+  if (effects.detonateStatus) {
+    const det = effects.detonateStatus;
+    const detTargets = effects.allEnemies ? getAliveEnemies(b) : getTargetEnemy(b).hp > 0 ? [getTargetEnemy(b)] : [];
+    for (const detTarget of detTargets) {
+      const stacks = Math.max(0, detTarget[det.status] ?? 0);
+      const detDef = getMonsterDef(detTarget.speciesId);
+      if (stacks <= 0) {
+        log.push({ turn, kind: 'system', text: `${stats.name}: no ${STATUS_LABEL[det.status]} on ${detDef.name} to detonate.` });
+        continue;
+      }
+      const dmg = stacks * det.damagePerStack;
+      const hpBefore = detTarget.hp;
+      const blockBefore = detTarget.block;
+      const hpLoss = applyEnemyDamage(detTarget, dmg, 'neutral', 'attack', events, stats.name);
+      const absorbed = Math.min(blockBefore, dmg);
+      detTarget[det.status] = 0;
+      log.push({
+        turn,
+        kind: 'damage',
+        text: `${stats.name} detonates ${stacks} ${STATUS_LABEL[det.status]} on ${detDef.name} for ${dmg} damage${absorbed > 0 ? ` (${absorbed} absorbed by Block, ${hpLoss} HP lost)` : ''}. ${detDef.name} HP ${hpBefore} → ${Math.max(0, detTarget.hp)}.`,
+        detail: `Detonate ${stacks} ${STATUS_LABEL[det.status]} × ${det.damagePerStack} = ${dmg} damage; Block absorbed ${absorbed}; ${hpLoss} HP lost; all ${STATUS_LABEL[det.status]} removed. HP ${hpBefore} → ${Math.max(0, detTarget.hp)}.`,
+      });
+      if (detTarget.hp <= 0) {
+        detTarget.hp = 0;
+        log.push({ turn, kind: 'system', text: `${detDef.name} is defeated!` });
+      }
+    }
+    if (b.enemies[b.targetIndex] && b.enemies[b.targetIndex].hp <= 0) b.targetIndex = getTargetEnemyIndex(b);
+    if (getAliveEnemies(b).length === 0) {
+      log.push({ turn, kind: 'system', text: 'All enemies are defeated. Battle won.' });
+      return finishBattleWin();
+    }
   }
 
-  /* ---- Apply statuses to the enemy ---- */
+  /* ---- Apply statuses to the target (or every living enemy for allEnemies cards) ---- */
   if (effects.applyEnemy) {
     const before = events.length;
     const burnBonus = relicAmount(next, 'burnBonus');
-    (['burn', 'weak', 'vulnerable'] as const).forEach((key) => {
-      const base = effects.applyEnemy?.[key] ?? 0;
-      if (base > 0) {
-        const value = key === 'burn' ? base + burnBonus : base;
-        b.enemy[key] += value;
-        events.push({ type: 'status', target: 'enemy', status: key, amount: value });
-      }
-    });
+    const statusTargets = effects.allEnemies ? getAliveEnemies(b) : getTargetEnemy(b).hp > 0 ? [getTargetEnemy(b)] : [];
+    for (const statusTarget of statusTargets) {
+      (['burn', 'weak', 'vulnerable'] as const).forEach((key) => {
+        const base = effects.applyEnemy?.[key] ?? 0;
+        if (base > 0) {
+          const value = key === 'burn' ? base + burnBonus : base;
+          statusTarget[key] += value;
+          events.push({ type: 'status', target: 'enemy', status: key, amount: value });
+        }
+      });
+    }
     log.push(...eventLogDrafts(events, before, turn));
+  }
+
+  /* ---- Double the target's status stacks ---- */
+  if (effects.doubleStatus) {
+    const key = effects.doubleStatus;
+    const doubleTargets = effects.allEnemies ? getAliveEnemies(b) : getTargetEnemy(b).hp > 0 ? [getTargetEnemy(b)] : [];
+    for (const doubleTarget of doubleTargets) {
+      const beforeStacks = Math.max(0, doubleTarget[key] ?? 0);
+      const targetName = getMonsterDef(doubleTarget.speciesId).name;
+      if (beforeStacks <= 0) {
+        log.push({ turn, kind: 'system', text: `${stats.name}: no ${STATUS_LABEL[key]} on ${targetName} to double.` });
+        continue;
+      }
+      doubleTarget[key] = beforeStacks * 2;
+      events.push({ type: 'status', target: 'enemy', status: key, amount: beforeStacks });
+      log.push({
+        turn,
+        kind: 'status',
+        text: `${stats.name}: ${STATUS_LABEL[key]} on ${targetName} doubles from ${beforeStacks} to ${beforeStacks * 2}.`,
+      });
+    }
   }
 
   /* ---- Apply statuses to the active monster ---- */
@@ -585,13 +919,18 @@ export function playCard(run: RunState, handIndex: number): ActionResult {
     log.push(...eventLogDrafts(events, before, turn));
   }
 
-  /* ---- Block ---- */
-  if (effects.block && effects.block > 0) {
+  /* ---- Block (card Block plus switch-bonus Block) ---- */
+  const totalBlock = (effects.block && effects.block > 0 ? effects.block : 0) + switchBonusBlock;
+  if (totalBlock > 0) {
     const before = events.length;
     active = mustActive(next);
     activeStatus = ensureStatus(b, active.uid);
-    activeStatus.block += effects.block;
-    events.push({ type: 'block', target: 'player', amount: effects.block });
+    activeStatus.block += totalBlock;
+    grantedBlockThisCard = true;
+    events.push({ type: 'block', target: 'player', amount: totalBlock });
+    if (switchBonusBlock > 0) {
+      log.push({ turn, kind: 'block', text: `${stats.name}: switch bonus adds ${switchBonusBlock} Block (${totalBlock} total).` });
+    }
     log.push(...eventLogDrafts(events, before, turn));
   }
 
@@ -609,18 +948,26 @@ export function playCard(run: RunState, handIndex: number): ActionResult {
     }
   }
 
-  /* ---- Energy ---- */
-  if (effects.energy && effects.energy > 0) {
+  /* ---- Energy (card Energy plus switch-bonus Energy) ---- */
+  const totalEnergy = (effects.energy && effects.energy > 0 ? effects.energy : 0) + switchBonusEnergy;
+  if (totalEnergy > 0) {
     const before = events.length;
-    b.energy += effects.energy;
-    events.push({ type: 'energy', amount: effects.energy });
+    b.energy += totalEnergy;
+    events.push({ type: 'energy', amount: totalEnergy });
+    if (switchBonusEnergy > 0) {
+      log.push({ turn, kind: 'system', text: `${stats.name}: switch bonus adds ${switchBonusEnergy} Energy (${totalEnergy} total).` });
+    }
     log.push(...eventLogDrafts(events, before, turn));
   }
 
-  /* ---- Draw ---- */
-  if (effects.draw && effects.draw > 0) {
+  /* ---- Draw (card draw plus switch-bonus draw) ---- */
+  const totalDraw = (effects.draw && effects.draw > 0 ? effects.draw : 0) + switchBonusDraw;
+  if (totalDraw > 0) {
     const before = events.length;
-    drawCards(next, effects.draw, events);
+    drawCards(next, totalDraw, events);
+    if (switchBonusDraw > 0) {
+      log.push({ turn, kind: 'system', text: `${stats.name}: switch bonus draws ${switchBonusDraw} card${switchBonusDraw === 1 ? '' : 's'} (${totalDraw} total).` });
+    }
     log.push(...eventLogDrafts(events, before, turn));
   }
 
@@ -659,6 +1006,28 @@ export function playCard(run: RunState, handIndex: number): ActionResult {
   const beforeReturn = events.length;
   returnPlayedCard(card, Boolean(def.exhaust), b, events);
   log.push(...eventLogDrafts(events, beforeReturn, turn));
+
+  /* ---- Foe habits: elites and Wardens react to the card just played ---- */
+  const traitEnemy = b.enemies.find(
+    (enemy) => enemy.hp > 0 && (enemy.kind === 'elite' || enemy.kind === 'boss'),
+  );
+  if (traitEnemy && b.phase === 'player') {
+    const foeTurn = ensureFoeTurn(b);
+    foeTurn.cardsPlayed += 1;
+    for (const trait of getEnemyTraitList(traitEnemy)) {
+      applyFoeTraitOnCardPlay(
+        next,
+        b,
+        traitEnemy,
+        trait,
+        { cardElement: def.element, cardType: def.type, grantedBlock: grantedBlockThisCard },
+        events,
+        log,
+        turn,
+      );
+    }
+  }
+
   appendBattleLog(b, log);
   return { run: next, events };
 }
@@ -676,13 +1045,14 @@ export function catchWithButton(run: RunState): ActionResult {
 
 /* --------------------------- Faint handling ----------------------- */
 
-function handleActiveFaint(run: RunState, battle: BattleState, events: CombatEvent[]): boolean {
+function handleActiveFaint(run: RunState, battle: BattleState, events: CombatEvent[], defeatedBy?: string): boolean {
   const active = run.party.find((m) => m.uid === battle.activeUid);
   if (!active || active.hp > 0) return true; // nobody fainted
   events.push({ type: 'faint', name: getMonsterDef(active.speciesId).name });
   const nextUid = findNextLivingUid(run.party, battle.activeUid);
   if (!nextUid) {
     battle.phase = 'lost';
+    if (defeatedBy) battle.defeatedBy = defeatedBy;
     events.push({ type: 'defeat' });
     return false;
   }
@@ -754,7 +1124,7 @@ export function endPlayerTurn(run: RunState): ActionResult {
   }
 
   const faintMark = events.length;
-  const alive = handleActiveFaint(next, b, events);
+  const alive = handleActiveFaint(next, b, events, 'Burn');
   log.push(...eventLogDrafts(events, faintMark, turn));
   if (!alive) {
     log.push({ turn, kind: 'system', text: 'Your party has no wildkin left able to fight.' });
@@ -780,23 +1150,29 @@ export function resolveEnemyTurn(run: RunState): ActionResult {
   const next = structuredClone(run);
   const b = next.battle!;
   const events: CombatEvent[] = [];
-  const enemy = b.enemy;
-  const enemyDef = getMonsterDef(enemy.speciesId);
-  const move = getCurrentMove(enemy);
   const turn = b.turn;
   const log: BattleLogDraft[] = [];
 
-  // Enemy Block from its previous turn expires now.
-  enemy.block = 0;
+  const livingEnemies = b.enemies.filter((enemy) => enemy.hp > 0);
+  for (const enemy of livingEnemies) {
+    if (enemy.hp <= 0) continue;
+    const activeBefore = next.party.find((m) => m.uid === b.activeUid);
+    if (!activeBefore || activeBefore.hp <= 0) break;
 
-  events.push({ type: 'enemyMove', moveName: move.name, monsterName: enemyDef.name });
-  log.push({ turn, kind: 'enemy', text: `${enemyDef.name} uses ${move.name}!` });
+    const enemyDef = getMonsterDef(enemy.speciesId);
+    const move = getCurrentMove(enemy);
 
-  const active = mustActive(next);
-  const status = ensureStatus(b, active.uid);
+    // Enemy Block from its previous turn expires now.
+    enemy.block = 0;
 
-  /* ---- Attack hits ---- */
-  if (move.damage && move.damage > 0) {
+    events.push({ type: 'enemyMove', moveName: move.name, monsterName: enemyDef.name });
+    log.push({ turn, kind: 'enemy', text: `${enemyDef.name} uses ${move.name}!` });
+
+    const active = mustActive(next);
+    const status = ensureStatus(b, active.uid);
+
+    /* ---- Attack hits ---- */
+    if (move.damage && move.damage > 0) {
     const hits = Math.max(1, move.hits ?? 1);
     const rawScaled = scaleEnemyAmount(move.damage, enemy.kind, enemy.floorRow);
     const base = enemyMoveBaseDamage(enemy, move);
@@ -864,114 +1240,127 @@ export function resolveEnemyTurn(run: RunState): ActionResult {
     }
   }
 
-  /* ---- Self block ---- */
-  if (move.block && move.block > 0) {
-    const before = events.length;
-    const amount = scaleEnemyAmount(move.block, enemy.kind, enemy.floorRow);
-    enemy.block += amount;
-    events.push({ type: 'block', target: 'enemy', amount });
-    log.push(...eventLogDrafts(events, before, turn));
-  }
-
-  /* ---- Self heal ---- */
-  if (move.heal && move.heal > 0) {
-    const before = events.length;
-    const amount = scaleEnemyAmount(move.heal, enemy.kind, enemy.floorRow);
-    const healed = Math.min(enemy.maxHp - enemy.hp, amount);
-    if (healed > 0) {
-      enemy.hp += healed;
-      events.push({ type: 'heal', target: 'enemy', amount: healed });
+    /* ---- Self block ---- */
+    if (move.block && move.block > 0) {
+      const before = events.length;
+      const amount = scaleEnemyAmount(move.block, enemy.kind, enemy.floorRow);
+      enemy.block += amount;
+      events.push({ type: 'block', target: 'enemy', amount });
       log.push(...eventLogDrafts(events, before, turn));
     }
-  }
 
-  /* ---- Strength buff ---- */
-  if (move.strength && move.strength > 0) {
-    const before = events.length;
-    enemy.strength += move.strength;
-    events.push({ type: 'status', target: 'enemy', status: 'strength', amount: move.strength });
-    log.push(...eventLogDrafts(events, before, turn));
-  }
-
-  /* ---- Statuses inflicted on the player's active monster ---- */
-  if (move.applyPlayer) {
-    const before = events.length;
-    (['burn', 'weak', 'vulnerable'] as const).forEach((key) => {
-      const value = move.applyPlayer?.[key] ?? 0;
-      if (value > 0) {
-        status[key] += value;
-        events.push({ type: 'status', target: 'player', status: key, amount: value });
+    /* ---- Self heal ---- */
+    if (move.heal && move.heal > 0) {
+      const before = events.length;
+      const amount = scaleEnemyAmount(move.heal, enemy.kind, enemy.floorRow);
+      const healed = Math.min(enemy.maxHp - enemy.hp, amount);
+      if (healed > 0) {
+        enemy.hp += healed;
+        events.push({ type: 'heal', target: 'enemy', amount: healed });
+        log.push(...eventLogDrafts(events, before, turn));
       }
-    });
-    log.push(...eventLogDrafts(events, before, turn));
-  }
-
-  /* ---- Advance the telegraphed move ---- */
-  const patternLen = Math.max(1, getEnemyPattern(enemyDef, enemy.variant).length);
-  enemy.patternIndex = (enemy.patternIndex + 1) % patternLen;
-
-  /* ---- Boss enrage at half HP ---- */
-  if (enemy.kind === 'boss' && !enemy.enraged && enemy.hp > 0 && enemy.hp * 2 <= enemy.maxHp) {
-    const before = events.length;
-    enemy.enraged = true;
-    enemy.strength += 2;
-    events.push({ type: 'enrage', name: enemyDef.name });
-    events.push({ type: 'status', target: 'enemy', status: 'strength', amount: 2 });
-    log.push(...eventLogDrafts(events, before, turn));
-  }
-
-  /* ---- Faint check. No living ally = defeat. ---- */
-  const faintMark = events.length;
-  const alive = handleActiveFaint(next, b, events);
-  log.push(...eventLogDrafts(events, faintMark, turn));
-  if (!alive) {
-    log.push({ turn, kind: 'system', text: 'Your party has no wildkin left able to fight.' });
-    appendBattleLog(b, log);
-    return { run: next, events };
-  }
-
-  /* ---- End of enemy turn: Burn, then Weak / Vulnerable tick down ---- */
-  if (enemy.burn > 0 && enemy.hp > 0) {
-    const burnBefore = enemy.burn;
-    const hpBefore = enemy.hp;
-    const dmg = Math.min(enemy.hp, enemy.burn);
-    if (dmg > 0) {
-      enemy.hp -= dmg;
-      events.push({
-        type: 'damage',
-        target: 'enemy',
-        amount: dmg,
-        blocked: 0,
-        effectiveness: 'neutral',
-        source: 'burn',
-      });
-      log.push({
-        turn,
-        kind: 'damage',
-        text: `${enemyDef.name} takes ${dmg} Burn damage.`,
-        detail: `Burn ${burnBefore} ignores Block and drops to ${burnBefore - 1}. ${enemyDef.name} HP ${hpBefore} → ${enemy.hp}.`,
-      });
     }
-    enemy.burn -= 1;
-  }
-  const enemyWeakBefore = enemy.weak;
-  const enemyVulnerableBefore = enemy.vulnerable;
-  if (enemy.weak > 0) enemy.weak -= 1;
-  if (enemy.vulnerable > 0) enemy.vulnerable -= 1;
-  if (enemyWeakBefore > 0) log.push({ turn, kind: 'status', text: `Weak on ${enemyDef.name} drops to ${enemy.weak}.` });
-  if (enemyVulnerableBefore > 0) {
-    log.push({ turn, kind: 'status', text: `Vulnerable on ${enemyDef.name} drops to ${enemy.vulnerable}.` });
+
+    /* ---- Strength buff ---- */
+    if (move.strength && move.strength > 0) {
+      const before = events.length;
+      enemy.strength += move.strength;
+      events.push({ type: 'status', target: 'enemy', status: 'strength', amount: move.strength });
+      log.push(...eventLogDrafts(events, before, turn));
+    }
+
+    /* ---- Statuses inflicted on the player's active monster ---- */
+    if (move.applyPlayer) {
+      const before = events.length;
+      (['burn', 'weak', 'vulnerable'] as const).forEach((key) => {
+        const value = move.applyPlayer?.[key] ?? 0;
+        if (value > 0) {
+          status[key] += value;
+          events.push({ type: 'status', target: 'player', status: key, amount: value });
+        }
+      });
+      log.push(...eventLogDrafts(events, before, turn));
+    }
+
+    /* ---- Advance the telegraphed move ---- */
+    const patternLen = Math.max(1, getEnemyPattern(enemyDef, enemy.variant).length);
+    enemy.patternIndex = (enemy.patternIndex + 1) % patternLen;
+
+    /* ---- Boss enrage (50% HP, or 65% at Oath IX+) ---- */
+    const enrageThreshold = oathWardenEnrageThreshold(next.oath ?? 0);
+    if (enemy.kind === 'boss' && !enemy.enraged && enemy.hp > 0 && enemy.hp <= enemy.maxHp * enrageThreshold + 1e-9) {
+      const before = events.length;
+      enemy.enraged = true;
+      enemy.strength += 2;
+      events.push({ type: 'enrage', name: enemyDef.name });
+      events.push({ type: 'status', target: 'enemy', status: 'strength', amount: 2 });
+      log.push(...eventLogDrafts(events, before, turn));
+    }
+
+    /* ---- Faint check. No living ally = defeat. ---- */
+    if (active.hp <= 0) {
+      const faintMark = events.length;
+      const alive = handleActiveFaint(next, b, events, enemyDef.name);
+      log.push(...eventLogDrafts(events, faintMark, turn));
+      if (!alive) {
+        log.push({ turn, kind: 'system', text: 'Your party has no wildkin left able to fight.' });
+        appendBattleLog(b, log);
+        return { run: next, events };
+      }
+    }
+
+    /* ---- End of this enemy's turn: Burn, then Weak / Vulnerable tick down ---- */
+    if (enemy.burn > 0 && enemy.hp > 0) {
+      const burnBefore = enemy.burn;
+      const hpBefore = enemy.hp;
+      const burnTickBonus = relicAmount(next, 'enemyBurnBonus') + dailyEnemyBurnBonus(next);
+      const tickDamage = burnBefore + burnTickBonus;
+      const dmg = Math.min(enemy.hp, tickDamage);
+      if (dmg > 0) {
+        enemy.hp -= dmg;
+        events.push({
+          type: 'damage',
+          target: 'enemy',
+          amount: dmg,
+          blocked: 0,
+          effectiveness: 'neutral',
+          source: 'burn',
+        });
+        log.push({
+          turn,
+          kind: 'damage',
+          text: `${enemyDef.name} takes ${dmg} Burn damage.`,
+          detail: `Burn ${burnBefore}${burnTickBonus > 0 ? ` + ${burnTickBonus} bonus` : ''} ignores Block and drops to ${burnBefore - 1}. ${enemyDef.name} HP ${hpBefore} → ${Math.max(0, enemy.hp)}.`,
+        });
+      }
+      enemy.burn = Math.max(0, enemy.burn - 1);
+    }
+    const enemyWeakBefore = enemy.weak;
+    const enemyVulnerableBefore = enemy.vulnerable;
+    if (enemy.weak > 0) enemy.weak -= 1;
+    if (enemy.vulnerable > 0) enemy.vulnerable -= 1;
+    if (enemyWeakBefore > 0) log.push({ turn, kind: 'status', text: `Weak on ${enemyDef.name} drops to ${enemy.weak}.` });
+    if (enemyVulnerableBefore > 0) {
+      log.push({ turn, kind: 'status', text: `Vulnerable on ${enemyDef.name} drops to ${enemy.vulnerable}.` });
+    }
+
+    if (enemy.hp <= 0) {
+      enemy.hp = 0;
+      log.push({ turn, kind: 'system', text: `${enemyDef.name} is defeated!` });
+    }
   }
 
-  if (enemy.hp <= 0) {
-    enemy.hp = 0;
+  if (!b.enemies.some((enemy) => enemy.hp > 0)) {
     b.phase = 'won';
     events.push({ type: 'victory', reason: 'defeat' });
     events.push({ type: 'bond', speciesId: mustActive(next).speciesId, amount: 2 });
-    log.push({ turn, kind: 'system', text: `${enemyDef.name} is defeated. Battle won.` });
+    log.push({ turn, kind: 'system', text: 'All enemies are defeated. Battle won.' });
     appendBattleLog(b, log);
     return { run: next, events };
   }
+
+  // Keep the target on a living enemy before the next player turn.
+  b.targetIndex = getTargetEnemyIndex(b);
 
   /* ---- Start of the player's next turn ---- */
   b.turn += 1;
@@ -979,6 +1368,9 @@ export function resolveEnemyTurn(run: RunState): ActionResult {
   for (const uid of Object.keys(b.partyStatus)) {
     b.partyStatus[uid].block = 0;
   }
+  // A new player turn resets the enemy's per-turn habit counters and player rule flags.
+  b.foeTurn = { cardsPlayed: 0, triggered: [] };
+  b.turnFlags = { cardsPlayed: 0, skillsPlayed: 0, switched: false };
   const nextTurn = b.turn;
   log.push({ turn: nextTurn, kind: 'system', text: `Turn ${nextTurn} begins. Energy refilled and Block reset.` });
   const drawMark = events.length;
@@ -988,6 +1380,18 @@ export function resolveEnemyTurn(run: RunState): ActionResult {
   appendBattleLog(b, log);
 
   return { run: next, events };
+}
+
+/** Choose which enemy single-target cards and Capture act on during the player's turn. */
+export function setTargetAction(run: RunState, index: number): ActionResult {
+  const battle = run.battle;
+  if (!battle || battle.phase !== 'player') return { run, events: [] };
+  if (!Number.isInteger(index) || index < 0 || index >= battle.enemies.length) return { run, events: [] };
+  if (battle.enemies[index].hp <= 0) return { run, events: [] };
+  if (battle.targetIndex === index) return { run, events: [] };
+  const next = structuredClone(run);
+  next.battle!.targetIndex = index;
+  return { run: next, events: [] };
 }
 
 /* ------------------------- Debug / test helpers ------------------- */

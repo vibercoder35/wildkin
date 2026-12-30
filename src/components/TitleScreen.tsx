@@ -37,7 +37,7 @@ import { getDailyStreak } from '../game/records';
 import { clampOath, getActiveOathRules, oathLabel, oathRoman } from '../game/oath';
 import { formatSeed, getUtcDateKey, msUntilNextUtcMidnight, parseSeed } from '../game/seed';
 import { CHALLENGES, getChallenge } from '../game/challenges';
-import { getDailySetup } from '../game/daily';
+import { getDailyGoal, getDailySetup, isDailyGoalMet } from '../game/daily';
 import { BOND_EVOLVED_LEVEL, getBondLevel, getBondProgress } from '../game/progression';
 import { ASSIST_OPTIONS, hasAnyAssist, isAssistedRun, normalizeAssists } from '../game/assists';
 import {
@@ -225,6 +225,8 @@ export function TitleScreen({
   const parsedSeed = trimmedSeed.length > 0 ? parseSeed(trimmedSeed) : null;
   const seedError = trimmedSeed.length > 0 && parsedSeed === null;
   const todayDailyResult = meta.dailyResults?.[today.dateKey] ?? null;
+  const dailyGoal = getDailyGoal(today.dateKey);
+  const dailyGoalMet = isDailyGoalMet(todayDailyResult, today.dateKey);
   const dailyAttempts = meta.dailyAttempts?.[today.dateKey] ?? 0;
   const dailyScored = dailyAttempts === 0;
   const dailyStreak = getDailyStreak(meta.dailyResults, today.dateKey);
@@ -528,8 +530,8 @@ export function TitleScreen({
           <h1 className="title-logo">Wildkin</h1>
           <p className="title-tagline">Catch wildkin. Build your deck. Climb the Verdant Spire.</p>
           <p className="title-pitch">
-            Weaken wild creatures to recruit them, weave their signature cards into your party’s deck, and outplay the
-            Warden waiting at the crown of the forest.
+            Weaken wild creatures to recruit them, weave their signature cards into your party’s deck, and outplay a
+            Grove Warden waiting at the crown of the Spire.
           </p>
           <div className="title-tags" aria-label="Game features">
             <span className="title-tag">
@@ -713,7 +715,7 @@ export function TitleScreen({
                     aria-pressed={selected}
                     disabled={starterLockedForSetup}
                     title={dailyActive ? 'Daily Spire uses a fixed starter' : randomStarterChallenge ? 'Wild Card picks a random starter' : undefined}
-                    aria-label={locked ? `${def.name}, locked. Defeat Gloomstag to unlock.` : `${def.name}, ${info.label}, ${def.maxHp} HP`}
+                    aria-label={locked ? `${def.name}, locked. Defeat a Grove Warden to unlock.` : `${def.name}, ${info.label}, ${def.maxHp} HP`}
                   >
                     <span className="starter-pick__art">
                       <MonsterArt monsterId={id} evolved={getBondLevel(meta.bonds?.[id] ?? 0) >= BOND_EVOLVED_LEVEL} />
@@ -959,6 +961,9 @@ export function TitleScreen({
                   <strong>{oathLabel(dailySetup.oath)}</strong> · Rule:{' '}
                   <strong>{dailySetup.rule.name}</strong> — {dailySetup.rule.description}
                 </p>
+                <p className="daily-setup__note daily-setup__goal" data-daily-goal={dailyGoalMet ? 'met' : 'open'}>
+                  Today's goal: <strong>{dailyGoal.label}</strong> — {dailyGoalMet ? 'met' : 'not met yet'}.
+                </p>
                 <p className="daily-setup__note">
                   {dailyPracticeNote} Seed {formatSeed(today.seed)}.
                 </p>
@@ -1150,7 +1155,7 @@ export function TitleScreen({
               </div>
             ) : (
               <p className="oath-locked-note">
-                <Crown size={14} aria-hidden="true" /> Defeat Gloomstag to unlock Warden's Oath ranks.
+                <Crown size={14} aria-hidden="true" /> Defeat a Grove Warden to unlock Warden's Oath ranks.
               </p>
             )}
 
@@ -1181,7 +1186,7 @@ export function TitleScreen({
             {voltfinLocked ? (
               <p className="title-unlock-note">
                 <Crown size={14} aria-hidden="true" />
-                Voltfin, the Static Minnow, unlocks when you defeat Gloomstag.
+                Voltfin, the Static Minnow, unlocks when you defeat a Grove Warden.
               </p>
             ) : (
               <p className="title-unlock-note is-unlocked">

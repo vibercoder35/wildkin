@@ -188,8 +188,8 @@ describe('seeded determinism', () => {
     const b8 = playSteps(b0, 8);
     expect(stripVolatile(a8)).toEqual(stripVolatile(b8));
     expect(a8.phase !== 'map' || a8.path.length > 0).toBe(true);
-    expect(a8.battle === null ? null : a8.battle.enemy.speciesId).toBe(
-      b8.battle === null ? null : b8.battle.enemy.speciesId,
+    expect(a8.battle === null ? null : a8.battle.enemies[0].speciesId).toBe(
+      b8.battle === null ? null : b8.battle.enemies[0].speciesId,
     );
 
     // A full auto-played run stays in lockstep, including rewards, shops and battles.
@@ -219,7 +219,7 @@ describe('seeded determinism', () => {
     expect(res.run.phase).toBe('battle');
     expect(res.run.currentNodeId).toBe(node.id);
     expect(res.run.battle).not.toBeNull();
-    const species = res.run.battle?.enemy.speciesId ?? '';
+    const species = res.run.battle?.enemies[0].speciesId ?? '';
     expect(res.run.seenSpecies).toContain(species);
     expect(res.run.caughtSpecies).toEqual([]);
     // The input run is never mutated.
@@ -295,7 +295,7 @@ describe('battle flow', () => {
         }
         if (run.battle.phase !== 'player') break;
 
-        const beforeHp = run.battle.enemy.hp;
+        const beforeHp = run.battle.enemies[0].hp;
         let attackIndex = -1;
         for (let i = 0; i < run.battle.hand.length; i += 1) {
           if (!canPlayCard(run, i)) continue;
@@ -311,7 +311,7 @@ describe('battle flow', () => {
           const res = playCardAction(run, attackIndex);
           expect(res.run).not.toBe(run);
           const won = res.run.phase === 'reward' || res.run.phase === 'won';
-          expect(won || (res.run.battle?.enemy.hp ?? 0) < beforeHp).toBe(true);
+          expect(won || (res.run.battle?.enemies[0].hp ?? 0) < beforeHp).toBe(true);
           tested = true;
           break;
         }
@@ -336,7 +336,7 @@ describe('battle flow', () => {
       const firstNode = getAvailableNodes(run)[0];
       const entered = selectNode(run, firstNode.id).run;
       expect(entered.phase).toBe('battle');
-      const firstSpecies = entered.battle?.enemy.speciesId ?? '';
+      const firstSpecies = entered.battle?.enemies[0].speciesId ?? '';
       expect(EARLY_WILD_IDS).toContain(firstSpecies);
       expect(entered.seenSpecies).toContain(firstSpecies);
       observed.add(firstSpecies);
@@ -348,7 +348,7 @@ describe('battle flow', () => {
       for (const node of row1Wild.slice(0, 1)) {
         const next = selectNode(atRow1, node.id).run;
         expect(next.phase).toBe('battle');
-        const species = next.battle?.enemy.speciesId ?? '';
+        const species = next.battle?.enemies[0].speciesId ?? '';
         expect(EARLY_WILD_IDS).toContain(species);
         row1Checked += 1;
       }

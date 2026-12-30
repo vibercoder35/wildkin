@@ -5,6 +5,7 @@ import { ElementIcon } from '../art/ElementIcon';
 import { MonsterArt } from '../art/MonsterArt';
 import { RelicArt } from '../art/RelicArt';
 import { MONSTERS } from '../data/monsters';
+import { RELICS } from '../data/relics';
 import { getCardDef, getMonsterDef, getRelicDef, ELEMENT_INFO } from '../game/rules';
 import {
   BOND_CARD_LEVEL,
@@ -14,6 +15,7 @@ import {
   BOND_THRESHOLDS,
   getBondProgress,
   getEvolvedMonsterName,
+  isBondableSpecies,
 } from '../game/progression';
 import {
   getRequestDef,
@@ -27,6 +29,7 @@ import { CardView } from './CardView';
 import { keywordHelpSuffix } from './KeywordText';
 import { RunHud } from './RunHud';
 import '../styles/followup-pacts-forge.css';
+import '../styles/reward-relic-choice.css';
 
 export interface RewardScreenProps extends RunScreenProps {
   /** Meta bond totals, used to show live bond progress on the reward screen. */
@@ -57,6 +60,11 @@ export function RewardScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
   if (!reward) return null;
 
   const isBoss = reward.nodeType === 'boss';
+  const isGatekeeper = reward.nodeType === 'gatekeeper';
+  const relicChoices = (reward.relicChoices ?? []).filter((id) => Boolean(RELICS[id]));
+  const relicChoicePending = relicChoices.length > 0 && reward.relicChoiceMade === false;
+  const chosenRelicDef =
+    reward.chosenRelicId && RELICS[reward.chosenRelicId] ? getRelicDef(reward.chosenRelicId) : null;
   const caughtDef = reward.caught ? getMonsterDef(reward.caught.speciesId) : null;
   const caughtInfo = caughtDef ? ELEMENT_INFO[caughtDef.element] : null;
   const relic = reward.relicId ? getRelicDef(reward.relicId) : null;
@@ -72,11 +80,11 @@ export function RewardScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
   const acceptedPactDef = pactOffer?.acceptedId ? getPactDef(pactOffer.acceptedId) : null;
 
   /* ---- Visible bond growth and Wildkin requests ---- */
-  const bondLevelUps = run.bondLevelUps ?? [];
+  const bondLevelUps = (run.bondLevelUps ?? []).filter((entry) => isBondableSpecies(entry.speciesId));
   const hasBondTotals = Boolean(meta?.bonds);
   const recentBondEntries = Object.entries(run.recentBondGains ?? {}).flatMap(([speciesId, amount]) => {
     const def = MONSTERS[speciesId];
-    if (!def || amount <= 0) return [];
+    if (!def || !isBondableSpecies(speciesId) || amount <= 0) return [];
     // Prefer live meta totals. If the shell has not supplied meta yet, fall back
     // to the level reached in this run so the level-up still reads correctly.
     let totalPoints: number;
@@ -133,6 +141,16 @@ export function RewardScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
     sfx.play(wasOpen ? 'click' : 'error');
   };
 
+  const handlePickRewardRelic = (relicId: string | null) => {
+    const hadPending = relicChoicePending;
+    const before = run.relics.length;
+    const res = actions.chooseRewardRelic(relicId);
+    const picked = Boolean(
+      res.run && res.run.reward?.relicChoiceMade === true && hadPending && (relicId === null || res.run.relics.length > before),
+    );
+    sfx.play(picked ? (relicId ? 'relic' : 'click') : 'error');
+  };
+
   const handleContinue = () => {
     sfx.play('click');
     actions.leaveReward();
@@ -146,14 +164,26 @@ export function RewardScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
       <main className="sub-content reward-content">
         <header className="sub-hero reward-hero">
           <div>
-            <span className="sub-kicker">{reward.caught ? 'A new bond' : isBoss ? 'The crown is quiet' : 'Battle won'}</span>
-            <h1>{isBoss ? 'The Warden Yields' : reward.caught ? 'Caught in the Act' : 'Spoils of the Wild'}</h1>
+            <span className="sub-kicker">
+              {reward.caught ? 'A new bond' : isBoss ? 'The crown is quiet' : isGatekeeper ? 'The gate stands open' : 'Battle won'}
+            </span>
+            <h1>
+              {isBoss
+                ? 'The Warden Yields'
+                : isGatekeeper
+                  ? 'The Gatekeeper Falls'
+                  : reward.caught
+                    ? 'Caught in the Act'
+                    : 'Spoils of the Wild'}
+            </h1>
             <p>
               {isBoss
-                ? 'Gloomstag lowers its ancient crown. The Verdant Spire takes a long, green breath.'
-                : reward.caught
-                  ? 'Your new ally is already chattering about the road ahead.'
-                  : 'The brush settles. Gather what the Spire left behind and pick a card for the climb.'}
+                ? 'The Grove Warden rests at last. The Verdant Spire takes a long, deep breath.'
+                : isGatekeeper
+                  ? 'The trial is passed. Choose one held item from the gatekeeper’s cache before the road climbs on.'
+                  : reward.caught
+                    ? 'Your new ally is already chattering about the road ahead.'
+                    : 'The brush settles. Gather what the Spire left behind and pick a card for the climb.'}
             </p>
           </div>
           <div className="reward-gold paper" aria-label={`Earned ${reward.gold} gold`}>
@@ -164,6 +194,81 @@ export function RewardScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
             </div>
           </div>
         </header>
+
+        {relicChoices.length > 0 ? (
+          <section
+            className={`reward-relic-choice surface anim-rise ${relicChoicePending ? 'is-open' : 'is-resolved'}`}
+            aria-label="Held item reward"
+            data-relic-choice-state={relicChoicePending ? 'open' : 'resolved'}
+          >
+            <div className="sub-section-head">
+              <div>
+                <span className="label" style={{ color: '#f6c453' }}>
+                  {isGatekeeper ? 'Gatekeeper cache' : 'Warden reward'}
+                </span>
+                <h2>
+                  {relicChoicePending
+                    ? 'Choose a held item'
+                    : reward.chosenRelicId
+                      ? 'Held item claimed'
+                      : 'Held item left behind'}
+                </h2>
+                {relicChoicePending ? (
+                  <p>Pick one held item to keep for the rest of the climb, or leave all three.</p>
+                ) : null}
+              </div>
+              {relicChoicePending ? <span className="chip chip--gold">Pick one</span> : null}
+            </div>
+            {relicChoicePending ? (
+              <>
+                <div className="reward-relic-choice__grid" role="group" aria-label="Held item choices">
+                  {relicChoices.map((relicId) => {
+                    const option = getRelicDef(relicId);
+                    return (
+                      <button
+                        key={relicId}
+                        type="button"
+                        className="reward-relic-choice__card"
+                        data-relic-id={relicId}
+                        onClick={() => handlePickRewardRelic(relicId)}
+                        aria-label={`Take ${option.name}: ${option.description}`}
+                      >
+                        <span className="reward-relic-choice__art" aria-hidden="true">
+                          <RelicArt relicId={relicId} />
+                        </span>
+                        <span className="reward-relic-choice__body">
+                          <strong>{option.name}</strong>
+                          <small>{option.description}</small>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="reward-relic-choice__foot">
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => handlePickRewardRelic(null)}>
+                    Leave all three
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className="reward-relic-choice__done" role="status">
+                {chosenRelicDef ? (
+                  <div className="reward-relic-choice__picked">
+                    <span className="reward-relic-choice__art" aria-hidden="true">
+                      <RelicArt relicId={chosenRelicDef.id} />
+                    </span>
+                    <div>
+                      <strong>{chosenRelicDef.name}</strong>
+                      <p>{chosenRelicDef.description}</p>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="reward-relic-choice__skipped">No held item added. Your pack stays light.</p>
+                )}
+              </div>
+            )}
+          </section>
+        ) : null}
 
         {pactOffer && (offeredPacts.length > 0 || pactOffer.resolved) ? (
           <section
@@ -528,7 +633,9 @@ export function RewardScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
                   );
                 })}
               </div>
-              <p className="reward-swipe-hint">Swipe to see all three cards.</p>
+              {reward.cardChoices.length > 1 ? (
+                <p className="reward-swipe-hint">Swipe to see all {reward.cardChoices.length} cards.</p>
+              ) : null}
             </>
           ) : (
             <div className="reward-choice-done anim-pop">
@@ -562,7 +669,11 @@ export function RewardScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
 
       <div className="sticky-actions-wrap">
         <div className="sticky-actions">
-          {!cardChoiceMade ? (
+          {relicChoicePending ? (
+            <span className="sticky-actions__note sticky-actions__note--relic">
+              Pick a held item above, or leave all three, to continue.
+            </span>
+          ) : !cardChoiceMade ? (
             <>
               <button type="button" className="btn btn-ghost" onClick={handleSkip}>
                 Skip cards

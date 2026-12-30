@@ -14,7 +14,7 @@ interface SavedRun {
   seenSpecies: string[];
   map: unknown;
   battle: {
-    enemy: { speciesId: string };
+    enemies: Array<{ speciesId: string }>;
     hand: unknown[];
   } | null;
 }
@@ -104,7 +104,7 @@ test('title shows new controls, custom seed starts a run, battle progress surviv
   const beforePlay = await readRun(page);
   expect(beforePlay?.battle).toBeTruthy();
   expect(beforePlay!.battle!.hand.length).toBeGreaterThan(0);
-  expect(beforePlay!.seenSpecies).toContain(beforePlay!.battle!.enemy.speciesId);
+  expect(beforePlay!.seenSpecies).toContain(beforePlay!.battle!.enemies[0].speciesId);
 
   // Play one card when possible; otherwise end the turn and wait for the enemy.
   const playable = page.locator('.hand-card.is-playable').first();
@@ -134,7 +134,7 @@ test('title shows new controls, custom seed starts a run, battle progress surviv
   await expect(page.locator('.battle-screen')).toBeVisible();
   await expect(page.locator('.hand-card')).toHaveCount(savedBeforeReload!.battle!.hand.length);
   const afterReload = await readRun(page);
-  expect(afterReload?.battle?.enemy.speciesId).toBe(savedBeforeReload!.battle!.enemy.speciesId);
+  expect(afterReload?.battle?.enemies[0].speciesId).toBe(savedBeforeReload!.battle!.enemies[0].speciesId);
 
   // Return to title, start a second run with the same seed, and confirm the map matches.
   await page.locator('button[aria-label="Open menu"]').click();
@@ -220,8 +220,8 @@ test('daily seed, field guide, and Oath picker work', async ({ page }) => {
   await page.reload();
   await expect(page.locator('.title-screen')).toBeVisible();
 
-  await expect(page.locator('.oath-pick')).toHaveCount(6);
-  await expect(page.locator('.oath-pick.is-locked')).toHaveCount(3);
+  await expect(page.locator('.oath-pick')).toHaveCount(11);
+  await expect(page.locator('.oath-pick.is-locked')).toHaveCount(8);
   await expect(page.locator('.oath-pick:not(.is-locked)')).toHaveCount(3);
   await expect(page.locator('.oath-pick.is-locked').first()).toBeDisabled();
 

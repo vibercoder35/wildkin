@@ -1,0 +1,156 @@
+/* ================================================================== *
+ *  WILDKIN — Reward held-item choice (Warden and gatekeeper rewards)
+ * ================================================================== */
+
+.reward-relic-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: clamp(14px, 2vw, 20px);
+  border-radius: 20px;
+}
+
+.reward-relic-choice .sub-section-head {
+  margin-bottom: 0;
+}
+
+.reward-relic-choice__grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.reward-relic-choice__card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  padding: 11px;
+  border-radius: 16px;
+  border: 1px solid rgba(246, 196, 83, 0.36);
+  background: linear-gradient(160deg, rgba(246, 196, 83, 0.14), rgba(7, 22, 17, 0.5));
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    transform 0.14s ease,
+    border-color 0.14s ease,
+    box-shadow 0.14s ease;
+}
+
+.reward-relic-choice__card:hover,
+.reward-relic-choice__card:focus-visible {
+  transform: translateY(-2px);
+  border-color: rgba(246, 196, 83, 0.8);
+  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.28);
+  outline: none;
+}
+
+.reward-relic-choice__card:focus-visible {
+  box-shadow: 0 0 0 3px rgba(246, 196, 83, 0.45);
+}
+
+.reward-relic-choice__art {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 13px;
+  border: 1px solid rgba(246, 196, 83, 0.34);
+  background: rgba(246, 196, 83, 0.14);
+}
+
+.reward-relic-choice__body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.reward-relic-choice__body strong {
+  font-family: var(--font-display);
+  font-weight: 750;
+  font-size: 0.98rem;
+  line-height: 1.15;
+  color: #fff1d4;
+}
+
+.reward-relic-choice__body small {
+  font-size: 0.74rem;
+  font-weight: 700;
+  line-height: 1.38;
+  color: rgba(245, 234, 208, 0.74);
+}
+
+.reward-relic-choice__foot {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.reward-relic-choice__done {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.reward-relic-choice__picked {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 11px;
+  border-radius: 14px;
+  border: 1px solid rgba(246, 196, 83, 0.34);
+  background: rgba(246, 196, 83, 0.1);
+}
+
+.reward-relic-choice__picked strong {
+  display: block;
+  font-family: var(--font-display);
+  font-weight: 750;
+  font-size: 1rem;
+  color: #fff1d4;
+}
+
+.reward-relic-choice__picked p {
+  margin: 2px 0 0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1.38;
+  color: rgba(245, 234, 208, 0.74);
+}
+
+.reward-relic-choice__skipped {
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.4;
+  color: rgba(245, 234, 208, 0.7);
+}
+
+.sticky-actions__note--relic {
+  white-space: normal;
+  text-align: center;
+  line-height: 1.35;
+}
+
+@media (max-width: 640px) {
+  .reward-relic-choice__grid {
+    grid-template-columns: 1fr;
+  }
+
+  .reward-relic-choice__card {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .reward-relic-choice__foot {
+    justify-content: stretch;
+  }
+
+  .reward-relic-choice__foot .btn {
+    width: 100%;
+  }
+}

@@ -21,6 +21,7 @@ import {
   Search,
   Sparkles,
   Star,
+  Swords,
   Trophy,
   type LucideIcon,
 } from 'lucide-react';
@@ -28,9 +29,10 @@ import { sfx } from '../audio/sound';
 import { ElementIcon } from '../art/ElementIcon';
 import { MonsterArt } from '../art/MonsterArt';
 import { CARDS } from '../data/cards';
-import { BOSS_ID, EARLY_WILD_IDS, ELITE_IDS, LATE_WILD_IDS, MONSTERS, STARTER_IDS } from '../data/monsters';
+import { BOSS_IDS, EARLY_WILD_IDS, ELITE_IDS, LATE_WILD_IDS, MONSTERS, STARTER_IDS } from '../data/monsters';
 import { ALL_RELIC_IDS, FORGED_RELIC_IDS, RELICS } from '../data/relics';
 import { getActiveOathRules, OATH_RULES, oathLabel, oathRoman } from '../game/oath';
+import { getDailyGoal, isDailyGoalMet } from '../game/daily';
 import {
   formatLogOutcome,
   formatRunLogShareText,
@@ -45,6 +47,7 @@ import {
   getBondLevel,
   getBondProgress,
   getEvolvedMonsterName,
+  isBondableSpecies,
 } from '../game/progression';
 import {
   MILESTONES,
@@ -52,7 +55,8 @@ import {
   getMilestoneProgress,
   type MilestoneIcon,
 } from '../game/milestones';
-import { ELEMENT_INFO, getCardStats } from '../game/rules';
+import { getBattleNotes, getBondRoadmap, getWhereToFind } from '../game/fieldGuideInfo';
+import { ELEMENT_INFO, ELEMENT_ORDER, getCardStats } from '../game/rules';
 import { formatSeed, getUtcDateKey } from '../game/seed';
 import type {
   CardDef,
@@ -74,6 +78,7 @@ import { KeywordText } from './KeywordText';
 import { Modal } from './Modal';
 import '../styles/codex-extras.css';
 import '../styles/followup-guide.css';
+import '../styles/field-guide-notes.css';
 
 export interface FieldGuideModalProps {
   meta: MetaState;
@@ -85,7 +90,7 @@ export interface FieldGuideModalProps {
   onSetTitle?: (milestoneId: string | null) => void;
 }
 
-type Tab = 'wildkin' | 'cards' | 'relics' | 'milestones' | 'records';
+type Tab = 'wildkin' | 'bonds' | 'cards' | 'relics' | 'milestones' | 'records';
 
 const MILESTONE_ICONS: Record<MilestoneIcon, LucideIcon> = {
   paw: PawPrint,
@@ -114,15 +119,13 @@ interface SpeciesGroup {
 }
 
 const WILD_IDS = [...EARLY_WILD_IDS, ...LATE_WILD_IDS];
-const EARLY_SET = new Set(EARLY_WILD_IDS);
-const LATE_SET = new Set(LATE_WILD_IDS);
-const ALL_IDS = [...STARTER_IDS, ...EARLY_WILD_IDS, ...LATE_WILD_IDS, ...ELITE_IDS, BOSS_ID].filter((id) => MONSTERS[id]);
+const ALL_IDS = [...STARTER_IDS, ...EARLY_WILD_IDS, ...LATE_WILD_IDS, ...ELITE_IDS, ...BOSS_IDS].filter((id) => MONSTERS[id]);
 
 const GROUPS: SpeciesGroup[] = [
   { key: 'starters', title: 'Starters', caption: 'Partner wildkin', ids: STARTER_IDS },
   { key: 'wild', title: 'Wild wildkin', caption: 'Catch to recruit', ids: WILD_IDS },
   { key: 'elites', title: 'Trainer elites', caption: 'Cannot be caught', ids: ELITE_IDS },
-  { key: 'boss', title: 'Grove Warden', caption: 'Floor 13', ids: [BOSS_ID] },
+  { key: 'boss', title: 'Grove Wardens', caption: 'Floor 13', ids: BOSS_IDS },
 ];
 
 const STATUS_LABEL: Record<SpeciesStatus, string> = {
@@ -176,10 +179,7 @@ const CODEX_FILTERS: Array<{ id: CodexFilter; label: string }> = [
 
 const ELEMENT_FILTERS: Array<{ id: ElementFilter; label: string }> = [
   { id: 'all', label: 'All elements' },
-  { id: 'fire', label: 'Fire' },
-  { id: 'water', label: 'Water' },
-  { id: 'grass', label: 'Grass' },
-  { id: 'electric', label: 'Electric' },
+  ...ELEMENT_ORDER.map((element) => ({ id: element, label: ELEMENT_INFO[element].label })),
   { id: 'none', label: 'Neutral' },
 ];
 
@@ -208,15 +208,6 @@ function statusFor(id: string, seen: Set<string>, caught: Set<string>): SpeciesS
     return 'unknown';
   }
   return seen.has(id) || caught.has(id) ? 'faced' : 'unknown';
-}
-
-function hintFor(id: string): string {
-  if (EARLY_SET.has(id)) return 'Roams floors 1–5';
-  if (LATE_SET.has(id)) return 'Roams floors 6–12';
-  const def = MONSTERS[id];
-  if (def?.role === 'elite') return 'Guards trainer elite nodes on the climb';
-  if (def?.role === 'boss') return 'Waits at the crown on floor 13';
-  return 'Roams the Verdant Spire';
 }
 
 function unknownCopy(id: string): string {
@@ -351,6 +342,7 @@ export function FieldGuideModal({ meta, onClose, onReplay, runs = [], onSetTitle
     for (const id of ALL_IDS) map[id] = statusFor(id, seenSet, caughtSet);
     return map;
   }, [seenSet, caughtSet]);
+  const bondRoadmap = useMemo(() => getBondRoadmap(meta.bonds), [meta.bonds]);
 
   const totalCount = ALL_IDS.length;
   const seenCount = ALL_IDS.filter((id) => statuses[id] !== 'unknown').length;
@@ -361,10 +353,14 @@ export function FieldGuideModal({ meta, onClose, onReplay, runs = [], onSetTitle
   const selectedStatus = selectedDef ? statuses[selectedDef.id] ?? statusFor(selectedDef.id, seenSet, caughtSet) : 'unknown';
   const selectedKnown = selectedStatus !== 'unknown';
   const selectedInfo = selectedDef ? ELEMENT_INFO[selectedDef.element] : ELEMENT_INFO.none;
-  const selectedBond = getBondProgress(meta.bonds?.[selectedDef.id] ?? 0);
+  const selectedBondable = isBondableSpecies(selectedDef.id);
+  const selectedBond = getBondProgress(selectedBondable ? meta.bonds?.[selectedDef.id] ?? 0 : 0);
   const selectedBondPct = selectedBond.maxLevel
     ? 100
     : Math.max(0, Math.min(100, Math.round((selectedBond.current / Math.max(1, selectedBond.next ?? 1)) * 100)));
+  const selectedBattleNotes = getBattleNotes(selectedDef.id);
+  const selectedFindLines = getWhereToFind(selectedDef.id);
+  const selectedIsFoe = selectedDef.role === 'elite' || selectedDef.role === 'boss';
 
   const switchTab = (next: Tab) => {
     if (next !== tab) {
@@ -406,6 +402,13 @@ export function FieldGuideModal({ meta, onClose, onReplay, runs = [], onSetTitle
       sfx.play('select');
       setSelectedRelicId(id);
     }
+    scrollToDetail();
+  };
+
+  const openSpeciesFromBonds = (id: string) => {
+    sfx.play('select');
+    setSelectedId(id);
+    setTab('wildkin');
     scrollToDetail();
   };
 
@@ -510,6 +513,20 @@ export function FieldGuideModal({ meta, onClose, onReplay, runs = [], onSetTitle
             <button
               type="button"
               role="tab"
+              id="fg-tab-bonds"
+              aria-selected={tab === 'bonds'}
+              aria-controls="fg-panel-bonds"
+              className={`fg-tab ${tab === 'bonds' ? 'is-active' : ''}`}
+              onClick={() => switchTab('bonds')}
+            >
+              <Sparkles size={16} aria-hidden="true" /> Bonds
+              <span className="fg-tab__count">
+                {bondRoadmap.bondedCount}/{bondRoadmap.total}
+              </span>
+            </button>
+            <button
+              type="button"
+              role="tab"
               id="fg-tab-cards"
               aria-selected={tab === 'cards'}
               aria-controls="fg-panel-cards"
@@ -571,6 +588,15 @@ export function FieldGuideModal({ meta, onClose, onReplay, runs = [], onSetTitle
                 <Eye size={13} aria-hidden="true" /> Seen <strong>{seenCount}</strong> / {totalCount}
               </span>
             </div>
+          ) : tab === 'bonds' ? (
+            <div className="fg-progress" aria-label="Bond progress">
+              <span className="fg-progress__pill">
+                <Sparkles size={13} aria-hidden="true" /> Bonded or higher <strong>{bondRoadmap.bondedCount}</strong> / {bondRoadmap.total}
+              </span>
+              <span className="fg-progress__pill">
+                <Star size={13} aria-hidden="true" /> Ascended <strong>{bondRoadmap.ascendedCount}</strong> / {bondRoadmap.total}
+              </span>
+            </div>
           ) : tab === 'cards' ? (
             <div className="fg-progress" aria-label="Card codex progress">
               <span className="fg-progress__pill">
@@ -620,6 +646,7 @@ export function FieldGuideModal({ meta, onClose, onReplay, runs = [], onSetTitle
                         const known = status !== 'unknown';
                         const info = ELEMENT_INFO[def.element];
                         const selected = id === selectedDef.id;
+                        const bondLevel = known && isBondableSpecies(id) ? getBondLevel(meta.bonds?.[id] ?? 0) : 0;
                         return (
                           <button
                             key={id}
@@ -632,16 +659,16 @@ export function FieldGuideModal({ meta, onClose, onReplay, runs = [], onSetTitle
                             aria-label={`${known ? def.name : 'Unknown wildkin'}, ${info.label}, ${STATUS_LABEL[status]}`}
                           >
                             <span className="fg-species__art" style={known ? spriteBackground(id) : undefined} aria-hidden="true">
-                              <MonsterArt monsterId={id} evolved={known && getBondLevel(meta.bonds?.[id] ?? 0) >= BOND_EVOLVED_LEVEL} />
+                              <MonsterArt monsterId={id} evolved={bondLevel >= BOND_EVOLVED_LEVEL} />
                             </span>
                             <span className="fg-species__text">
                               <strong>{known ? def.name : '???'}</strong>
                               <span className="fg-species__meta">
                                 <ElementIcon element={def.element} /> {STATUS_LABEL[status]}
                               </span>
-                              {known && getBondLevel(meta.bonds?.[id] ?? 0) > 0 ? (
+                              {bondLevel > 0 ? (
                                 <span className="fg-species__bond">
-                                  <Sparkles size={9} aria-hidden="true" /> Bond Lv {getBondLevel(meta.bonds?.[id] ?? 0)}
+                                  <Sparkles size={9} aria-hidden="true" /> Bond Lv {bondLevel}
                                 </span>
                               ) : null}
                             </span>
@@ -699,50 +726,49 @@ export function FieldGuideModal({ meta, onClose, onReplay, runs = [], onSetTitle
               {selectedKnown ? (
                 <>
                   <p className="fg-detail__flavor">{selectedDef.flavor}</p>
-                  <p className="fg-detail__hint">
-                    <MapPin size={14} aria-hidden="true" /> {hintFor(selectedDef.id)}
-                  </p>
 
-                  <div className="fg-bond" aria-label={`Bond with ${selectedDef.name}`}>
-                    <div className="fg-bond__head">
-                      <span className="label">Bond</span>
-                      <strong>{selectedBond.levelName}</strong>
-                      <span className="fg-bond__pts">
-                        {selectedBond.maxLevel
-                          ? `${selectedBond.points} bond points · max level`
-                          : `${selectedBond.current} / ${selectedBond.next} to next level`}
-                      </span>
+                  {selectedBondable ? (
+                    <div className="fg-bond" aria-label={`Bond with ${selectedDef.name}`}>
+                      <div className="fg-bond__head">
+                        <span className="label">Bond</span>
+                        <strong>{selectedBond.levelName}</strong>
+                        <span className="fg-bond__pts">
+                          {selectedBond.maxLevel
+                            ? `${selectedBond.points} bond points · max level`
+                            : `${selectedBond.current} / ${selectedBond.next} to next level`}
+                        </span>
+                      </div>
+                      <div
+                        className="fg-bond__bar"
+                        role="progressbar"
+                        aria-valuemin={0}
+                        aria-valuemax={selectedBond.maxLevel ? 1 : selectedBond.next ?? 1}
+                        aria-valuenow={selectedBond.maxLevel ? 1 : selectedBond.current}
+                        aria-label={`${selectedDef.name} bond progress`}
+                      >
+                        <span style={{ width: `${selectedBondPct}%` }} />
+                      </div>
+                      <p className="fg-bond__desc">{BOND_LEVEL_DESCRIPTIONS[selectedBond.level]}</p>
+                      <ul className="fg-bond__perks">
+                        <li className={selectedBond.improvedCards ? 'is-met' : ''}>
+                          <span className="fg-bond__perk-mark" aria-hidden="true">
+                            {selectedBond.improvedCards ? <Check size={11} strokeWidth={3.2} /> : <Lock size={10} />}
+                          </span>
+                          <span>
+                            <strong>Improved signature cards</strong> — at Bond Lv {BOND_CARD_LEVEL} ({BOND_THRESHOLDS[BOND_CARD_LEVEL]} points), this species’ signature cards start upgraded.
+                          </span>
+                        </li>
+                        <li className={selectedBond.evolved ? 'is-met' : ''}>
+                          <span className="fg-bond__perk-mark" aria-hidden="true">
+                            {selectedBond.evolved ? <Check size={11} strokeWidth={3.2} /> : <Lock size={10} />}
+                          </span>
+                          <span>
+                            <strong>{getEvolvedMonsterName(selectedDef)}</strong> — at Bond Lv {BOND_EVOLVED_LEVEL} ({BOND_THRESHOLDS[BOND_EVOLVED_LEVEL]} points), unlocks an evolved look.
+                          </span>
+                        </li>
+                      </ul>
                     </div>
-                    <div
-                      className="fg-bond__bar"
-                      role="progressbar"
-                      aria-valuemin={0}
-                      aria-valuemax={selectedBond.maxLevel ? 1 : selectedBond.next ?? 1}
-                      aria-valuenow={selectedBond.maxLevel ? 1 : selectedBond.current}
-                      aria-label={`${selectedDef.name} bond progress`}
-                    >
-                      <span style={{ width: `${selectedBondPct}%` }} />
-                    </div>
-                    <p className="fg-bond__desc">{BOND_LEVEL_DESCRIPTIONS[selectedBond.level]}</p>
-                    <ul className="fg-bond__perks">
-                      <li className={selectedBond.improvedCards ? 'is-met' : ''}>
-                        <span className="fg-bond__perk-mark" aria-hidden="true">
-                          {selectedBond.improvedCards ? <Check size={11} strokeWidth={3.2} /> : <Lock size={10} />}
-                        </span>
-                        <span>
-                          <strong>Improved signature cards</strong> — at Bond Lv {BOND_CARD_LEVEL} ({BOND_THRESHOLDS[BOND_CARD_LEVEL]} points), this species’ signature cards start upgraded.
-                        </span>
-                      </li>
-                      <li className={selectedBond.evolved ? 'is-met' : ''}>
-                        <span className="fg-bond__perk-mark" aria-hidden="true">
-                          {selectedBond.evolved ? <Check size={11} strokeWidth={3.2} /> : <Lock size={10} />}
-                        </span>
-                        <span>
-                          <strong>{getEvolvedMonsterName(selectedDef)}</strong> — at Bond Lv {BOND_EVOLVED_LEVEL} ({BOND_THRESHOLDS[BOND_EVOLVED_LEVEL]} points), unlocks an evolved look.
-                        </span>
-                      </li>
-                    </ul>
-                  </div>
+                  ) : null}
 
                   {selectedDef.signatureCards.length > 0 ? (
                     <div className="fg-detail__cards">
@@ -769,20 +795,195 @@ export function FieldGuideModal({ meta, onClose, onReplay, runs = [], onSetTitle
                   ) : (
                     <p className="fg-detail__note fg-detail__note--block">
                       {selectedDef.role === 'boss'
-                        ? 'The Warden of the Verdant Crown cannot be caught.'
-                        : 'Trainer partners and the Warden cannot be caught.'}
+                        ? 'Grove Wardens cannot be caught.'
+                        : 'Trainer partners and Grove Wardens cannot be caught.'}
                     </p>
                   )}
                 </>
               ) : (
                 <>
                   <p className="fg-detail__flavor fg-detail__flavor--unknown">{unknownCopy(selectedDef.id)}</p>
-                  <p className="fg-detail__hint">
-                    <MapPin size={14} aria-hidden="true" /> {hintFor(selectedDef.id)}
-                  </p>
                 </>
               )}
+
+              {selectedFindLines.length > 0 ? (
+                <section className="fg-find" aria-label="Where to find">
+                  <h4 className="fg-info-title fg-info-title--small">
+                    <MapPin size={13} aria-hidden="true" /> Where to find
+                  </h4>
+                  <ul className="fg-find__list">
+                    {selectedFindLines.map((line) => (
+                      <li key={line}>{line}</li>
+                    ))}
+                  </ul>
+                </section>
+              ) : null}
+
+              {selectedIsFoe ? (
+                selectedKnown && selectedBattleNotes ? (
+                  <section className="fg-notes" aria-label="Battle notes">
+                    <h4 className="fg-info-title">
+                      <Swords size={14} aria-hidden="true" /> Battle notes
+                    </h4>
+                    <div className="fg-notes__trait">
+                      <span className="label">Battle habit</span>
+                      <strong>{selectedBattleNotes.trait.name}</strong>
+                      <p>{selectedBattleNotes.trait.description}</p>
+                    </div>
+                    <dl className="fg-notes__matchups">
+                      <div>
+                        <dt>Weak to</dt>
+                        <dd>
+                          {selectedBattleNotes.weakTo.map((element) => {
+                            const elementInfo = ELEMENT_INFO[element];
+                            return (
+                              <span
+                                key={element}
+                                className="fg-el fg-el--sm"
+                                style={{ background: elementInfo.soft, borderColor: elementInfo.color }}
+                              >
+                                <ElementIcon element={element} /> {elementInfo.label}
+                              </span>
+                            );
+                          })}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Strong against</dt>
+                        <dd>
+                          {selectedBattleNotes.strongAgainst.map((element) => {
+                            const elementInfo = ELEMENT_INFO[element];
+                            return (
+                              <span
+                                key={element}
+                                className="fg-el fg-el--sm"
+                                style={{ background: elementInfo.soft, borderColor: elementInfo.color }}
+                              >
+                                <ElementIcon element={element} /> {elementInfo.label}
+                              </span>
+                            );
+                          })}
+                        </dd>
+                      </div>
+                    </dl>
+                    <div className="fg-notes__moves-head">
+                      <span className="label">Moves</span>
+                      <span className="fg-notes__scale">Base values. Numbers rise on higher floors and Summit legs.</span>
+                    </div>
+                    <ol className="fg-notes__moves">
+                      {selectedBattleNotes.moves.map((move) => (
+                        <li key={move.id}>
+                          <div className="fg-notes__move-top">
+                            <strong>{move.name}</strong>
+                            <span>{move.summary}</span>
+                          </div>
+                          {move.description ? <p>{move.description}</p> : null}
+                        </li>
+                      ))}
+                    </ol>
+                    {selectedBattleNotes.enrageLine ? (
+                      <p className="fg-notes__enrage">
+                        <Flame size={12} aria-hidden="true" /> {selectedBattleNotes.enrageLine}
+                      </p>
+                    ) : null}
+                    {selectedBattleNotes.summitNote ? (
+                      <p className="fg-notes__extra">{selectedBattleNotes.summitNote}</p>
+                    ) : null}
+                  </section>
+                ) : (
+                  <section className="fg-notes fg-notes--locked" aria-label="Battle notes">
+                    <h4 className="fg-info-title fg-info-title--small">
+                      <Lock size={12} aria-hidden="true" /> Battle notes
+                    </h4>
+                    <p>Face this wildkin in battle to unlock its battle notes.</p>
+                  </section>
+                )
+              ) : null}
             </aside>
+          </div>
+        ) : tab === 'bonds' ? (
+          <div className="fg-bonds" id="fg-panel-bonds" role="tabpanel" aria-labelledby="fg-tab-bonds">
+            <section className="fg-bonds__summary paper" aria-label="Bond overview">
+              <div className="fg-record-head">
+                <span className="fg-record-icon" aria-hidden="true">
+                  <Sparkles size={18} />
+                </span>
+                <div>
+                  <h3>Bond overview</h3>
+                  <p>
+                    Every catchable wildkin earns bond points. Bond Lv 2 (Bonded) starts its signature cards upgraded in future
+                    runs; for starters it also unlocks the alternate deck. Bond Lv 3 (Ascended) unlocks its evolved look.
+                  </p>
+                </div>
+              </div>
+              <p className="fg-bonds__note">
+                Bond grows when your party plays signature cards, wins battles, completes Wildkin requests and rests at Wildkin
+                Nests. Trainer elites and Grove Wardens cannot be caught, so they have no bond.
+              </p>
+            </section>
+            {[
+              { key: 'starters', title: 'Starters', caption: 'Bonded also unlocks the alternate deck', rows: bondRoadmap.starters },
+              { key: 'wild', title: 'Wild wildkin', caption: 'Catch to recruit', rows: bondRoadmap.wilds },
+            ].map((group) => (
+              <section className="fg-bonds__group" key={group.key} aria-label={group.title}>
+                <h3 className="fg-group__title">
+                  {group.title} <span>{group.caption}</span>
+                </h3>
+                <div className="fg-bond-list">
+                  {group.rows.map((row) => {
+                    const known = statuses[row.speciesId] !== 'unknown';
+                    const info = ELEMENT_INFO[row.species.element];
+                    const pct = row.progress.maxLevel
+                      ? 100
+                      : Math.max(0, Math.min(100, Math.round((row.progress.current / Math.max(1, row.progress.next ?? 1)) * 100)));
+                    const levelText = `Bond Lv ${row.progress.level} · ${row.progress.levelName}`;
+                    return (
+                      <button
+                        key={row.speciesId}
+                        type="button"
+                        className={`fg-bond-row ${known ? '' : 'is-unknown'}`}
+                        data-bond-species={row.speciesId}
+                        data-bond-level={row.progress.level}
+                        data-known={known ? 'true' : 'false'}
+                        aria-label={`${known ? row.species.name : 'Unknown wildkin'}, ${levelText}. ${row.nextUnlock} Open ${known ? row.species.name : 'this entry'}.`}
+                        onClick={() => openSpeciesFromBonds(row.speciesId)}
+                      >
+                        <span
+                          className="fg-bond-row__art"
+                          style={known ? spriteBackground(row.speciesId) : undefined}
+                          aria-hidden="true"
+                        >
+                          <MonsterArt
+                            monsterId={row.speciesId}
+                            className={known ? undefined : 'fg-silhouette'}
+                            evolved={known && row.progress.evolved}
+                          />
+                        </span>
+                        <span className="fg-bond-row__body">
+                          <span className="fg-bond-row__top">
+                            <strong>{known ? row.species.name : '???'}</strong>
+                            {known ? (
+                              <span className="fg-bond-row__el" style={{ background: info.soft, borderColor: info.color }}>
+                                <ElementIcon element={row.species.element} /> {info.label}
+                              </span>
+                            ) : (
+                              <span className="fg-bond-row__el fg-bond-row__el--unknown">
+                                <Lock size={10} aria-hidden="true" /> Unmet
+                              </span>
+                            )}
+                            <span className="fg-bond-row__level">{levelText}</span>
+                          </span>
+                          <span className="fg-bond-row__bar" aria-hidden="true">
+                            <span style={{ width: `${pct}%` }} />
+                          </span>
+                          <span className="fg-bond-row__next">{row.nextUnlock}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            ))}
           </div>
         ) : tab === 'records' ? (
           <div className="fg-records" id="fg-panel-records" role="tabpanel" aria-labelledby="fg-tab-records">
@@ -838,7 +1039,7 @@ export function FieldGuideModal({ meta, onClose, onReplay, runs = [], onSetTitle
                   <p>
                     {unlockedOath > 0
                       ? `${oathLabel(unlockedOath)} unlocked. Pick a rank on the title screen before a new climb. Each rank adds one rule.`
-                      : 'No Oath ranks unlocked yet. Defeat Gloomstag to unlock the first rank.'}
+                      : 'No Oath ranks unlocked yet. Defeat a Grove Warden to unlock the first rank.'}
                   </p>
                 </div>
               </div>
@@ -966,7 +1167,7 @@ export function FieldGuideModal({ meta, onClose, onReplay, runs = [], onSetTitle
                           <span className="fg-starter__meta">Locked</span>
                         </div>
                       </div>
-                      <p className="fg-starter__lock">Defeat Gloomstag to unlock this starter.</p>
+                      <p className="fg-starter__lock">Defeat a Grove Warden to unlock this starter.</p>
                     </article>
                   ),
                 )}
@@ -1122,6 +1323,10 @@ export function FieldGuideModal({ meta, onClose, onReplay, runs = [], onSetTitle
                   <p>Streaks, the last 14 UTC days, and your recent daily climbs. Every player gets the same seed each UTC day.</p>
                 </div>
               </div>
+              <p className="fg-record-note" data-daily-goal>
+                Today's Daily goal: <strong>{getDailyGoal(todayKey).label}</strong> —{' '}
+                {isDailyGoalMet(dailyResults[todayKey], todayKey) ? 'met' : 'not met yet'}.
+              </p>
               <div className="fg-daily-summary" aria-label="Daily Spire streak summary">
                 <div>
                   <Flame size={14} aria-hidden="true" />

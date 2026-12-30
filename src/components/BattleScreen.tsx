@@ -42,9 +42,12 @@ import {
   getCaptureThresholdHp,
   getEnemyIntent,
   getMonsterDef,
+  getTargetEnemy,
   getUpcomingEnemyIntents,
 } from '../game/rules';
-import { getCardDef, getCardStats } from '../game/rules';
+import { getCardDef, getCardStats, getEffectiveCardCost } from '../game/rules';
+import { getFoeTrait } from '../game/foeTraits';
+import { oathWardenEnrageThreshold } from '../game/oath';
 import { getRequestDef, getRequestOwnerName, getRequestProgressText } from '../game/requests';
 import type { GameActions, GameResult } from '../game/useGame';
 import type { CardInstance, CombatEvent, GameSettings, MonsterInstance, RunState } from '../game/types';
@@ -108,9 +111,11 @@ function unplayableReason(run: RunState, inst: CardInstance): string {
   if (!b) return 'No battle in progress.';
   const def = getCardDef(inst.cardId);
   const stats = getCardStats(def, inst.upgraded, inst.upgradePath);
-  if (stats.cost > b.energy) return `Needs ${stats.cost} Energy — you have ${b.energy}.`;
+  const cost = getEffectiveCardCost(run, b, def, inst.upgraded, inst.upgradePath);
+  if (cost > b.energy) return `Needs ${cost} Energy — you have ${b.energy}.`;
   if (stats.effects.capture) {
-    if (b.enemy.kind !== 'wild') return 'Trainer partners and wardens cannot be caught.';
+    const target = getTargetEnemy(b);
+    if (target.kind !== 'wild') return 'Trainer partners and wardens cannot be caught.';
     return 'Too healthy — weaken it below 30% HP first.';
   }
   return 'Cannot play this right now.';
@@ -142,7 +147,11 @@ function CardResultPreview({ preview }: { preview: CardPlayPreview }) {
   const hasDamage = preview.totalDamage !== undefined;
   const statusOnly = !hasDamage && !preview.block && preview.heal === undefined && preview.capture === undefined;
   const bonusMods = preview.statusBonuses.filter(
-    (mod) => mod !== 'Super effective ×1.5' && mod !== 'Resisted ×0.75',
+    (mod) =>
+      mod !== 'Super effective ×1.5' &&
+      mod !== 'Resisted ×0.75' &&
+      mod !== 'Same type ×1.25' &&
+      mod !== 'Off type ×0.8',
   );
 
   return (
@@ -156,12 +165,25 @@ function CardResultPreview({ preview }: { preview: CardPlayPreview }) {
         {preview.lethal && hasDamage ? <span className="dock-pv dock-pv--lethal">Lethal</span> : null}
         {preview.effectiveness === 'super' ? <span className="dock-pv dock-pv--super">Super effective ×1.5</span> : null}
         {preview.effectiveness === 'resisted' ? <span className="dock-pv dock-pv--resisted">Resisted ×0.75</span> : null}
+        {preview.typeMatch === 'same' ? <span className="dock-pv dock-pv--same">Same type ×1.25</span> : null}
+        {preview.typeMatch === 'off' ? <span className="dock-pv dock-pv--off">Off type ×0.8</span> : null}
         {hasDamage ? (
           <span className="dock-pv dock-pv--damage">
             {preview.hits && preview.hits > 1
               ? `${preview.damagePerHit} × ${preview.hits} = ${preview.totalDamage} dmg`
               : `${preview.totalDamage} dmg`}
             {preview.blocked ? ` · ${preview.hpDamage} HP after Block` : ''}
+          </span>
+        ) : null}
+        {preview.allEnemies && preview.aoeTargets && preview.aoeTargets.length > 1 ? (
+          <span className="dock-pv dock-pv--damage">Hits {preview.aoeTargets.length} enemies</span>
+        ) : null}
+        {preview.detonateDamage ? (
+          <span className="dock-pv dock-pv--damage">Detonate +{preview.detonateDamage} dmg</span>
+        ) : null}
+        {preview.doubledStatus ? (
+          <span className="dock-pv dock-pv--debuff">
+            Double {preview.doubledStatus.status}: {preview.doubledStatus.from} → {preview.doubledStatus.to}
           </span>
         ) : null}
         {preview.block ? (
@@ -232,6 +254,7 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
   const [scoutOpen, setScoutOpen] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
+  const [traitOpen, setTraitOpen] = useState(false);
   const localModalOpen = pileOpen !== null || scoutOpen || keysOpen || logOpen;
 
   const timersRef = useRef<number[]>([]);
@@ -473,15 +496,19 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
   }, [phase, turn, modalOpen, localModalOpen, processEvents, enemyTurnDelay]);
 
   const activeMonster = getActiveMonster(run);
-  const enemyDef = battle ? getMonsterDef(battle.enemy.speciesId) : null;
+  const enemyDef = battle ? getMonsterDef(getTargetEnemy(battle).speciesId) : null;
 
   const fanStyle = useMemo(() => {
     const n = battle?.hand.length ?? 0;
     const compact = vw < 700 || vh < 560;
+    // Portrait phones cap the hand width. Short heights (the same max-height: 860px
+    // range as the compact portrait CSS) also cap the card size so the hand fan
+    // leaves room for the enemy intent stack and player row.
+    const heightCap = vh <= 860 ? vh * 0.145 : 124;
     const cardW = vh < 560
       ? Math.max(76, Math.min(92, Math.round(vh * 0.225)))
       : compact
-        ? Math.max(98, Math.min(124, Math.round(vw * 0.3)))
+        ? Math.max(90, Math.min(124, Math.round(Math.min(vw * 0.3, heightCap))))
         : vh < 660
           ? 128
           : vw < 1020
@@ -510,6 +537,14 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
     }
   }, [battle, selectedUid]);
 
+  /* ---- Close the habit rule when a different enemy appears ---- */
+  const enemySpeciesKey = battle
+    ? `${getTargetEnemy(battle).speciesId}:${getTargetEnemy(battle).extraTraitSpeciesId ?? ''}`
+    : undefined;
+  useEffect(() => {
+    setTraitOpen(false);
+  }, [enemySpeciesKey]);
+
   /* ---- K or ? closes the keys legend while it is open ---- */
   useEffect(() => {
     if (!keysOpen) return;
@@ -525,8 +560,17 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
 
   if (!battle || !activeMonster || !enemyDef) return null;
 
-  const enemy = battle.enemy;
+  const enemy = getTargetEnemy(battle);
+  const isPack = battle.enemies.length > 1;
   const enemyInfo = ELEMENT_INFO[enemyDef.element];
+  // Habits on the focused enemy: its own habit plus any second habit (Oath X), without duplicates.
+  const enemyTraits = [getFoeTrait(enemy.speciesId), getFoeTrait(enemy.extraTraitSpeciesId)].filter(
+    (trait, index, list): trait is NonNullable<typeof trait> =>
+      Boolean(trait) && list.findIndex((other) => other?.name === trait?.name) === index,
+  );
+  const enemyTrait = enemyTraits[0] ?? null;
+  const enrageThreshold = oathWardenEnrageThreshold(run.oath ?? 0);
+  const enragePct = Math.round(enrageThreshold * 100);
   const activeDef = getMonsterDef(activeMonster.speciesId);
   const activeInfo = ELEMENT_INFO[activeDef.element];
   const activeStatus = battle.partyStatus[activeMonster.uid] ?? emptyStatus();
@@ -536,12 +580,20 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
   const isPlayerTurn = battle.phase === 'player';
   const catchable = canCaptureEnemy(enemy);
   const captureIndex = isPlayerTurn ? findCaptureCardIndex(run) : -1;
+  const captureCard = captureIndex >= 0 ? battle.hand[captureIndex] : null;
+  const captureCost = captureCard
+    ? getEffectiveCardCost(run, battle, getCardDef(captureCard.cardId), captureCard.upgraded, captureCard.upgradePath)
+    : 1;
   const thresholdHp = getCaptureThresholdHp(enemy.maxHp);
   const selectedIndex = selectedUid ? battle.hand.findIndex((c) => c.uid === selectedUid) : -1;
   const selectedInst = selectedIndex >= 0 ? battle.hand[selectedIndex] : null;
   const selectedDef = selectedInst ? getCardDef(selectedInst.cardId) : null;
   const selectedStats =
     selectedInst && selectedDef ? getCardStats(selectedDef, selectedInst.upgraded, selectedInst.upgradePath) : null;
+  const selectedCost =
+    selectedInst && selectedDef
+      ? getEffectiveCardCost(run, battle, selectedDef, selectedInst.upgraded, selectedInst.upgradePath)
+      : null;
   const selectedPlayable = selectedIndex >= 0 ? canPlayCardInstance(run, battle.hand[selectedIndex]) : false;
   const selectedReason = selectedInst && !selectedPlayable ? unplayableReason(run, selectedInst) : '';
   const selectedTips = selectedStats ? keywordTipsIn(selectedStats.text).slice(0, 2) : [];
@@ -561,10 +613,13 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
       : enemy.kind === 'boss'
         ? [
             {
-              percent: 50,
-              label: 'Enrage 50% · +2 Strength',
+              percent: enragePct,
+              label: `Enrage ${enragePct}% · +2 Strength`,
               tone: 'enrage',
-              description: 'At 50% HP or less the Warden enrages once and gains +2 Strength.',
+              description:
+                enemyTraits.length > 0
+                  ? `At ${enragePct}% HP or less the Warden enrages once and gains +2 Strength. ${enemyTraits.length > 1 ? 'Habits' : 'Habit'}: ${enemyTraits.map((trait) => `${trait.name} — ${trait.short}`).join('; ')}`
+                  : `At ${enragePct}% HP or less the Warden enrages once and gains +2 Strength.`,
             },
           ]
         : [];
@@ -633,14 +688,15 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
   const handleCatch = () => {
     const current = battleRef.current;
     if (!current || current.phase !== 'player') return;
-    if (current.enemy.kind !== 'wild') {
+    const catchTarget = getTargetEnemy(current);
+    if (catchTarget.kind !== 'wild') {
       sfx.play('error');
       showHint('Trainer partners and wardens cannot be caught.');
       return;
     }
-    if (!canCaptureEnemy(current.enemy)) {
+    if (!canCaptureEnemy(catchTarget)) {
       sfx.play('error');
-      showHint(`Too healthy — weaken it to ${getCaptureThresholdHp(current.enemy.maxHp)} HP or less first.`);
+      showHint(`Too healthy — weaken it to ${getCaptureThresholdHp(catchTarget.maxHp)} HP or less first.`);
       return;
     }
     const idx = findCaptureCardIndex({ ...run, battle: current });
@@ -680,7 +736,7 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
   const openScout = () => {
     const current = battleRef.current;
     if (!current) return;
-    if (current.enemy.kind !== 'wild') {
+    if (getTargetEnemy(current).kind !== 'wild') {
       sfx.play('error');
       showHint('Scout works only on wild wildkin.');
       return;
@@ -844,7 +900,55 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
       />
 
       {/* Enemy zone */}
-      <section className="battle-enemy" aria-label={`Enemy: ${enemyDef.name}`}>
+      <section className={`battle-enemy ${isPack ? 'has-pack' : ''}`} aria-label={`Enemy: ${enemyDef.name}`}>
+        {isPack ? (
+          <div className="enemy-pack" role="group" aria-label="Enemies — tap one to target it">
+            {battle.enemies.map((slotEnemy, index) => {
+              const slotDef = getMonsterDef(slotEnemy.speciesId);
+              const slotInfo = ELEMENT_INFO[slotDef.element];
+              const dead = slotEnemy.hp <= 0;
+              const isTarget = !dead && index === battle.targetIndex;
+              const slotIntent = dead ? null : getEnemyIntent(slotEnemy, activeDef, activeStatus);
+              return (
+                <button
+                  key={`${slotEnemy.speciesId}-${index}`}
+                  type="button"
+                  className={`enemy-pack__slot ${isTarget ? 'is-target' : ''} ${dead ? 'is-defeated' : ''}`}
+                  style={{ '--slot-el': slotInfo.color } as CSSProperties}
+                  onClick={() => {
+                    if (dead || !isPlayerTurn || isTarget) return;
+                    sfx.play('select');
+                    actionsRef.current.setTarget(index);
+                  }}
+                  disabled={dead || !isPlayerTurn}
+                  aria-pressed={isTarget}
+                  aria-label={
+                    dead
+                      ? `${slotDef.name}, defeated`
+                      : `${slotDef.name}, ${slotEnemy.hp} of ${slotEnemy.maxHp} HP${isTarget ? ', targeted' : ', tap to target'}. Next move: ${slotIntent?.text ?? ''}`
+                  }
+                >
+                  <span className="enemy-pack__art" aria-hidden="true">
+                    <MonsterArt monsterId={slotDef.id} />
+                  </span>
+                  <span className="enemy-pack__body">
+                    <span className="enemy-pack__name">
+                      {slotDef.name}
+                      {isTarget ? <span className="enemy-pack__tag">Target</span> : null}
+                    </span>
+                    <span className="enemy-pack__hp">{dead ? 'Defeated' : `${slotEnemy.hp} / ${slotEnemy.maxHp} HP`}</span>
+                    {slotIntent ? (
+                      <span className="enemy-pack__intent">
+                        <ElementIcon element={slotIntent.element} />
+                        {slotIntent.text}
+                      </span>
+                    ) : null}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
         <div className="enemy-info">
           <div className="enemy-name-row">
             <span className="enemy-kind">{kindLabel}</span>
@@ -856,6 +960,24 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
           </div>
           <HpBar value={enemy.hp} max={enemy.maxHp} enemy marks={enemyHpMarks} />
           <div className="enemy-subrow">
+            {enemyTraits.map((trait, index) => (
+              <button
+                key={trait.name}
+                type="button"
+                className={`enemy-trait ${index > 0 ? 'enemy-trait--extra' : ''} ${traitOpen ? 'is-open' : ''}`}
+                title={trait.description}
+                aria-label={`Habit — ${trait.name}: ${trait.description}`}
+                aria-expanded={traitOpen}
+                onClick={() => {
+                  sfx.play('click');
+                  setTraitOpen((open) => !open);
+                }}
+              >
+                <Sparkles size={12} strokeWidth={2.6} aria-hidden="true" />
+                <strong>{trait.name}</strong>
+                <span className="enemy-trait__short">{trait.short}</span>
+              </button>
+            ))}
             <StatusChips status={enemy} />
             {enemy.kind === 'wild' ? (
               <div className="enemy-subrow__actions">
@@ -882,7 +1004,7 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
                     }
                   >
                     <Sparkles size={16} strokeWidth={2.6} aria-hidden="true" />
-                    {captureIndex >= 0 && isPlayerTurn ? 'Catch · 1 Energy' : 'Needs Capture Orb in hand'}
+                    {captureIndex >= 0 && isPlayerTurn ? `Catch · ${captureCost} Energy` : 'Needs Capture Orb in hand'}
                   </button>
                 ) : (
                   <span className="catch-note">
@@ -892,6 +1014,16 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
               </div>
             ) : null}
           </div>
+          {enemyTraits.length > 0 && traitOpen ? (
+            <p className="enemy-trait-detail" role="note">
+              {enemyTraits.map((trait, index) => (
+                <span key={trait.name}>
+                  {index > 0 ? ' ' : null}
+                  <strong>{trait.name}:</strong> {trait.description}
+                </span>
+              ))}
+            </p>
+          ) : null}
         </div>
 
         <div className="enemy-intent-wrap" data-tutorial="intent">
@@ -993,7 +1125,7 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
           <div className="enemy-turn-veil" aria-live="polite">
             <span className="enemy-turn-kicker">Enemy turn</span>
             <strong>
-              {enemyDef.name} uses {intent.moveName}
+              {isPack ? 'Enemies act…' : `${enemyDef.name} uses ${intent.moveName}`}
             </strong>
           </div>
         ) : null}
@@ -1129,7 +1261,7 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
                 <>
                   <div className="dock-title">
                     <strong>{selectedStats.name}</strong>
-                    <span className="dock-cost">{selectedStats.cost} Energy</span>
+                    <span className="dock-cost">{selectedCost ?? selectedStats.cost} Energy</span>
                     {!selectedPlayable ? <span className="dock-reason">{selectedReason}</span> : null}
                   </div>
                   <p className="dock-text">
@@ -1231,6 +1363,7 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
                 battle.hand.map((inst, idx) => {
                   const def = getCardDef(inst.cardId);
                   const stats = getCardStats(def, inst.upgraded, inst.upgradePath);
+                  const cost = getEffectiveCardCost(run, battle, def, inst.upgraded, inst.upgradePath);
                   const isSelected = inst.uid === selectedUid;
                   const playable = isPlayerTurn && canPlayCardInstance(run, inst);
                   const isCapture = Boolean(stats.effects.capture);
@@ -1255,7 +1388,7 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
                         } as CSSProperties
                       }
                       onClick={() => handleCardClick(idx)}
-                      aria-label={`${stats.name}, costs ${stats.cost} Energy. ${stats.text}${keywordHelpSuffix(stats.text)}${playable ? '' : ` (${unplayableReason(run, inst)})`}`}
+                      aria-label={`${stats.name}, costs ${cost} Energy. ${stats.text}${keywordHelpSuffix(stats.text)}${playable ? '' : ` (${unplayableReason(run, inst)})`}`}
                       aria-pressed={isSelected}
                       disabled={!isPlayerTurn}
                     >
@@ -1263,6 +1396,7 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
                         cardId={inst.cardId}
                         upgraded={inst.upgraded}
                         upgradePath={inst.upgradePath}
+                        cost={cost}
                         playable={playable}
                         catchReady={catchReady}
                         keywordsInButton

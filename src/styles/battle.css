@@ -1987,6 +1987,18 @@ button.exhaust-chip:hover {
   color: #dbe5df;
 }
 
+.dock-pv--same {
+  border-color: rgba(143, 220, 125, 0.55);
+  background: rgba(123, 198, 93, 0.18);
+  color: #d8f5c9;
+}
+
+.dock-pv--off {
+  border-color: rgba(224, 170, 110, 0.5);
+  background: rgba(196, 138, 78, 0.16);
+  color: #ffe0bd;
+}
+
 .dock-pv--lethal {
   border-color: #ffcf6b;
   background: linear-gradient(180deg, #ffe38f, #f5a43d);

@@ -71,7 +71,7 @@ function makeBurnBattleRun(): RunState {
   const entered = selectNode(start, 'n-0-0');
   const run = structuredClone(entered.run);
   if (!run.battle) throw new Error('Expected a battle after entering the first wild node');
-  run.battle.enemy.burn = 2;
+  run.battle.enemies[0].burn = 2;
   return run;
 }
 

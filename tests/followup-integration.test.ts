@@ -5,6 +5,7 @@ import { getUpgradeVariants } from '../src/game/cardUpgrades';
 import { getLandmarkChoices } from '../src/game/landmarks';
 import { getAvailableNodes } from '../src/game/map';
 import { PACT_IDS, getPactDef } from '../src/game/pacts';
+import { isBondableSpecies } from '../src/game/progression';
 import { getCardDef, getCardStats } from '../src/game/rules';
 import {
   acceptPact,
@@ -58,15 +59,23 @@ function enterNode(run: RunState, type: NodeType, row: number): { run: RunState;
   return { run: selectNode(run, nodeId).run, nodeId };
 }
 
-function strikeWinningBlow(run: RunState): RunState {
+function strikeWinningBlowWithEvents(run: RunState) {
   const battle = run.battle;
   if (!battle) throw new Error('Expected a battle');
   battle.phase = 'player';
-  battle.enemy.hp = 1;
-  battle.enemy.block = 0;
+  // Defeat any packmates so the single finishing blow ends the whole battle.
+  battle.enemies.forEach((enemy, index) => {
+    enemy.hp = index === 0 ? 1 : 0;
+    enemy.block = 0;
+  });
+  battle.targetIndex = 0;
   battle.energy = 3;
   battle.hand = [{ uid: 'test-lethal', cardId: 'ember_pounce', upgraded: false }];
-  const result = playCardAction(run, 0).run;
+  return playCardAction(run, 0);
+}
+
+function strikeWinningBlow(run: RunState): RunState {
+  const result = strikeWinningBlowWithEvents(run).run;
   expect(result.battle?.phase).toBe('won');
   return result;
 }
@@ -129,6 +138,21 @@ describe('victory screen flow', () => {
     const picked = chooseRewardCard(reward, reward.reward!.cardChoices[0] ?? null).run;
     expect(picked.reward?.cardChoiceMade).toBe(true);
     expect(leaveReward(picked).run.phase).toBe('map');
+  });
+
+  it('gives no bond for defeating an elite or Grove Warden', () => {
+    for (const [type, row] of [
+      ['elite', 5],
+      ['boss', 12],
+    ] as const) {
+      const entered = enterNode(createRun('emberkit', { seed: 321 }), type, row).run;
+      expect(entered.phase).toBe('battle');
+      const enemyId = entered.battle?.enemies[0].speciesId ?? '';
+      expect(isBondableSpecies(enemyId)).toBe(false);
+      const res = strikeWinningBlowWithEvents(entered);
+      expect(res.run.phase).toBe('victory');
+      expect(res.events.some((event) => event.type === 'bond' && event.speciesId === enemyId)).toBe(false);
+    }
   });
 });
 
@@ -223,9 +247,9 @@ describe('Spire Pact run integration', () => {
     const pactRun = createRun('emberkit', { seed: 555 });
     pactRun.pacts = ['iron_toll', 'brass_skies'];
     const pactBattle = selectNode(pactRun, baseNode.id).run.battle!;
-    expect(pactBattle.enemy.strength).toBe(baseBattle.enemy.strength + 1);
-    expect(pactBattle.enemy.maxHp).toBeGreaterThan(baseBattle.enemy.maxHp);
-    expect(Math.abs(pactBattle.enemy.maxHp - Math.round(baseBattle.enemy.maxHp * 1.15))).toBeLessThanOrEqual(1);
+    expect(pactBattle.enemies[0].strength).toBe(baseBattle.enemies[0].strength + 1);
+    expect(pactBattle.enemies[0].maxHp).toBeGreaterThan(baseBattle.enemies[0].maxHp);
+    expect(Math.abs(pactBattle.enemies[0].maxHp - Math.round(baseBattle.enemies[0].maxHp * 1.15))).toBeLessThanOrEqual(1);
 
     // Rest heal penalty.
     const restRun = createRun('emberkit', { seed: 555 });

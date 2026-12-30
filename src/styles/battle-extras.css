@@ -415,3 +415,514 @@
     padding: 6px 8px;
   }
 }
+
+/* ================================================================== *
+ *  Compact portrait battle layout (short phones)
+ *  The battle grid has a fixed height. On short portrait screens, tighten
+ *  the HUD, enemy intent stack, player row, selection bar and hand fan so
+ *  the incoming damage pill stays inside the enemy zone above the player.
+ * ================================================================== */
+
+@media (max-width: 899px) and (orientation: portrait) and (min-height: 561px) and (max-height: 860px) {
+  .battle-screen > .run-hud {
+    padding-top: max(0.2rem, var(--safe-top));
+    padding-bottom: 0.2rem;
+    gap: 0.3rem;
+  }
+  .run-hud .icon-btn {
+    width: 34px;
+    height: 34px;
+  }
+
+  .battle-enemy {
+    gap: 2px;
+    /* Keep the enemy zone above the player so the intent tip (opened below the
+       bubble on short screens) is not covered by the player row. */
+    z-index: 4;
+  }
+
+  .enemy-info {
+    gap: 3px;
+  }
+  .enemy-name {
+    line-height: 1.05;
+  }
+
+  .enemy-el,
+  .player-el {
+    padding: 2px 7px 2px 3px;
+  }
+  .enemy-el svg,
+  .player-el svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .enemy-info .hp-bar,
+  .player-info .hp-bar {
+    height: 14px;
+  }
+  .enemy-info .hp-bar__text,
+  .player-info .hp-bar__text {
+    font-size: 0.62rem;
+  }
+  .hp-bar--marked {
+    margin-bottom: 10px;
+  }
+  .enemy-info .hp-bar__mark-label {
+    font-size: 0.52rem;
+  }
+
+  .enemy-subrow {
+    min-height: 24px;
+  }
+  .scout-btn {
+    min-height: 26px;
+    padding: 0 8px;
+  }
+
+  .enemy-intent-wrap {
+    gap: 3px;
+  }
+  .intent-bubble {
+    min-height: 34px;
+    padding: 2px 8px 3px 4px;
+    gap: 6px;
+    border-radius: 12px;
+  }
+  .intent-icon {
+    width: 26px;
+    height: 26px;
+    border-radius: 9px;
+  }
+  .intent-icon svg {
+    width: 16px;
+    height: 16px;
+  }
+  .intent-copy {
+    gap: 0;
+  }
+  .intent-kicker {
+    font-size: 0.58rem;
+    line-height: 1.1;
+  }
+  .intent-text {
+    font-size: 0.88rem;
+    line-height: 1.1;
+  }
+  .intent-el {
+    width: 17px;
+    height: 17px;
+  }
+  .intent-eff {
+    padding: 2px 5px;
+    font-size: 0.56rem;
+  }
+  /* The intent tip opens upward by default; on short screens the intent sits
+     near the top edge, so show the details below the bubble instead. */
+  .enemy-intent-wrap > .tip-wrap > .tip-bubble {
+    top: calc(100% + 9px);
+    bottom: auto;
+  }
+  .intent-next {
+    gap: 2px;
+  }
+  .intent-next__item {
+    padding: 2px 6px;
+    font-size: 0.6rem;
+    line-height: 1.15;
+  }
+  .intent-next__item strong {
+    font-size: 0.64rem;
+  }
+  .intent-next__step {
+    font-size: 0.5rem;
+  }
+  .incoming-preview {
+    min-height: 24px;
+    padding: 2px 8px;
+    gap: 2px 4px;
+    font-size: 0.62rem;
+    line-height: 1.1;
+  }
+  .incoming-preview__kicker {
+    font-size: 0.52rem;
+  }
+  .incoming-preview__lethal {
+    padding: 0 5px;
+  }
+  .incoming-preview svg {
+    width: 11px;
+    height: 11px;
+  }
+
+  .battle-player {
+    gap: 2px 8px;
+    padding: 2px 12px 4px;
+  }
+  .player-art-wrap {
+    width: 62px;
+    height: 64px;
+  }
+  .player-info {
+    gap: 3px;
+  }
+  .player-name {
+    font-size: 1.02rem;
+    line-height: 1.1;
+  }
+  .status-chip {
+    height: 22px;
+    font-size: 0.68rem;
+  }
+  .battle-request {
+    min-height: 20px;
+    padding: 1px 7px;
+    font-size: 0.6rem;
+  }
+  .bench-wrap {
+    gap: 5px;
+  }
+  .bench-chip {
+    min-height: 34px;
+    padding: 2px 6px 2px 3px;
+    gap: 5px;
+    border-radius: 11px;
+  }
+  .bench-chip__art {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+  }
+  .bench-chip__info strong {
+    font-size: 0.78rem;
+  }
+  .bench-chip__hp {
+    font-size: 0.6rem;
+  }
+
+  .selection-bar {
+    min-height: 44px;
+    padding: 5px 9px;
+  }
+  .selection-bar.has-selection {
+    row-gap: 4px;
+    padding: 6px 8px;
+  }
+  .dock-title strong {
+    font-size: 0.9rem;
+  }
+  .dock-text {
+    font-size: 0.76rem;
+    line-height: 1.25;
+  }
+  .selection-bar.has-selection .dock-text {
+    -webkit-line-clamp: 3;
+  }
+  .dock-preview {
+    gap: 2px;
+    margin-top: 1px;
+  }
+  .dock-pv {
+    padding: 1px 5px;
+    font-size: 0.62rem;
+  }
+  .dock-tips {
+    display: none;
+  }
+  .dock-actions {
+    gap: 5px;
+  }
+  .dock-actions .icon-btn--sm {
+    width: 34px;
+    height: 34px;
+  }
+  .dock-actions .btn {
+    min-height: 34px;
+    padding: 0.26rem 0.66rem;
+    font-size: 0.8rem;
+  }
+
+  .hand-stage {
+    min-height: 0;
+    padding: 8px 34px 6px;
+  }
+  .hand-fan {
+    padding-top: 8px;
+  }
+  .hand-card.is-selected {
+    --lift: 16px;
+    scale: 1.04;
+  }
+  .hand-card.is-selected:hover {
+    --lift: 18px;
+  }
+  .hand-card:hover:not(:disabled),
+  .hand-card:focus-visible {
+    --lift: 14px;
+  }
+  .hand-empty {
+    min-height: 110px;
+  }
+}
+
+/* Very short portrait phones: while a card is selected, hide the upcoming-move
+   rows so the intent bubble, incoming pill and player HP always fit. They return
+   when the card is deselected. */
+@media (max-width: 899px) and (orientation: portrait) and (min-height: 561px) and (max-height: 680px) {
+  .battle-screen:has(.selection-bar.has-selection) .intent-next {
+    display: none;
+  }
+}
+
+/* ------------------------- Enemy habit chip ------------------------ */
+
+/* Elites and Grove Wardens each have one named habit. The chip sits in the
+   enemy subrow next to status chips; its tooltip holds the full rule text. */
+.enemy-trait {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--arena, #f6c453) 55%, transparent);
+  background: color-mix(in srgb, var(--arena, #f6c453) 16%, rgba(8, 23, 19, 0.84));
+  color: #fff3d8;
+  font-family: var(--font-sans, system-ui, sans-serif);
+  font-size: 0.66rem;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: left;
+  cursor: pointer;
+  appearance: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.enemy-trait:hover,
+.enemy-trait.is-open {
+  border-color: color-mix(in srgb, var(--arena, #f6c453) 85%, transparent);
+  background: color-mix(in srgb, var(--arena, #f6c453) 26%, rgba(8, 23, 19, 0.9));
+}
+
+.enemy-trait:focus-visible {
+  outline: 2px solid #ffe7a8;
+  outline-offset: 2px;
+}
+
+.enemy-trait-detail {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(246, 196, 83, 0.4);
+  background: rgba(8, 23, 19, 0.9);
+  color: #f7ebd2;
+  font-family: var(--font-sans, system-ui, sans-serif);
+  font-size: 0.72rem;
+  line-height: 1.35;
+  text-align: left;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.enemy-trait-detail strong {
+  color: #ffe08a;
+  font-weight: 900;
+}
+
+.enemy-trait svg {
+  flex: none;
+  color: #f6c453;
+}
+
+.enemy-trait strong {
+  flex: none;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+}
+
+.enemy-trait__short {
+  min-width: 0;
+  color: rgba(255, 243, 216, 0.84);
+}
+
+@media (max-width: 600px) {
+  .enemy-trait {
+    padding: 1px 7px;
+    gap: 3px;
+    font-size: 0.6rem;
+    line-height: 1.15;
+  }
+  .enemy-trait svg {
+    width: 10px;
+    height: 10px;
+  }
+}
+
+/* ================================================================== *
+ *  Multi-enemy wild packs
+ *  Compact targetable panels sit above the focused enemy panel.
+ *  The focused enemy (target) keeps the normal full battle layout.
+ * ================================================================== */
+
+.enemy-pack {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  max-width: 560px;
+  flex: none;
+}
+
+.enemy-pack__slot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 160px;
+  max-width: 260px;
+  padding: 4px 8px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(255, 243, 216, 0.28);
+  background: rgba(18, 28, 24, 0.62);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+.enemy-pack__slot.is-target {
+  border-color: var(--slot-el, #f6c453);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--slot-el, #f6c453) 45%, transparent);
+  background: rgba(34, 46, 38, 0.9);
+}
+
+.enemy-pack__slot.is-defeated {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.enemy-pack__art {
+  width: 34px;
+  height: 34px;
+  flex: none;
+}
+
+.enemy-pack__art svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.enemy-pack__body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.enemy-pack__name {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 800;
+  font-size: 0.78rem;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.enemy-pack__tag {
+  font-size: 0.54rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--slot-el, #f6c453);
+  color: #1c241d;
+}
+
+.enemy-pack__hp {
+  font-size: 0.68rem;
+  color: rgba(255, 243, 216, 0.82);
+  white-space: nowrap;
+}
+
+.enemy-pack__intent {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.66rem;
+  color: rgba(255, 243, 216, 0.9);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.enemy-pack__intent svg {
+  width: 11px;
+  height: 11px;
+  flex: none;
+}
+
+@media (max-width: 600px) {
+  .enemy-pack {
+    gap: 4px;
+  }
+  .enemy-pack__slot {
+    flex: 1 1 138px;
+    padding: 3px 6px;
+    gap: 4px;
+  }
+  .enemy-pack__art {
+    width: 26px;
+    height: 26px;
+  }
+  .enemy-pack__name {
+    font-size: 0.7rem;
+  }
+  .enemy-pack__hp,
+  .enemy-pack__intent {
+    font-size: 0.6rem;
+  }
+}
+
+/* Landscape short phones use a two-column enemy grid; give a pack its own top row. */
+@media (orientation: landscape) and (max-height: 560px) {
+  .battle-screen .battle-enemy.has-pack {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 44%);
+    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-areas:
+      "pack pack"
+      "info art"
+      "intent art";
+  }
+  .battle-screen .battle-enemy.has-pack .enemy-pack {
+    grid-area: pack;
+    max-width: none;
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+  .battle-screen .battle-enemy.has-pack .enemy-pack__slot {
+    padding: 2px 5px;
+    flex: 1 1 0;
+  }
+  .battle-screen .battle-enemy.has-pack .enemy-pack__art {
+    width: 22px;
+    height: 22px;
+  }
+  .battle-screen .battle-enemy.has-pack .enemy-pack__intent {
+    display: none;
+  }
+}
+
+/* Oath X: a second, borrowed habit chip beside the Warden's own habit. */
+.enemy-trait--extra {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--arena, #f6c453) 80%, #fff 20%);
+  background: color-mix(in srgb, var(--arena, #f6c453) 8%, rgba(8, 23, 19, 0.84));
+}

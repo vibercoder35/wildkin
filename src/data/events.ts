@@ -570,6 +570,150 @@ const BASE_EVENTS: MysteryEventDef[] = [
       },
     ],
   },
+
+  {
+    id: 'encounter_pebblit',
+    title: 'The Warm Burrow',
+    speciesId: 'pebblit',
+    minFloor: 2,
+    maxFloor: 6,
+    description:
+      'Your Pebblit stops beside a slope of sun-warmed earth and digs in with both claws. The tunnel it opens breathes out a soft, dry heat, and a second pair of eyes blinks from the dark.',
+    options: [
+      {
+        id: 'dig_together',
+        label: 'Help Pebblit widen the burrow',
+        hint: 'Upgrade 1 Pebblit signature card. If all are upgraded, gain 25 gold.',
+        effects: { upgradeCards: { speciesId: 'pebblit', count: 1, fallbackGold: 25 } },
+        resultText:
+          'You scoop earth alongside Pebblit until the burrow is roomy and sound. One of Pebblit’s signature cards awakens into its upgraded form. If all of its cards were already upgraded, you find 25 gold tucked among the roots instead.',
+      },
+      {
+        id: 'warm_rest',
+        label: 'Rest on the sun-warmed stones',
+        hint: 'Heal 20% max HP for the whole party.',
+        effects: { healPartyPercent: 20 },
+        resultText:
+          'The stones hold the day’s heat like a hearth. Every party member rests against them and recovers 20% of max HP.',
+      },
+      {
+        id: 'side_tunnel',
+        label: 'Follow the side tunnel for buried gems',
+        hint: 'Active wildkin loses 8% max HP. Gain 35 gold.',
+        effects: { hurtActivePercent: 8, gold: 35 },
+        resultText:
+          'The side tunnel narrows to a squeeze, and your active wildkin scrapes through at a cost of 8% of its max HP. Beyond it, a seam of dull gems yields 35 gold.',
+      },
+    ],
+  },
+
+  {
+    id: 'encounter_flurrin',
+    title: 'The First Snow',
+    speciesId: 'flurrin',
+    minFloor: 2,
+    maxFloor: 6,
+    description:
+      'Snow begins to fall in slow, fat flakes. Your Flurrin bounds into the open with its ears straight up, kicking up little clouds of powder while the rest of the Spire turns white and quiet.',
+    options: [
+      {
+        id: 'snow_dance',
+        label: 'Dance through the first snow with Flurrin',
+        hint: 'Upgrade 1 Flurrin signature card. If all are upgraded, gain 25 gold.',
+        effects: { upgradeCards: { speciesId: 'flurrin', count: 1, fallbackGold: 25 } },
+        resultText:
+          'You spin and skip through the falling flakes until Flurrin is dizzy with joy. One of Flurrin’s signature cards awakens into its upgraded form. If all of its cards were already upgraded, it shakes 25 gold from its fur instead.',
+      },
+      {
+        id: 'snow_angel',
+        label: 'Nap in the soft drift',
+        hint: 'Heal 15% max HP for the whole party. Gain 10 gold.',
+        effects: { healPartyPercent: 15, gold: 10 },
+        resultText:
+          'The snow is cold at first, then strangely warm. Every party member recovers 15% of max HP, and a dropped pouch in the drift adds 10 gold.',
+      },
+      {
+        id: 'crisp_air',
+        label: 'Brace the party in the crisp air',
+        hint: 'Every party member gains +5 max HP.',
+        effects: { maxHpGain: 5 },
+        resultText:
+          'The first cold breath of winter fills every lung. Each party member gains +5 max HP.',
+      },
+    ],
+  },
+
+  {
+    id: 'encounter_cragshell',
+    title: 'The Canyon Ledge',
+    speciesId: 'cragshell',
+    minFloor: 6,
+    maxFloor: 11,
+    description:
+      'The path narrows to a ledge above a deep canyon. Your Cragshell plants itself at the edge and leans out, watching the river far below catch the light. A dry wind carries the smell of warm stone.',
+    options: [
+      {
+        id: 'polish_shell',
+        label: 'Buff Cragshell’s shell in the canyon wind',
+        hint: 'Upgrade 1 Cragshell signature card. If all are upgraded, gain 25 gold.',
+        effects: { upgradeCards: { speciesId: 'cragshell', count: 1, fallbackGold: 25 } },
+        resultText:
+          'You rub canyon dust along Cragshell’s shell until every tier shines. One of Cragshell’s signature cards awakens into its upgraded form. If all of its cards were already upgraded, it nudges 25 gold out from under a loose stone instead.',
+      },
+      {
+        id: 'ledge_rest',
+        label: 'Rest on the canyon ledge',
+        hint: 'Heal 20% max HP for the whole party. Gain 10 gold.',
+        effects: { healPartyPercent: 20, gold: 10 },
+        resultText:
+          'The warm stone takes the ache out of tired legs. Every party member recovers 20% of max HP, and 10 gold glints between the rocks.',
+      },
+      {
+        id: 'crystal_dig',
+        label: 'Dig for canyon crystals',
+        hint: 'Active wildkin loses 10% max HP. Gain 45 gold.',
+        effects: { hurtActivePercent: 10, gold: 45 },
+        resultText:
+          'The crystal seam is wedged tight, and prying it loose costs your active wildkin 10% of its max HP. The clean pieces sell well below: you gain 45 gold.',
+      },
+    ],
+  },
+
+  {
+    id: 'encounter_frostlynx',
+    title: 'The Frozen Ridge',
+    speciesId: 'frostlynx',
+    minFloor: 6,
+    maxFloor: 11,
+    description:
+      'Wind moans along a ridge of blue ice. Your Frostlynx pads to the crest without a sound, tufted ears turning, and frost blooms on every stone where its paws have been.',
+    options: [
+      {
+        id: 'ridge_stalk',
+        label: 'Stalk the frozen ridge with Frostlynx',
+        hint: 'Upgrade 1 Frostlynx signature card. If all are upgraded, gain 25 gold.',
+        effects: { upgradeCards: { speciesId: 'frostlynx', count: 1, fallbackGold: 25 } },
+        resultText:
+          'You follow Frostlynx across the ridge, quiet as falling snow. One of Frostlynx’s signature cards awakens into its upgraded form. If all of its cards were already upgraded, you find 25 gold frozen into the ice instead.',
+      },
+      {
+        id: 'ridge_shelter',
+        label: 'Shelter in the lee of the ridge',
+        hint: 'Heal 25% max HP for the whole party.',
+        effects: { healPartyPercent: 25 },
+        resultText:
+          'Out of the wind, the ice gives off a pale, gentle light. Every party member rests in the shelter and recovers 25% of max HP.',
+      },
+      {
+        id: 'ice_blooms',
+        label: 'Break the glowing ice blooms',
+        hint: 'Every party member gains +6 max HP.',
+        effects: { maxHpGain: 6 },
+        resultText:
+          'Each crystal breaks with a clean note and a wash of cold air. The steady breath of the glacier settles into the party: every party member gains +6 max HP.',
+      },
+    ],
+  },
 ];
 
 /** All standard, species and multi-step story events available in the Spire. */

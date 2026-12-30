@@ -73,6 +73,7 @@ const NODE_SHORT: Record<NodeType, string> = {
   shop: 'Wandering Shop',
   event: 'Mystery Event',
   boss: 'Grove Warden',
+  gatekeeper: 'Gatekeeper',
   nest: 'Wildkin Nest',
   well: 'Star Well',
   shrine: 'Card Shrine',
@@ -92,6 +93,8 @@ function NodeIcon({ type, size = 24 }: { type: NodeType; size?: number }) {
       return <Sparkles size={size} strokeWidth={2.4} aria-hidden="true" />;
     case 'boss':
       return <Crown size={size} strokeWidth={2.4} aria-hidden="true" />;
+    case 'gatekeeper':
+      return <ShieldCheck size={size} strokeWidth={2.4} aria-hidden="true" />;
     case 'nest':
       return <Egg size={size} strokeWidth={2.4} aria-hidden="true" />;
     case 'well':
@@ -333,6 +336,9 @@ export function MapScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu }
               <i className="legend-dot legend-dot--elite" /> Elite
             </span>
             <span>
+              <i className="legend-dot legend-dot--gatekeeper" /> Gatekeeper
+            </span>
+            <span>
               <i className="legend-dot legend-dot--event" /> Event
             </span>
             <span>
@@ -376,6 +382,9 @@ export function MapScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu }
             {selectedNode?.type === 'elite' && !nodePreview ? (
               <p className="map-stop__extra">Rewards: extra gold, a held item, and a rarer card choice.</p>
             ) : null}
+            {selectedNode?.type === 'gatekeeper' && !nodePreview ? (
+              <p className="map-stop__extra">Rewards: extra gold, a rarer card choice, and a choice of three held items.</p>
+            ) : null}
             {selectedNode?.type === 'shop' && !nodePreview ? (
               <p className="map-stop__extra">Stock is fixed for this stop. Card removal is limited to once per shop.</p>
             ) : null}
@@ -409,7 +418,9 @@ export function MapScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu }
                         ? 'Likely wildkin'
                         : nodePreview.type === 'elite'
                           ? 'Possible opponents'
-                          : 'Warden'}
+                          : nodePreview.type === 'gatekeeper'
+                            ? 'Gatekeeper'
+                            : 'Warden'}
                     </span>
                     <ul className="map-intel__encounters">
                       {nodePreview.encounters.map((encounter) => (

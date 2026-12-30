@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { STARTER_IDS } from '../src/data/monsters';
+import { BOSS_IDS, STARTER_IDS } from '../src/data/monsters';
+import { getBossSpeciesForSeed, summitMapSeed } from '../src/game/map';
 import { createRun, selectNode } from '../src/game/run';
+import { RUN_STAT_MAX } from '../src/game/runStats';
 import { MAX_SEED, formatSeed, parseSeed } from '../src/game/seed';
 import {
   SAVE_EXPORT_FORMAT,
@@ -112,7 +114,7 @@ function sampleMeta(): MetaState {
 function makeV1Run(): Record<string, unknown> {
   const source = selectNode(createRun('emberkit', { seed: 777 }), 'n-0-0').run;
   if (!source.battle) throw new Error('Expected a battle');
-  source.battle.enemy.speciesId = 'sparkit';
+  source.battle.enemies[0].speciesId = 'sparkit';
   delete source.battle.log;
   delete source.dailyArchive;
   delete source.starterLoadout;
@@ -291,6 +293,30 @@ describe('migrateRun and isValidRun', () => {
     expect(isValidRun(run)).toBe(true);
   });
 
+  it('backfills the Grove Warden on older maps and rejects unknown wardens', () => {
+    const legacy = createRun('emberkit', { seed: 4242 });
+    delete legacy.map.bossSpeciesId;
+    const migrated = migrateRun(legacy);
+    expect(migrated).not.toBeNull();
+    expect(migrated?.map.bossSpeciesId).toBe(getBossSpeciesForSeed(4242));
+    expect(BOSS_IDS).toContain(migrated?.map.bossSpeciesId);
+
+    // A legacy save mid-Summit picks its Warden from the Summit map seed, not the base seed.
+    const summitLegacy = createRun('emberkit', { seed: 4242 });
+    summitLegacy.summitLeg = 1;
+    delete summitLegacy.map.bossSpeciesId;
+    const summitMigrated = migrateRun(summitLegacy);
+    expect(summitMigrated?.map.bossSpeciesId).toBe(getBossSpeciesForSeed(summitMapSeed(4242, 1)));
+
+    const tampered = createRun('emberkit', { seed: 4242 });
+    tampered.map.bossSpeciesId = 'cindercub';
+    expect(migrateRun(tampered)).toBeNull();
+
+    // Every Grove Warden appears across seeds.
+    const picks = new Set(Array.from({ length: 80 }, (_, seed) => getBossSpeciesForSeed(seed)));
+    expect([...picks].sort()).toEqual([...BOSS_IDS].sort());
+  });
+
   it('upgrades a v1 run to the current save version with Oath/day defaults, RNG state, and Field Guide discoveries', () => {
     const v1 = makeV1Run();
     const migrated = migrateRun(v1);
@@ -426,7 +452,7 @@ describe('run validation hardening', () => {
     };
     const badBattleEnemy = structuredCloneRecord(battleGood);
     if (!badBattleEnemy.battle) throw new Error('Expected a battle');
-    badBattleEnemy.battle.enemy.speciesId = 'not_a_monster';
+    badBattleEnemy.battle.enemies[0].speciesId = 'not_a_monster';
     const badBattleHand = structuredCloneRecord(battleGood);
     if (!badBattleHand.battle) throw new Error('Expected a battle');
     badBattleHand.battle.hand[0].cardId = 'not_a_card';
@@ -557,14 +583,14 @@ describe('records and Summit save validation', () => {
     battle.summitLeg = 1;
     if (!battle.battle) throw new Error('Expected a battle');
     battle.battle.floorRow = 25;
-    battle.battle.enemy.floorRow = 25;
+    battle.battle.enemies[0].floorRow = 25;
     expect(migrateRun(structuredCloneRecord(battle))).not.toBeNull();
 
     const badBattleRow = structuredCloneRecord(battle);
     badBattleRow.battle!.floorRow = 2000;
     expect(migrateRun(badBattleRow)).toBeNull();
     const badEnemyRow = structuredCloneRecord(battle);
-    badEnemyRow.battle!.enemy.floorRow = 2000;
+    badEnemyRow.battle!.enemies[0].floorRow = 2000;
     expect(migrateRun(badEnemyRow)).toBeNull();
   });
 
@@ -597,7 +623,7 @@ describe('records and Summit save validation', () => {
       oathRecords: {
         '0': { runs: 2, wins: 1, bestScore: 500, bestFloor: 13 },
         '2': { runs: -1, wins: 1.8, bestScore: 'many', bestFloor: null },
-        '9': { runs: 9, wins: 9, bestScore: 9, bestFloor: 9 },
+        '15': { runs: 9, wins: 9, bestScore: 9, bestFloor: 9 },
         emberkit: { runs: 1, wins: 1, bestScore: 1, bestFloor: 1 },
       },
       seedRecords: {
@@ -860,7 +886,7 @@ describe('localStorage save helpers', () => {
     expect(loaded?.caughtSpecies).toEqual(['cindercub']);
     expect(loaded?.seenSpecies).toContain('sparkit');
 
-    storage.setItem(META_KEY, JSON.stringify({ bestScore: 77, unlockedStarters: ['emberkit', 'voltfin'], oathUnlocked: 9 }));
+    storage.setItem(META_KEY, JSON.stringify({ bestScore: 77, unlockedStarters: ['emberkit', 'voltfin'], oathUnlocked: 99 }));
     const meta = loadMeta();
     expect(meta.bestScore).toBe(77);
     expect(meta.unlockedStarters).toEqual(['emberkit', 'tidepaw', 'mossling', 'voltfin']);
@@ -1081,7 +1107,7 @@ describe('follow-up persistence (v6)', () => {
     custom.bondLevelUps = [{ speciesId: 'emberkit', fromLevel: 0, toLevel: 1 }];
     custom.newMilestones = ['first_win'];
     if (custom.battle) {
-      custom.battle.enemy.assistDamageMult = 0.75;
+      custom.battle.enemies[0].assistDamageMult = 0.75;
       custom.battle.log = [
         { id: 1, turn: 1, kind: 'system', text: 'Battle start.' },
         { id: 2, turn: 1, kind: 'damage', text: 'Ember Pounce deals 7 damage.', detail: 'Base 7 → 7.' },
@@ -1113,14 +1139,14 @@ describe('follow-up persistence (v6)', () => {
       run.recentBondGains = { emberkit: 1 };
       run.bondLevelUps = [{ speciesId: 'emberkit', fromLevel: 1, toLevel: 2 }];
       run.newMilestones = ['first_win'];
-      if (run.battle) run.battle.enemy.assistDamageMult = 0.75;
+      if (run.battle) run.battle.enemies[0].assistDamageMult = 0.75;
     });
     expect(migrateRun(structuredCloneRecord(valid))).not.toBeNull();
 
     const badCases: Array<[string, RunState]> = [
       ['bad loadout', withState((run) => { run.starterLoadout = 'turbo' as never; })],
       ['bad assists', withState((run) => { run.assists = { extraHp: true } as never; })],
-      ['bad assist multiplier', withState((run) => { if (run.battle) run.battle.enemy.assistDamageMult = 1.5; })],
+      ['bad assist multiplier', withState((run) => { if (run.battle) run.battle.enemies[0].assistDamageMult = 1.5; })],
       ['unknown request def', withState((run) => { run.requests = { active: { defId: 'fake', speciesId: 'emberkit', progress: 0, target: 1 }, completed: [], lastResult: null }; })],
       ['request species mismatch', withState((run) => { run.requests = { active: { defId: 'emberkit_three_flames', speciesId: 'tidepaw', progress: 0, target: 3 }, completed: [], lastResult: null }; })],
       ['request target mismatch', withState((run) => { run.requests = { active: { defId: 'emberkit_three_flames', speciesId: 'emberkit', progress: 0, target: 9 }, completed: [], lastResult: null }; })],
@@ -1157,5 +1183,63 @@ describe('follow-up persistence (v6)', () => {
     for (const [label, value] of badCases) {
       expect(migrateRun(value), label).toBeNull();
     }
+  });
+});
+
+describe('Climb report stats persistence', () => {
+  it('round-trips valid Climb report stats through export and import', () => {
+    const run = selectNode(createRun('emberkit', { seed: 77 }), 'n-0-0').run;
+    const custom = structuredCloneRecord(run) as RunState;
+    custom.stats = {
+      damageDealt: 214,
+      cardsPlayed: 37,
+      cardDamage: { ember_pounce: 150, blaze_rush: 64 },
+      bondEarned: 11,
+    };
+
+    const parsed = parseImportedSave(exportSaveText(sampleMeta(), custom));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.run?.stats).toEqual(custom.stats);
+  });
+
+  it('cleans damaged stats instead of rejecting the run', () => {
+    const base = selectNode(createRun('emberkit', { seed: 77 }), 'n-0-0').run;
+    const dirty = structuredCloneRecord(base) as unknown as Record<string, unknown>;
+    dirty.stats = {
+      damageDealt: 40.9,
+      cardsPlayed: 5,
+      bondEarned: 1e15,
+      cardDamage: { ember_pounce: 21.5, not_a_card: 50, cinder_guard: -3 },
+    };
+    const migrated = migrateRun(dirty);
+    expect(migrated).not.toBeNull();
+    expect(migrated?.stats).toEqual({
+      damageDealt: 40,
+      cardsPlayed: 5,
+      bondEarned: RUN_STAT_MAX,
+      cardDamage: { ember_pounce: 21 },
+    });
+  });
+
+  it('drops stats with damaged counters and keeps old runs without stats', () => {
+    const base = selectNode(createRun('emberkit', { seed: 77 }), 'n-0-0').run;
+    const broken = structuredCloneRecord(base) as unknown as Record<string, unknown>;
+    broken.stats = { damageDealt: 10, cardsPlayed: -2, bondEarned: 0, cardDamage: {} };
+    const migratedBroken = migrateRun(broken);
+    expect(migratedBroken).not.toBeNull();
+    expect(migratedBroken?.stats).toBeUndefined();
+
+    const notObject = structuredCloneRecord(base) as unknown as Record<string, unknown>;
+    notObject.stats = 'broken';
+    const migratedBad = migrateRun(notObject);
+    expect(migratedBad).not.toBeNull();
+    expect(migratedBad?.stats).toBeUndefined();
+
+    const noStats = structuredCloneRecord(base) as unknown as Record<string, unknown>;
+    delete noStats.stats;
+    const migratedOld = migrateRun(noStats);
+    expect(migratedOld).not.toBeNull();
+    expect(migratedOld?.stats).toBeUndefined();
   });
 });

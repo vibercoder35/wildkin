@@ -17,8 +17,8 @@ import {
   getSummitLeg,
   getWardenDefeats,
   selectNode,
-  summitMapSeed,
 } from '../src/game/run';
+import { summitMapSeed } from '../src/game/map';
 import { createDefaultMeta } from '../src/game/save';
 import type { DailyResult, MetaState, RunLogEntry, RunState } from '../src/game/types';
 import { MAX_SUMMIT_LEG } from '../src/game/types';
@@ -285,7 +285,7 @@ describe('Summit mode', () => {
     const entered = selectNode(started, 'n-0-0').run;
     expect(entered.phase).toBe('battle');
     expect(entered.battle?.floorRow).toBe(13);
-    expect(entered.battle?.enemy.floorRow).toBe(13);
+    expect(entered.battle?.enemies[0].floorRow).toBe(13);
     expect(entered.battle?.nodeId).toBe('n-0-0');
     expect(getSummitLeg(entered)).toBe(1);
   });

@@ -65,6 +65,30 @@ const PALETTES: Record<Element | 'none', Palette> = {
     groundDeep: '#0d1128',
     cream: '#fff7da',
   },
+  earth: {
+    skyTop: '#2d1f14',
+    skyBottom: '#8a5a2d',
+    glow: '#f0b468',
+    hot: '#ffe0a3',
+    deep: '#261a11',
+    far: '#6f4624',
+    hill: '#57361f',
+    ground: '#3a2517',
+    groundDeep: '#1f130c',
+    cream: '#fff0d2',
+  },
+  frost: {
+    skyTop: '#102638',
+    skyBottom: '#3f7f96',
+    glow: '#a9e3f2',
+    hot: '#e8fbff',
+    deep: '#0c2233',
+    far: '#2f657d',
+    hill: '#214c65',
+    ground: '#17384e',
+    groundDeep: '#0b2233',
+    cream: '#f2fcff',
+  },
   none: {
     skyTop: '#30231a',
     skyBottom: '#9b6833',
@@ -176,6 +200,33 @@ const Backdrop: FC<{ element: Element | 'none'; uid: string; shift: number }> = 
         </g>
       )}
 
+      {element === 'earth' && (
+        <g>
+          <path d="M0 92 L22 70 L50 74 L62 58 L98 62 L112 80 L150 66 L186 72 L208 60 L240 84 L240 140 L0 140 Z" fill={p.far} opacity="0.92" />
+          <path d="M62 58 L74 66 L62 70 Z M112 80 L126 74 L124 86 Z M208 60 L220 70 L206 74 Z" fill={p.cream} opacity="0.32" />
+          <path d="M0 104 L40 88 L82 98 L128 84 L176 100 L216 90 L240 96 L240 140 L0 140 Z" fill={p.hill} />
+          <path d="M14 96 L56 82 M96 96 L132 86 M164 100 L206 90" fill="none" stroke={p.cream} strokeWidth="2" strokeLinecap="round" opacity="0.28" />
+          <circle cx="50" cy="40" r="2.6" fill={p.cream} opacity="0.7" />
+          <circle cx="92" cy="26" r="2" fill={p.hot} opacity="0.6" />
+          <circle cx="138" cy="36" r="2.2" fill={p.cream} opacity="0.55" />
+        </g>
+      )}
+
+      {element === 'frost' && (
+        <g>
+          <path d="M0 90 L28 70 L52 80 L86 52 L112 74 L146 50 L180 78 L212 62 L240 84 L240 140 L0 140 Z" fill={p.far} opacity="0.9" />
+          <path d="M86 52 L98 66 L86 70 Z M146 50 L158 66 L146 70 Z M212 62 L222 74 L210 76 Z" fill={p.cream} opacity="0.45" />
+          <path d="M0 104 L44 90 L84 102 L130 84 L180 102 L214 92 L240 98 L240 140 L0 140 Z" fill={p.hill} />
+          <path d="M0 114 C36 104 74 112 118 108 C160 105 196 114 240 105 L240 140 L0 140 Z" fill={p.cream} opacity="0.14" />
+          <g fill="none" stroke={p.cream} strokeWidth="2" strokeLinecap="round" opacity="0.55">
+            <path d="M58 34v10M53 36.5l10 5M63 36.5l-10 5" />
+            <path d="M126 24v8M122 26l8 4M130 26l-8 4" />
+          </g>
+          <circle cx="96" cy="44" r="2.2" fill={p.cream} opacity="0.7" />
+          <circle cx="164" cy="34" r="2" fill={p.hot} opacity="0.7" />
+        </g>
+      )}
+
       {element === 'none' && (
         <g>
           <path d="M0 92 C28 74 58 74 88 90 C120 72 154 70 188 88 C208 82 226 86 240 92 L240 140 L0 140 Z" fill={p.far} opacity="0.88" />
@@ -209,6 +260,20 @@ const Backdrop: FC<{ element: Element | 'none'; uid: string; shift: number }> = 
       {element === 'electric' && (
         <g fill="none" stroke={p.hot} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" opacity="0.6">
           <path d="M20 130 L28 125 L25 134 L34 128 M206 130 L214 125 L211 134 L220 128" />
+        </g>
+      )}
+      {element === 'earth' && (
+        <g fill="none" stroke={p.glow} strokeWidth="2.2" strokeLinecap="round" opacity="0.5">
+          <path d="M20 132 L34 128 L48 133 M190 130 L204 127 L220 132" />
+          <path d="M60 136 h14 M166 136 h12" />
+        </g>
+      )}
+      {element === 'frost' && (
+        <g fill={p.cream} opacity="0.7">
+          <circle cx="28" cy="126" r="2.2" />
+          <circle cx="78" cy="132" r="1.6" />
+          <circle cx="146" cy="130" r="2" />
+          <circle cx="206" cy="126" r="2.2" />
         </g>
       )}
     </>

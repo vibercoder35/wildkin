@@ -5,7 +5,6 @@ import {
 } from '../data/cards';
 import { EVENTS } from '../data/events';
 import {
-  BOSS_ID,
   ELITE_IDS,
   MONSTERS,
   STARTER_IDS,
@@ -24,6 +23,8 @@ import {
 import {
   generateMap,
   getAvailableNodes,
+  getMapBossSpecies,
+  summitMapSeed,
 } from './map';
 import {
   mixSeed,
@@ -32,7 +33,15 @@ import {
   randomRange,
   randomUniquePick,
 } from './rng';
-import { clampOath, oathGoldMultiplier, oathRestHealBase } from './oath';
+import {
+  clampOath,
+  oathExtraWardenTrait,
+  oathGoldMultiplier,
+  oathRestHealBase,
+  oathRewardCardChoices,
+  oathShopStockCounts,
+  oathStartPactId,
+} from './oath';
 import { getUtcDateKey, isValidSeed, randomSeed } from './seed';
 import {
   challengeAllowsRelics,
@@ -42,6 +51,7 @@ import {
 } from './challenges';
 import {
   dailyEnemyHpMultiplier,
+  dailyExtraCardChoice,
   dailyGoldMultiplier,
   dailyRestHealBonus,
   dailyShopDiscount,
@@ -62,6 +72,7 @@ import {
 } from './pacts';
 import { canForgeRecipe, getForgeRecipe, isForgeRecipeId } from './forging';
 import { createLandmarkVisit, resolveLandmarkOption } from './landmarks';
+import { PACK_HP_MULT, pickPackSpecies, shouldMakeWildPack } from './battleEnemies';
 import {
   applyRequestEvents,
   claimCompletedRequest,
@@ -78,6 +89,12 @@ import {
 import { getLoadoutDeck, resolveStarterLoadout } from './loadouts';
 import { evaluateMilestones } from './milestones';
 import { getWildPoolForNode } from './nodePreview';
+import { partyRewardInfo } from './partyRewards';
+import {
+  GATEKEEPER_SCALE_ROW_OFFSET,
+  getGatekeeperSpecies,
+  getGatekeeperTrainerName,
+} from './gatekeeper';
 import {
   buildEnemy,
   cardRarityWeight,
@@ -85,6 +102,7 @@ import {
   getCardStats,
   getMonsterDef,
   getRelicDef,
+  getTargetEnemy,
   relicAmount,
 } from './rules';
 import { RUN_HISTORY_LIMIT, SEED_RECORD_LIMIT } from './records';
@@ -149,14 +167,26 @@ function markCardUpgraded(card: CardInstance, path: UpgradePathId = 'a'): void {
 }
 
 /** Build an enemy with all run modifiers (challenge, Daily rule, Summit variant, pacts). */
-function buildRunEnemy(run: RunState, kind: 'wild' | 'elite' | 'boss', floorRow: number, speciesId: string, trainerName?: string) {
+function buildRunEnemy(
+  run: RunState,
+  kind: 'wild' | 'elite' | 'boss',
+  floorRow: number,
+  speciesId: string,
+  trainerName?: string,
+  hpMult?: number,
+) {
   const enemy = buildEnemy(kind, floorRow, speciesId, trainerName, run.oath, {
     challengeId: run.challengeId,
     dailyEnemyHpMultiplier: dailyEnemyHpMultiplier(run) * pactEnemyHpMultiplier(run),
     variant: getEnemyVariant(run, speciesId, kind),
     assistDamageMult: assistEnemyDamageMultiplier(run.assists),
+    hpMult,
   });
   enemy.strength += pactEnemyStartStrength(run);
+  if (kind === 'boss') {
+    const extraTrait = oathExtraWardenTrait(run.oath ?? 0, run.seed, speciesId);
+    if (extraTrait) enemy.extraTraitSpeciesId = extraTrait;
+  }
   return enemy;
 }
 
@@ -253,6 +283,8 @@ export function createRun(starterId: string, options: StartRunOptions = {}): Run
       }
     }
   }
+  const startPactId = oathStartPactId(seed, oath);
+  if (startPactId) run.pacts = [startPactId];
   ensureActiveRequest(run);
 
   return run;
@@ -264,16 +296,17 @@ function markSeenSpecies(run: RunState, speciesId: string): void {
   if (!run.seenSpecies.includes(speciesId)) run.seenSpecies.push(speciesId);
 }
 
-/** Early wilds roam floors 1–5; late wilds roam floors 6–12. */
+/** Early wilds roam floors 1–5; late wilds roam floors 6–11 (floor 12 is always a rest row). */
 function pickWildSpecies(run: RunState, row: number): string {
   return randomPick(run, getWildPoolForNode(run, row));
 }
 
 function createShopStock(run: RunState, nodeId: string): ShopStock {
+  const counts = oathShopStockCounts(run.oath ?? 0);
   const relicIds = challengeAllowsRelics(run)
-    ? randomUniquePick(run, RELIC_IDS.filter((id) => !run.relics.includes(id)), 3)
+    ? randomUniquePick(run, RELIC_IDS.filter((id) => !run.relics.includes(id)), counts.relics)
     : [];
-  const others = randomUniquePick(run, REWARD_CARD_IDS, 2);
+  const others = randomUniquePick(run, REWARD_CARD_IDS, counts.cards);
   const cardIds = [CAPTURE_CARD_ID, ...others];
   for (const id of relicIds) markRelicSeen(run, id);
   for (const id of cardIds) markCardSeen(run, id);
@@ -299,7 +332,7 @@ export function selectNode(run: RunState, nodeId: string): ActionResult {
   next.currentNodeId = nodeId;
   next.recentBondGains = {};
   next.bondLevelUps = [];
-  if (node.type === 'wild' || node.type === 'elite' || node.type === 'boss') {
+  if (node.type === 'wild' || node.type === 'elite' || node.type === 'boss' || node.type === 'gatekeeper') {
     ensureActiveRequest(next);
     resetRequestForBattle(next);
   }
@@ -310,7 +343,15 @@ export function selectNode(run: RunState, nodeId: string): ActionResult {
     case 'wild': {
       const speciesId = pickWildSpecies(next, node.row);
       markSeenSpecies(next, speciesId);
-      next.battle = createBattle(next, buildRunEnemy(next, 'wild', floorRow, speciesId), nodeId);
+      const enemies = [buildRunEnemy(next, 'wild', floorRow, speciesId)];
+      if (shouldMakeWildPack(next, nodeId, floorRow)) {
+        const packmate = pickPackSpecies(next, nodeId, speciesId, node.row);
+        if (packmate) {
+          markSeenSpecies(next, packmate);
+          enemies.push(buildRunEnemy(next, 'wild', floorRow, packmate, undefined, PACK_HP_MULT));
+        }
+      }
+      next.battle = createBattle(next, enemies, nodeId);
       next.phase = 'battle';
       break;
     }
@@ -318,13 +359,24 @@ export function selectNode(run: RunState, nodeId: string): ActionResult {
       const speciesId = randomPick(next, ELITE_IDS);
       const trainerName = randomPick(next, TRAINER_NAMES);
       markSeenSpecies(next, speciesId);
-      next.battle = createBattle(next, buildRunEnemy(next, 'elite', floorRow, speciesId, trainerName), nodeId);
+      next.battle = createBattle(next, [buildRunEnemy(next, 'elite', floorRow, speciesId, trainerName)], nodeId);
       next.phase = 'battle';
       break;
     }
     case 'boss': {
-      markSeenSpecies(next, BOSS_ID);
-      next.battle = createBattle(next, buildRunEnemy(next, 'boss', floorRow, BOSS_ID), nodeId);
+      const bossSpeciesId = getMapBossSpecies(next.map);
+      markSeenSpecies(next, bossSpeciesId);
+      next.battle = createBattle(next, [buildRunEnemy(next, 'boss', floorRow, bossSpeciesId)], nodeId);
+      next.phase = 'battle';
+      break;
+    }
+    case 'gatekeeper': {
+      const speciesId = getGatekeeperSpecies(next.seed);
+      const trainerName = getGatekeeperTrainerName(next.seed, speciesId);
+      markSeenSpecies(next, speciesId);
+      // Mandatory stop: scale from a lower row so it is a little softer than a full elite here.
+      const scaleRow = Math.max(0, floorRow - GATEKEEPER_SCALE_ROW_OFFSET);
+      next.battle = createBattle(next, [buildRunEnemy(next, 'elite', scaleRow, speciesId, trainerName)], nodeId);
       next.phase = 'battle';
       break;
     }
@@ -370,7 +422,8 @@ function finalizeBattleIfNeeded(run: RunState, events: CombatEvent[]): void {
     run.phase = 'lost';
     run.endedAt = Date.now();
     run.reward = null;
-    run.defeatReason = getMonsterDef(b.enemy.speciesId).name;
+    const defeatedBy = typeof b.defeatedBy === 'string' && b.defeatedBy.trim().length > 0 ? b.defeatedBy : null;
+    run.defeatReason = defeatedBy ?? getMonsterDef(getTargetEnemy(b).speciesId).name;
     return;
   }
 
@@ -382,6 +435,28 @@ function finalizeBattleIfNeeded(run: RunState, events: CombatEvent[]): void {
 function rollRewardCardChoices(run: RunState, kind: 'wild' | 'elite' | 'boss', count: number, biasSpeciesId?: string): string[] {
   const picks: string[] = [];
   const chosen = new Set<string>();
+  const safeCount = Math.max(1, Math.floor(count));
+
+  const pickWeighted = (pool: string[]): string | null => {
+    if (pool.length === 0) return null;
+    const weights = pool.map((id) => {
+      const rarity = CARDS[id]?.rarity;
+      const base = rarity ? cardRarityWeight(rarity, kind) : 0;
+      return base * partyRewardInfo(run, id).weightMult;
+    });
+    const total = weights.reduce((a, b) => a + b, 0);
+    if (total <= 0) return null;
+    let roll = nextRandom(run) * total;
+    let selected = pool[pool.length - 1];
+    for (let i = 0; i < pool.length; i += 1) {
+      roll -= weights[i];
+      if (roll < 0) {
+        selected = pool[i];
+        break;
+      }
+    }
+    return selected;
+  };
 
   // Caught wildkin bias: one of its signature cards is offered first.
   if (biasSpeciesId) {
@@ -394,21 +469,17 @@ function rollRewardCardChoices(run: RunState, kind: 'wild' | 'elite' | 'boss', c
     }
   }
 
-  while (picks.length < count) {
+  while (picks.length < safeCount) {
     const pool = REWARD_CARD_IDS.filter((id) => !chosen.has(id) && CARDS[id]);
     if (pool.length === 0) break;
-    const weights = pool.map((id) => cardRarityWeight(CARDS[id].rarity, kind));
-    const total = weights.reduce((a, b) => a + b, 0);
-    if (total <= 0) break;
-    let roll = nextRandom(run) * total;
-    let selected = pool[pool.length - 1];
-    for (let i = 0; i < pool.length; i += 1) {
-      roll -= weights[i];
-      if (roll < 0) {
-        selected = pool[i];
-        break;
-      }
+    let candidates = pool;
+    // Party fit: if no pick fits the party yet, the last pick comes from cards that do.
+    if (safeCount - picks.length === 1 && !picks.some((id) => partyRewardInfo(run, id).relevant)) {
+      const relevant = pool.filter((id) => partyRewardInfo(run, id).relevant);
+      if (relevant.length > 0) candidates = relevant;
     }
+    const selected = pickWeighted(candidates);
+    if (!selected) break;
     picks.push(selected);
     chosen.add(selected);
   }
@@ -443,7 +514,7 @@ function grantBattleRewards(run: RunState, events: CombatEvent[]): void {
   /* ---- Capture: recruit + signature cards ---- */
   let caught: RewardState['caught'];
   if (b.captured) {
-    const species = getMonsterDef(b.enemy.speciesId);
+    const species = getMonsterDef(getTargetEnemy(b).speciesId);
     if (species.recruitable && species.signatureCards.length > 0) {
       const joinedParty = run.party.length < 3;
       const inst = addMonster(run, species.id, 0.5);
@@ -459,23 +530,34 @@ function grantBattleRewards(run: RunState, events: CombatEvent[]): void {
     }
   }
 
-  /* ---- Bond growth for recruited and defeated wildkin ---- */
+  /* ---- Bond growth for recruited wildkin ---- */
   if (caught && MONSTERS[caught.speciesId]) {
     events.push({ type: 'bond', speciesId: caught.speciesId, amount: 2, label: 'New recruit' });
-  } else if ((kind === 'elite' || kind === 'boss') && MONSTERS[b.enemy.speciesId]) {
-    // Elites and the Warden cannot join the party, but defeating them earns their respect.
-    events.push({ type: 'bond', speciesId: b.enemy.speciesId, amount: 3, label: 'Hard-won respect' });
   }
 
   /* ---- Wildkin request payout for the battle that just ended ---- */
   const requestResult = claimCompletedRequest(run, events) ?? undefined;
 
   /* ---- Card choices ---- */
-  const cardChoices = rollRewardCardChoices(run, kind, 3, caught?.speciesId);
+  const cardChoiceCount = Math.max(
+    1,
+    oathRewardCardChoices(run.oath ?? 0) + relicAmount(run, 'extraCardChoice') + dailyExtraCardChoice(run),
+  );
+  const cardChoices = rollRewardCardChoices(run, kind, cardChoiceCount, caught?.speciesId);
 
-  /* ---- Elite relic reward ---- */
+  /* ---- Item reward: a pick-one choice for Wardens and the gatekeeper ---- */
+  const isItemChoiceReward = nodeType === 'gatekeeper' || kind === 'boss';
+  let relicChoices: string[] | undefined;
+  if (isItemChoiceReward && challengeAllowsRelics(run)) {
+    const unowned = RELIC_IDS.filter((id) => !run.relics.includes(id));
+    if (unowned.length > 0) {
+      relicChoices = randomUniquePick(run, unowned, Math.min(3, unowned.length));
+    }
+  }
+
+  /* ---- Elite relic reward (not for the gatekeeper, which offers a choice) ---- */
   let relicId: string | undefined;
-  if (kind === 'elite' && challengeAllowsRelics(run)) {
+  if (kind === 'elite' && nodeType !== 'gatekeeper' && challengeAllowsRelics(run)) {
     const unowned = RELIC_IDS.filter((id) => !run.relics.includes(id));
     if (unowned.length > 0) {
       relicId = randomPick(run, unowned);
@@ -510,6 +592,7 @@ function grantBattleRewards(run: RunState, events: CombatEvent[]): void {
     caught,
     cardChoiceMade: false,
     chosenCardId: null,
+    ...(relicChoices ? { relicChoices, relicChoiceMade: false, chosenRelicId: null } : {}),
     ...(requestResult ? { requestResult } : {}),
     ...(pactOffer ? { pactOffer } : {}),
   };
@@ -585,7 +668,7 @@ export function switchActiveAction(run: RunState, targetUid: string): ActionResu
 
 export function catchAction(run: RunState): ActionResult {
   if (run.battle && run.challengeId === 'mono_element') {
-    const enemyDef = getMonsterDef(run.battle.enemy.speciesId);
+    const enemyDef = getMonsterDef(getTargetEnemy(run.battle).speciesId);
     const starterElement = getMonsterDef(run.starterId).element;
     if (enemyDef.recruitable && enemyDef.element !== starterElement) return { run, events: [] };
   }
@@ -691,8 +774,32 @@ export function chooseRewardCard(run: RunState, cardId: string | null): ActionRe
   return { run: next, events: [] };
 }
 
+/** Pick one held item offered by a Warden or gatekeeper reward, or pass (null). */
+export function chooseRewardRelic(run: RunState, relicId: string | null): ActionResult {
+  if (run.phase !== 'reward' || !run.reward) return { run, events: [] };
+  const reward = run.reward;
+  if (!reward.relicChoices || reward.relicChoices.length === 0 || reward.relicChoiceMade) {
+    return { run, events: [] };
+  }
+  if (relicId !== null && (!reward.relicChoices.includes(relicId) || !RELICS[relicId])) {
+    return { run, events: [] };
+  }
+  const next = structuredClone(run);
+  const nextReward = next.reward!;
+  if (relicId !== null && challengeAllowsRelics(next)) {
+    next.relics.push(relicId);
+    applyRelicPickup(next, relicId);
+    nextReward.chosenRelicId = relicId;
+  } else {
+    nextReward.chosenRelicId = null;
+  }
+  nextReward.relicChoiceMade = true;
+  return { run: next, events: [] };
+}
+
 export function leaveReward(run: RunState): ActionResult {
   if (run.phase !== 'reward' || !run.reward || !run.reward.cardChoiceMade) return { run, events: [] };
+  if (run.reward.relicChoiceMade === false) return { run, events: [] };
   const next = structuredClone(run);
   const { nodeId } = next.reward!;
   const node = next.map.nodes[nodeId];
@@ -1385,13 +1492,6 @@ export function finalizeRun(run: RunState, meta: MetaState): FinalizeResult {
 }
 
 /* --------------------------- Summit mode -------------------------- */
-
-/** Deterministic map seed for a Summit leg; the base seed always gives the same Summit. */
-export function summitMapSeed(seed: number, leg: number): number {
-  const safeLeg = Math.max(1, Math.floor(leg));
-  const mixed = ((Number(seed) >>> 0) ^ Math.imul(safeLeg, 0x7f4a7c15)) >>> 0;
-  return mixSeed(mixed);
-}
 
 /**
  * After beating the Warden, keep the same party, deck, items and gold and climb a new,

@@ -1,6 +1,11 @@
+import { BOSS_ID, BOSS_IDS } from '../data/monsters';
 import type { GameMap, LandmarkKind, MapNode, NodeType, RunState } from './types';
 import { ACT_ROWS } from './types';
-import { createRng } from './rng';
+import { createRng, mixSeed } from './rng';
+import { hashString } from './seed';
+import { GATEKEEPER_ROW } from './gatekeeper';
+
+export { GATEKEEPER_ROW } from './gatekeeper';
 
 export { createRng } from './rng';
 
@@ -24,12 +29,13 @@ export function shuffleWithRng<T>(rng: () => number, list: T[]): T[] {
 /**
  * Row recipes for the Verdant Spire (12 node rows + boss = 13 floors).
  *
- * Row 1 (index 0) is always all wild encounters and row 12 (index 11) is always
- * all rest sites. Rows 2–11 (indices 1–10) are shuffled from a seeded menu:
- * 1 wild row, 3 shop rows, 1 rest row, 3 elite rows (2+2+1 elites) and 2 event
- * rows (2+2 events). Shops never sit on adjacent floors, and the middle rest
- * row lands between floors 4 and 10. Every run has the same overall mix, but
- * each seed arranges it differently.
+ * Row 1 (index 0) is always all wild encounters, floor 7 (row index 6) is
+ * always the gatekeeper row, and row 12 (index 11) is always all rest sites.
+ * The other middle rows are shuffled from a seeded menu: 1 wild row, 3 shop
+ * rows, 1 rest row, 2 elite rows (2+2 elites) and 2 event rows (2+2 events).
+ * Shops never sit on adjacent floors, and the middle rest row lands between
+ * floors 4 and 10. Every run has the same overall mix, but each seed arranges
+ * it differently.
  *
  * Two rare landmark stops replace wild cells in those middle rows. They are
  * two different kinds from the landmark pool, at most one of each per map,
@@ -38,7 +44,7 @@ export function shuffleWithRng<T>(rng: () => number, list: T[]): T[] {
 
 export const LANDMARK_KINDS: readonly LandmarkKind[] = ['nest', 'well', 'shrine'];
 
-type RowTag = 'wild' | 'shop' | 'rest' | 'elite' | 'event';
+type RowTag = 'wild' | 'shop' | 'rest' | 'elite' | 'event' | 'gatekeeper';
 
 interface RowRecipe {
   tag: RowTag;
@@ -79,7 +85,6 @@ function buildMiddleRecipes(rng: () => number): RowRecipe[] {
 
   recipes.push({ tag: 'elite', cells: eliteRow(rng, 2) });
   recipes.push({ tag: 'elite', cells: eliteRow(rng, 2) });
-  recipes.push({ tag: 'elite', cells: eliteRow(rng, 1) });
 
   recipes.push({ tag: 'event', cells: eventRow(rng) });
   recipes.push({ tag: 'event', cells: eventRow(rng) });
@@ -88,12 +93,19 @@ function buildMiddleRecipes(rng: () => number): RowRecipe[] {
 }
 
 function recipesRespectRules(rows: RowRecipe[]): boolean {
+  // Final row index once the fixed gatekeeper row is inserted at GATEKEEPER_ROW.
+  const gateIndex = GATEKEEPER_ROW - 1;
+  const finalRow = (index: number) => index + 1 + (index >= gateIndex ? 1 : 0);
   const restIndex = rows.findIndex((row) => row.tag === 'rest');
-  // Row position 0 in this list is floor 2 and position 9 is floor 11.
-  if (restIndex < 2 || restIndex > 8) return false;
-  const shopIndexes = rows.map((row, index) => (row.tag === 'shop' ? index : -1)).filter((index) => index >= 0);
-  for (let i = 1; i < shopIndexes.length; i += 1) {
-    if (shopIndexes[i] - shopIndexes[i - 1] <= 1) return false;
+  if (restIndex < 0) return false;
+  // Row position 0 in this list is floor 2; the middle rest row must land on floors 4–10 (rows 3–9).
+  const restRow = finalRow(restIndex);
+  if (restRow < 3 || restRow > 9 || restRow === GATEKEEPER_ROW) return false;
+  const shopRows = rows
+    .map((row, index) => (row.tag === 'shop' ? finalRow(index) : -1))
+    .filter((index) => index >= 0);
+  for (let i = 1; i < shopRows.length; i += 1) {
+    if (shopRows[i] - shopRows[i - 1] <= 1) return false;
   }
   return true;
 }
@@ -131,6 +143,14 @@ export function generateRowTypes(seed: number): NodeType[][] {
     middle = shuffleWithRng(rng, base);
     if (recipesRespectRules(middle)) break;
   }
+
+  // Floor 7 is always the gatekeeper row: every path passes through it.
+  const gatekeeperRow: RowRecipe = {
+    tag: 'gatekeeper',
+    cells: ['gatekeeper', 'gatekeeper', 'gatekeeper'],
+  };
+  const gateIndex = GATEKEEPER_ROW - 1;
+  middle = [...middle.slice(0, gateIndex), gatekeeperRow, ...middle.slice(gateIndex)];
 
   const rows: NodeType[][] = [['wild', 'wild', 'wild']];
   for (const recipe of middle) rows.push([...recipe.cells]);
@@ -174,6 +194,25 @@ function cellId(row: number, col: number): string {
 }
 
 export const BOSS_NODE_ID = 'boss';
+
+/** Deterministic Grove Warden species for a run seed. */
+export function getBossSpeciesForSeed(seed: number): string {
+  const index = hashString(`boss-species:${seed}`) % BOSS_IDS.length;
+  return BOSS_IDS[index] ?? BOSS_ID;
+}
+
+/** Deterministic map seed for a Summit leg; the base seed always gives the same Summit. */
+export function summitMapSeed(seed: number, leg: number): number {
+  const safeLeg = Math.max(1, Math.floor(leg));
+  const mixed = ((Number(seed) >>> 0) ^ Math.imul(safeLeg, 0x7f4a7c15)) >>> 0;
+  return mixSeed(mixed);
+}
+
+/** Grove Warden recorded on a map. Older maps without one fall back to the classic boss. */
+export function getMapBossSpecies(map: Pick<GameMap, 'bossSpeciesId'> | null | undefined): string {
+  const id = map?.bossSpeciesId;
+  return typeof id === 'string' && BOSS_IDS.includes(id) ? id : BOSS_ID;
+}
 
 /** Generate the branching 13-floor map for a run. */
 export function generateMap(seed: number): GameMap {
@@ -247,7 +286,7 @@ export function generateMap(seed: number): GameMap {
     }
   }
 
-  return { rows, nodes, bossId: boss.id };
+  return { rows, nodes, bossId: boss.id, bossSpeciesId: getBossSpeciesForSeed(seed) };
 }
 
 /** Nodes the player can travel to next. */
@@ -366,6 +405,8 @@ export function getNodeLabel(type: NodeType): string {
       return 'Mystery Event';
     case 'boss':
       return 'Grove Warden';
+    case 'gatekeeper':
+      return 'Gatekeeper';
     case 'nest':
       return 'Wildkin Nest';
     case 'well':
@@ -388,7 +429,9 @@ export function getNodeHint(type: NodeType): string {
     case 'event':
       return 'Something strange waits in the roots. Choose how to respond.';
     case 'boss':
-      return 'Gloomstag, Warden of the Verdant Crown. Defeat it to finish the run.';
+      return 'A Grove Warden guards the crown of the Verdant Spire. Defeat it to finish the run.';
+    case 'gatekeeper':
+      return 'A seasoned trainer guards the climb at floor 7. Win for extra gold, a rarer card choice and a choice of three held items.';
     case 'nest':
       return 'Choose one of three wildkin to catch, or take a bond blessing or gold.';
     case 'well':

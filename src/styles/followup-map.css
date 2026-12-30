@@ -98,6 +98,12 @@
 .map-intel__element--electric .map-intel__dot {
   background: #ffd451;
 }
+.map-intel__element--earth .map-intel__dot {
+  background: #d29a5c;
+}
+.map-intel__element--frost .map-intel__dot {
+  background: #b9e8f6;
+}
 
 .map-intel__encounters {
   display: flex;
@@ -305,4 +311,24 @@
   .map-request {
     padding: 6px 8px;
   }
+}
+
+/* ------------------------- Floor-7 gatekeeper ------------------------- */
+
+.map-node--gatekeeper {
+  background: linear-gradient(160deg, #c25a3a, #6f2417);
+  color: #ffe9b0;
+  box-shadow: 0 3px 0 rgba(4, 14, 10, 0.6), 0 0 0 2px rgba(246, 196, 83, 0.55), 0 7px 14px rgba(0, 0, 0, 0.32);
+}
+.map-node--gatekeeper svg {
+  width: 44%;
+  height: 44%;
+}
+.map-stop__badge--gatekeeper {
+  background: linear-gradient(160deg, #c25a3a, #6f2417);
+  box-shadow: 0 2px 0 rgba(4, 14, 10, 0.5), 0 0 0 2px rgba(246, 196, 83, 0.5);
+}
+.legend-dot--gatekeeper {
+  background: #c25a3a;
+  box-shadow: 0 0 0 1px rgba(246, 196, 83, 0.7);
 }

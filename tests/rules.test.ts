@@ -1,36 +1,133 @@
 import { describe, expect, it } from 'vitest';
+import { CARDS } from '../src/data/cards';
 import { MONSTERS } from '../src/data/monsters';
+import { createRun } from '../src/game/run';
 import {
   buildEnemy,
   calcAttackDamage,
+  calcPlayerCardHit,
   canCaptureEnemy,
   emptyStatus,
   enemyHpScale,
+  ELEMENT_ORDER,
   getCaptureThresholdHp,
   getCurrentMove,
   getEffectiveness,
   getEnemyIntent,
   getMonsterDef,
+  getStrengths,
+  getTypeMatch,
+  getWeaknesses,
   scaleEnemyAmount,
 } from '../src/game/rules';
 
 describe('element chart and damage math', () => {
   it('applies the 1.5x / 0.75x type chart', () => {
     expect(getEffectiveness('fire', 'grass')).toBe('super');
-    expect(getEffectiveness('grass', 'water')).toBe('super');
+    expect(getEffectiveness('fire', 'frost')).toBe('super');
     expect(getEffectiveness('water', 'fire')).toBe('super');
+    expect(getEffectiveness('water', 'earth')).toBe('super');
+    expect(getEffectiveness('grass', 'water')).toBe('super');
+    expect(getEffectiveness('grass', 'earth')).toBe('super');
     expect(getEffectiveness('electric', 'water')).toBe('super');
+    expect(getEffectiveness('earth', 'electric')).toBe('super');
+    expect(getEffectiveness('earth', 'fire')).toBe('super');
+    expect(getEffectiveness('frost', 'grass')).toBe('super');
 
     expect(getEffectiveness('grass', 'fire')).toBe('resisted');
-    expect(getEffectiveness('water', 'grass')).toBe('resisted');
+    expect(getEffectiveness('frost', 'fire')).toBe('resisted');
     expect(getEffectiveness('fire', 'water')).toBe('resisted');
+    expect(getEffectiveness('earth', 'water')).toBe('resisted');
+    expect(getEffectiveness('water', 'grass')).toBe('resisted');
+    expect(getEffectiveness('earth', 'grass')).toBe('resisted');
     expect(getEffectiveness('water', 'electric')).toBe('resisted');
+    expect(getEffectiveness('electric', 'earth')).toBe('resisted');
+    expect(getEffectiveness('fire', 'earth')).toBe('resisted');
+    expect(getEffectiveness('grass', 'frost')).toBe('resisted');
 
     expect(getEffectiveness('fire', 'fire')).toBe('neutral');
     expect(getEffectiveness('fire', 'electric')).toBe('neutral');
     expect(getEffectiveness('electric', 'grass')).toBe('neutral');
     expect(getEffectiveness('grass', 'electric')).toBe('neutral');
+    expect(getEffectiveness('water', 'frost')).toBe('neutral');
+    expect(getEffectiveness('frost', 'electric')).toBe('neutral');
+    expect(getEffectiveness('earth', 'frost')).toBe('neutral');
     expect(getEffectiveness('none', 'grass')).toBe('neutral');
+  });
+
+  it('gives every element at least one weakness and one strength', () => {
+    expect(ELEMENT_ORDER).toEqual(['fire', 'water', 'grass', 'electric', 'earth', 'frost']);
+    for (const attacker of ELEMENT_ORDER) {
+      expect(getStrengths(attacker).length, `${attacker} needs a strength`).toBeGreaterThan(0);
+      for (const prey of getStrengths(attacker)) {
+        expect(getEffectiveness(attacker, prey)).toBe('super');
+      }
+    }
+    for (const defender of ELEMENT_ORDER) {
+      const weaknesses = getWeaknesses(defender);
+      expect(weaknesses.length, `${defender} needs a weakness`).toBeGreaterThan(0);
+      for (const attacker of weaknesses) {
+        expect(getEffectiveness(attacker, defender)).toBe('super');
+      }
+      // Electric's old blind spot is covered by Earth.
+      if (defender === 'electric') expect(weaknesses).toContain('earth');
+    }
+  });
+
+  it('applies the 1.25x same-type bonus and 0.8x off-type penalty to player card hits', () => {
+    const base = {
+      base: 10,
+      attackerStrength: 0,
+      attackerWeak: false,
+      defenderVulnerable: false,
+      attackElement: 'fire' as const,
+      defenderElement: 'electric' as const,
+    };
+    expect(calcAttackDamage({ ...base, attackerElement: 'fire' }).amount).toBe(12); // 12.5 floored
+    expect(calcAttackDamage({ ...base, attackerElement: 'water' }).amount).toBe(8); // 8.0
+    expect(calcAttackDamage({ ...base, attackElement: 'none', attackerElement: 'water' }).amount).toBe(10);
+    // Super effective × same type: 10 × 1.5 × 1.25 = 18.75 -> 18.
+    expect(
+      calcAttackDamage({
+        base: 10,
+        attackerStrength: 0,
+        attackerWeak: false,
+        defenderVulnerable: false,
+        attackElement: 'fire',
+        defenderElement: 'grass',
+        attackerElement: 'fire',
+      }).amount,
+    ).toBe(18);
+
+    expect(getTypeMatch('fire', 'fire')).toBe('same');
+    expect(getTypeMatch('fire', 'water')).toBe('off');
+    expect(getTypeMatch('fire', 'none')).toBe('neutral');
+
+    const run = createRun('emberkit', { seed: 7 });
+    const cardDef = CARDS.pebble_toss;
+    const hitBase = {
+      run,
+      cardDef,
+      effects: cardDef.effects,
+      upgradedHitBonus: 0,
+      activeStatus: emptyStatus(),
+      enemyStatus: emptyStatus(),
+      enemyElement: 'frost' as const,
+    };
+    const same = calcPlayerCardHit({ ...hitBase, attackerElement: 'earth' });
+    expect(same.typeMatch).toBe('same');
+    expect(same.amount).toBe(7); // 6 × 1.25 = 7.5 floored (Earth vs Frost is neutral)
+    const off = calcPlayerCardHit({ ...hitBase, attackerElement: 'fire' });
+    expect(off.typeMatch).toBe('off');
+    expect(off.amount).toBe(4); // 6 × 0.8 = 4.8 floored
+    const neutral = calcPlayerCardHit({
+      ...hitBase,
+      cardDef: CARDS.tag_out,
+      effects: { damage: 6 },
+      attackerElement: 'fire',
+    });
+    expect(neutral.typeMatch).toBe('neutral');
+    expect(neutral.amount).toBe(6);
   });
 
   it('folds Strength, Weak, Vulnerable, type, and rounding into damage', () => {

@@ -3,8 +3,10 @@
  *  Every module (data, engine, art, UI) imports its types from here.
  * ------------------------------------------------------------------ */
 
-export type Element = 'fire' | 'water' | 'grass' | 'electric';
+export type Element = 'fire' | 'water' | 'grass' | 'electric' | 'earth' | 'frost';
 export type Effectiveness = 'super' | 'neutral' | 'resisted';
+/** How well a card's element matches the active wildkin using it. */
+export type TypeMatch = 'same' | 'off' | 'neutral';
 
 export type CardType = 'attack' | 'skill' | 'power' | 'capture';
 export type Rarity = 'starter' | 'common' | 'uncommon' | 'rare' | 'special';
@@ -71,6 +73,21 @@ export interface CardEffects {
   switchNext?: boolean;
   /** Attempt to capture a wild enemy below 30% HP. */
   capture?: boolean;
+  /** Extra effect when the target enemy has the given status before this card resolves. */
+  triggerVsStatus?: {
+    status: 'burn' | 'weak' | 'vulnerable';
+    energy?: number;
+    draw?: number;
+    block?: number;
+  };
+  /** Extra effect when the active wildkin switched during this turn (includes this card's own switch). */
+  switchBonus?: { damage?: number; block?: number; draw?: number; energy?: number };
+  /** After the card's direct damage, deal damagePerStack per stack of the status on the target, then remove all stacks. */
+  detonateStatus?: { status: 'burn' | 'weak' | 'vulnerable'; damagePerStack: number };
+  /** Double the stacks of the given status on the target enemy. */
+  doubleStatus?: 'burn' | 'weak' | 'vulnerable';
+  /** Damage and enemy statuses apply to every living enemy instead of only the selected target. */
+  allEnemies?: boolean;
 }
 
 export interface CardDef {
@@ -174,7 +191,16 @@ export type RelicEffect =
   | { type: 'goldBonusPercent'; amount: number }
   | { type: 'shopDiscountPercent'; amount: number }
   | { type: 'restHealBonusPercent'; amount: number }
-  | { type: 'maxHp'; amount: number };
+  | { type: 'maxHp'; amount: number }
+  | { type: 'firstCardDiscount'; amount: number }
+  | { type: 'firstSkillDiscount'; amount: number }
+  | { type: 'captureDiscount'; amount: number }
+  | { type: 'switchDraw'; amount: number }
+  | { type: 'switchHeal'; amount: number }
+  | { type: 'enemyBurnBonus'; amount: number }
+  | { type: 'statusDamageBonus'; amount: number }
+  | { type: 'startStrength'; amount: number }
+  | { type: 'extraCardChoice'; amount: number };
 
 export type RelicRarity = 'common' | 'uncommon' | 'rare';
 
@@ -283,7 +309,7 @@ export interface MysteryEventDef {
 /* --------------------------- Run / Map ---------------------------- */
 
 export type LandmarkKind = 'nest' | 'well' | 'shrine';
-export type NodeType = 'wild' | 'elite' | 'rest' | 'shop' | 'event' | 'boss' | LandmarkKind;
+export type NodeType = 'wild' | 'elite' | 'rest' | 'shop' | 'event' | 'boss' | 'gatekeeper' | LandmarkKind;
 export type RunPhase =
   | 'map'
   | 'battle'
@@ -324,6 +350,8 @@ export interface GameMap {
   rows: MapNode[][];
   nodes: Record<string, MapNode>;
   bossId: string;
+  /** Grove Warden species for this map's boss node. Omitted in older saves. */
+  bossSpeciesId?: string;
 }
 
 export interface MonsterInstance {
@@ -421,6 +449,18 @@ export interface BattleEnemy extends CombatantStatus {
   variant?: number;
   /** Assisted runs: multiplier applied to this enemy's attack damage (0.75 = 25% less). */
   assistDamageMult?: number;
+  /** Species id of a second habit this enemy also uses (Oath X Wardens). */
+  extraTraitSpeciesId?: string;
+}
+
+/** Per-turn counters for player-side rule hooks. Reset at the start of each player turn. */
+export interface PlayerTurnFlags {
+  /** Cards played this turn. */
+  cardsPlayed: number;
+  /** Skill cards played this turn. */
+  skillsPlayed: number;
+  /** True after the active wildkin switched during this turn. */
+  switched: boolean;
 }
 
 export interface BattleState {
@@ -437,13 +477,30 @@ export interface BattleState {
   hand: CardInstance[];
   discardPile: CardInstance[];
   exhaustPile: CardInstance[];
-  enemy: BattleEnemy;
+  /** Enemies in this fight (1–3). Slot 0 is the first wildkin or the single elite/Warden. */
+  enemies: BattleEnemy[];
+  /** Index of the enemy targeted by single-target cards and Capture. */
+  targetIndex: number;
   phase: BattlePhase;
   cardsPlayed: number;
   attacksPlayed: number;
   captured: boolean;
   /** Turn-by-turn battle log with expandable damage math. */
   log?: BattleLogEntry[];
+  /** Per-turn bookkeeping for the enemy's special habit (elites and Wardens). */
+  foeTurn?: FoeTurnState;
+  /** Per-turn bookkeeping for player-side rule hooks (relic discounts, switch cards). */
+  turnFlags?: PlayerTurnFlags;
+  /** Name of the enemy (or hazard) that ended the battle in defeat. Optional for older saves. */
+  defeatedBy?: string;
+}
+
+/** Per-turn counters for an enemy's special habit. Reset at the start of each player turn. */
+export interface FoeTurnState {
+  /** Cards the player has played this turn. */
+  cardsPlayed: number;
+  /** Habit ids that already triggered this turn (once-per-turn habits). */
+  triggered: string[];
 }
 
 export type PactBurdenType =
@@ -546,6 +603,11 @@ export interface RewardState {
   gold: number;
   cardChoices: string[];
   relicId?: string;
+  /** Pick-one held item choices (Wardens and the floor-7 gatekeeper). Omitted when there is no item choice. */
+  relicChoices?: string[];
+  /** False while the player still has to pick or skip from relicChoices. Missing means no pending choice. */
+  relicChoiceMade?: boolean;
+  chosenRelicId?: string | null;
   /** Optional Spire Pacts offered after some battles. */
   pactOffer?: PactOffer;
   /** HP restored to each conscious party member by Dewdrop Moss after the battle. */
@@ -573,6 +635,22 @@ export interface ShopStock {
 }
 
 /* --------------------------- Run state ---------------------------- */
+
+/** Summary stats for the whole climb, shown in the Climb report on the result screen. */
+export interface RunStats {
+  /** Total damage dealt to enemies this climb, including damage absorbed by Block. */
+  damageDealt: number;
+  /** Cards played this climb. */
+  cardsPlayed: number;
+  /** Total damage dealt to enemies per card id, for the best-card stat. */
+  cardDamage: Record<string, number>;
+  /** Bond points earned for catchable species this climb. */
+  bondEarned: number;
+  /** HP lost from enemy attacks, Burn and self costs this climb. Optional for older saves. */
+  damageTaken?: number;
+  /** Largest single hit of damage taken by the party this climb. Optional for older saves. */
+  biggestHitTaken?: { amount: number; source: string } | null;
+}
 
 export interface EventVisit {
   eventId: string;
@@ -613,6 +691,8 @@ export interface RunState {
   newMilestones?: string[];
   /** Bond levels snapshotted at run start for signature card upgrades. */
   bondLevels?: Record<string, number>;
+  /** Climb summary stats (damage, cards played, best card, bond earned). Optional for older saves. */
+  stats?: RunStats;
   /** Bonus choices claimed after each cleared Summit leg. */
   summitBoons?: string[];
   /** True when a Summit leg was cleared and a boon must be picked before continuing. */
@@ -760,7 +840,7 @@ export interface MetaState {
   scoredCaughtSpecies: string[];
   /** Per-starter records (for the Field Guide). */
   starterRecords: Record<string, StarterRecord>;
-  /** Highest Warden's Oath rank unlocked (0–5). */
+  /** Highest Warden's Oath rank unlocked (0–10). */
   oathUnlocked: number;
   /** Daily Spire results keyed by UTC date (YYYY-MM-DD). */
   dailyResults: Record<string, DailyResult>;
@@ -815,7 +895,7 @@ export interface StartRunOptions {
 /** Data version written inside saves and exports. Storage key names stay v1 for compatibility. */
 export const SAVE_VERSION = 7;
 /** Highest Warden's Oath rank. */
-export const MAX_OATH = 5;
+export const MAX_OATH = 10;
 /** Safety cap for Summit legs in saves and battle scaling. */
 export const MAX_SUMMIT_LEG = 99;
 /** Number of active climb slots a player can keep at once. */

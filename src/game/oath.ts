@@ -1,3 +1,5 @@
+import { PACT_IDS } from './pacts';
+import { hashString } from './seed';
 import type { BattleKind } from './types';
 import { MAX_OATH } from './types';
 
@@ -17,9 +19,14 @@ export const OATH_RULES: OathRule[] = [
   { rank: 3, name: "Warden's Ferment", description: 'Trainer elites and the Warden start each battle with +1 Strength.' },
   { rank: 4, name: 'Sparse Coin', description: 'Battle gold rewards are 25% lower.' },
   { rank: 5, name: 'Crown of Thorns', description: 'The Warden has 25% more max HP and starts each battle with +2 Strength.' },
+  { rank: 6, name: 'Lean Pickings', description: 'Card rewards offer 2 choices instead of 3.' },
+  { rank: 7, name: 'Old Debts', description: 'Start each climb with one random Spire Pact burden (no reward).' },
+  { rank: 8, name: 'Sparse Shelves', description: 'Shops stock 2 held items and 1 card instead of 3 and 2.' },
+  { rank: 9, name: 'Quick Wrath', description: 'The Warden enrages at 65% HP instead of 50%.' },
+  { rank: 10, name: 'Twin Crowns', description: 'The Warden also has one elite habit (shown in battle).' },
 ];
 
-const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
+const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
 
 export function clampOath(rank: number): number {
   if (!Number.isFinite(rank)) return 0;
@@ -70,3 +77,49 @@ export function oathRestHealBase(rank: number): number {
 export function oathGoldMultiplier(rank: number): number {
   return clampOath(rank) >= 4 ? 0.75 : 1;
 }
+
+/** Card choices offered by a battle reward (rank 6 lowers the draft from 3 cards to 2). */
+export function oathRewardCardChoices(rank: number): number {
+  return clampOath(rank) >= 6 ? 2 : 3;
+}
+
+/** True when the climb starts with one random Spire Pact burden (rank 7). */
+export function oathStartsRandomPact(rank: number): boolean {
+  return clampOath(rank) >= 7;
+}
+
+/** Deterministic starting pact id for an Oath run at rank 7+ (null below rank 7). */
+export function oathStartPactId(seed: number, rank: number): string | null {
+  if (!oathStartsRandomPact(rank) || PACT_IDS.length === 0) return null;
+  const index = hashString(`oath-pact:${seed}`) % PACT_IDS.length;
+  return PACT_IDS[index] ?? null;
+}
+
+/** Held items and cards stocked by each shop (rank 8 lowers the stock). */
+export function oathShopStockCounts(rank: number): { relics: number; cards: number } {
+  return clampOath(rank) >= 8 ? { relics: 2, cards: 1 } : { relics: 3, cards: 2 };
+}
+
+/** HP fraction at which a Warden enrages (rank 9 raises it from 0.5 to 0.65). */
+export function oathWardenEnrageThreshold(rank: number): number {
+  return clampOath(rank) >= 9 ? 0.65 : 0.5;
+}
+
+/** Elite habit species a Warden also uses at rank 10+ (null below rank 10). */
+export function oathExtraWardenTrait(rank: number, seed: number, bossSpeciesId: string): string | null {
+  if (clampOath(rank) < 10) return null;
+  const pool = OATH_EXTRA_TRAIT_POOL.filter((id) => id !== bossSpeciesId);
+  if (pool.length === 0) return null;
+  const index = hashString(`oath-extra-trait:${seed}:${bossSpeciesId}`) % pool.length;
+  return pool[index] ?? null;
+}
+
+/** Species whose habits can be lent to a Warden at Oath X. */
+export const OATH_EXTRA_TRAIT_POOL: readonly string[] = [
+  'magmaw',
+  'tidalon',
+  'bramblehorn',
+  'stormtalon',
+  'cairnox',
+  'winterwing',
+];

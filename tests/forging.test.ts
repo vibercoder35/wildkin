@@ -25,11 +25,11 @@ const runWith = (relics: string[], forgeUsed = false): Pick<RunState, 'relics' |
 });
 
 describe('forged held items data', () => {
-  it('keeps the base 15 items separate from the 5 forged items', () => {
-    expect(RELIC_IDS).toHaveLength(15);
+  it('keeps the base 24 items separate from the 5 forged items', () => {
+    expect(RELIC_IDS).toHaveLength(24);
     expect(FORGED_RELIC_IDS).toHaveLength(5);
-    expect(ALL_RELIC_IDS).toHaveLength(20);
-    expect(new Set(ALL_RELIC_IDS).size).toBe(20);
+    expect(ALL_RELIC_IDS).toHaveLength(29);
+    expect(new Set(ALL_RELIC_IDS).size).toBe(29);
     expect([...ALL_RELIC_IDS].sort()).toEqual(Object.keys(RELICS).sort());
     for (const id of FORGED_RELIC_IDS) {
       expect(RELIC_IDS).not.toContain(id);

@@ -3,7 +3,7 @@ import type { ElementIconProps } from './types';
 const INK = '#13251f';
 
 /**
- * Elemental sigils: fire, water, grass, electric and neutral ('none').
+ * Elemental sigils: fire, water, grass, electric, earth, frost and neutral ('none').
  * Drawn on a 24px grid with a bold ink outline so they stay readable at 16px.
  */
 export function ElementIcon({ element, className }: ElementIconProps) {
@@ -83,6 +83,47 @@ export function ElementIcon({ element, className }: ElementIconProps) {
         />
         <path d="M12.7 4.9 7.9 11.4h4.3L10.8 18" fill="none" stroke="#FFF4BF" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round" />
         <path d="M18.9 3.6 20.7 2.3M19.6 7.2l2.1-.1" fill="none" stroke="#FFE27A" strokeWidth="1.5" strokeLinecap="round" />
+      </svg>
+    );
+  }
+
+  if (element === 'earth') {
+    return (
+      <svg viewBox="0 0 24 24" className={className} aria-hidden="true" focusable="false">
+        <path
+          d="M3.2 19.2 6.8 9.4l5-4.6 6.2 2.4 3 6.2-2 5.8z"
+          fill="#C48A4E"
+          stroke={INK}
+          strokeWidth="1.7"
+          strokeLinejoin="round"
+        />
+        <path d="M6.8 9.4h6.3l-1.3 5.2-5.7-.6z" fill="#E7BC82" />
+        <path d="M11.8 4.8l4.4 4.5" fill="none" stroke={INK} strokeWidth="1.25" strokeLinecap="round" opacity="0.65" />
+        <path
+          d="M4.2 16.2h5.2l1.8 2.8H3.4"
+          fill="none"
+          stroke="#8F5C2B"
+          strokeWidth="1.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          opacity="0.85"
+        />
+        <path d="M15.6 13.6 18.8 14.4" fill="none" stroke={INK} strokeWidth="1.2" strokeLinecap="round" opacity="0.55" />
+      </svg>
+    );
+  }
+
+  if (element === 'frost') {
+    return (
+      <svg viewBox="0 0 24 24" className={className} aria-hidden="true" focusable="false">
+        <g fill="none" stroke={INK} strokeWidth="4.6" strokeLinecap="round">
+          <path d="M12 2.6v18.8M3.9 7.3l16.2 9.4M20.1 7.3 3.9 16.7" />
+        </g>
+        <g fill="none" stroke="#A6DCEF" strokeWidth="2.4" strokeLinecap="round">
+          <path d="M12 2.6v18.8M3.9 7.3l16.2 9.4M20.1 7.3 3.9 16.7" />
+          <path d="M12 6.2 9.4 4M12 6.2 14.6 4M12 17.8l-2.6 2.2M12 17.8l2.6 2.2M6.5 9.4l-3.1-.2M6.5 14.6l-3.1.2M17.5 9.4l3.1-.2M17.5 14.6l3.1.2" />
+        </g>
+        <circle cx="12" cy="12" r="2.4" fill="#EAF9FF" stroke={INK} strokeWidth="1.4" />
       </svg>
     );
   }

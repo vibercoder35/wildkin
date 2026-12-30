@@ -16,8 +16,10 @@ import {
 } from '../game/deck';
 import { ELEMENT_ORDER, ELEMENT_INFO, getCardStats } from '../game/rules';
 import { getUpgradeVariants } from '../game/cardUpgrades';
+import { analyzeDeck } from '../game/deckCheck';
 import type { CardInstance } from '../game/types';
 import { CardView } from './CardView';
+import '../styles/deck-check.css';
 
 export interface DeckBrowserProps {
   deck: readonly CardInstance[];
@@ -68,6 +70,8 @@ export function DeckBrowser({ deck, mode = 'view', selectedUid = null, onSelect 
   const allGroups = useMemo(() => groupDeck(deck), [deck]);
   const visibleGroups = useMemo(() => filterDeckGroups(allGroups, filters), [allGroups, filters]);
   const filtersActive = hasActiveDeckFilters(filters);
+  const deckCheck = useMemo(() => analyzeDeck(deck), [deck]);
+  const maxCurveCount = Math.max(1, ...deckCheck.curve.map((bucket) => bucket.count));
 
   const totalCards = deck.length;
   const totalGroups = allGroups.length;
@@ -155,6 +159,78 @@ export function DeckBrowser({ deck, mode = 'view', selectedUid = null, onSelect 
           Clear filters
         </button>
       </div>
+
+      {!selectMode && deckCheck.total > 0 ? (
+        <section className="deck-check" aria-label="Deck check" data-deck-check>
+          <div className="deck-check__head">
+            <h3 className="deck-check__title">Deck check</h3>
+            <span className="deck-check__total">
+              Whole deck · {deckCheck.total} {deckCheck.total === 1 ? 'card' : 'cards'}
+            </span>
+          </div>
+          <div className="deck-check__body">
+            <div className="deck-check__curve" role="group" aria-label="Energy curve">
+              <span className="deck-check__subhead">Energy curve</span>
+              <ul className="deck-check__bars">
+                {deckCheck.curve.map((bucket) => (
+                  <li
+                    key={bucket.cost}
+                    className="deck-check__bar-row"
+                    data-curve-cost={bucket.cost >= 4 ? '4+' : String(bucket.cost)}
+                  >
+                    <span className="deck-check__bar-label">{bucket.label}</span>
+                    <span className="deck-check__bar-track" aria-hidden="true">
+                      <span
+                        className="deck-check__bar-fill"
+                        style={{ width: `${Math.round((bucket.count / maxCurveCount) * 100)}%` }}
+                      />
+                    </span>
+                    <span className="deck-check__bar-count" aria-label={`${bucket.count} ${bucket.count === 1 ? 'card' : 'cards'}`}>
+                      {bucket.count}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div className="deck-check__facts" role="group" aria-label="Deck totals">
+              <div className="deck-check__fact" data-stat="attacks">
+                <span>Attacks</span>
+                <strong>{deckCheck.attacks}</strong>
+              </div>
+              <div className="deck-check__fact" data-stat="skills">
+                <span>Skills</span>
+                <strong>{deckCheck.skills}</strong>
+              </div>
+              <div className="deck-check__fact" data-stat="powers">
+                <span>Powers</span>
+                <strong>{deckCheck.powers}</strong>
+              </div>
+              <div className="deck-check__fact" data-stat="other" title="Capture cards and other utility cards">
+                <span>Other</span>
+                <strong>{deckCheck.other}</strong>
+              </div>
+              <div className="deck-check__fact" data-stat="block">
+                <span>Block cards</span>
+                <strong>{deckCheck.blockCards}</strong>
+                {deckCheck.totalBlock > 0 ? <small>{deckCheck.totalBlock} Block total</small> : null}
+              </div>
+              <div className="deck-check__fact" data-stat="upgrades">
+                <span>Upgrades</span>
+                <strong>
+                  {deckCheck.upgraded} of {deckCheck.total}
+                </strong>
+              </div>
+            </div>
+          </div>
+          {deckCheck.hints.length > 0 ? (
+            <ul className="deck-check__hints" aria-label="Deck tips">
+              {deckCheck.hints.map((hint) => (
+                <li key={hint}>{hint}</li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
+      ) : null}
 
       <p className="deck-result-count" role="status" aria-live="polite">
         {resultText}

@@ -6,7 +6,7 @@
  * economy and event data, card/relic coverage, and a baseline guard for CI.
  *
  * Usage:
- *   npx tsx scripts/simulate.ts [runs=200] [--oath=0..5] [--starters=base|all|a,b,c]
+ *   npx tsx scripts/simulate.ts [runs=200] [--oath=0..10] [--starters=base|all|a,b,c]
  *                               [--profile=balanced|cautious|greedy] [--seed=base] [--verbose]
  *   npx tsx scripts/simulate.ts --write-baseline
  *   npx tsx scripts/simulate.ts --check-baseline
@@ -24,6 +24,7 @@ import {
   canPlayCard,
   findCaptureCardIndex,
   getActiveMonster,
+  setTargetAction,
 } from '../src/game/combat';
 import { getAvailableNodes } from '../src/game/map';
 import { oathLabel } from '../src/game/oath';
@@ -31,8 +32,15 @@ import {
   canCaptureEnemy,
   getCardDef,
   getCardStats,
+  getEffectiveCardCost,
+  getEffectiveness,
+  getAliveEnemies,
   getEnemyIntent,
   getMonsterDef,
+  getTargetEnemy,
+  getTypeMatch,
+  TYPE_MULTIPLIER,
+  typeMatchMultiplier,
 } from '../src/game/rules';
 import * as runEngine from '../src/game/run';
 import {
@@ -42,6 +50,7 @@ import {
   catchAction,
   chooseEventOption,
   chooseRewardCard,
+  chooseRewardRelic,
   continueFromVictory,
   createRun,
   declinePacts,
@@ -72,6 +81,7 @@ import { FORGE_RECIPES } from '../src/game/forging';
 import { getPactDef } from '../src/game/pacts';
 import { createDefaultMeta } from '../src/game/save';
 import type { Element, MysteryEventDef, MysteryOption, NodeType, RunState } from '../src/game/types';
+import { MAX_OATH } from '../src/game/types';
 
 /* ----------------------------- Profiles --------------------------- */
 
@@ -102,7 +112,7 @@ const USAGE = `Usage: npx tsx scripts/simulate.ts [runs=200] [options]
        npx tsx scripts/simulate.ts --check-baseline
 
 Options:
-  --oath=N           Warden's Oath rank, 0..5 (default 0)
+  --oath=N           Warden's Oath rank, 0..10 (default 0)
   --starters=LIST    base (default), all, or a comma list of starter ids
   --profile=STYLE    balanced (default), cautious, or greedy
   --seed=N           Base seed, uint32 (default 1000)
@@ -203,7 +213,9 @@ function parseArgs(argv: string[]): CliOptions {
 
     if (flag === '--oath' && (arg === '--oath' || arg.startsWith('--oath='))) {
       const value = Number(takeValue());
-      if (!Number.isInteger(value) || value < 0 || value > 5) fail('--oath must be a whole number from 0 to 5.');
+      if (!Number.isInteger(value) || value < 0 || value > MAX_OATH) {
+        fail(`--oath must be a whole number from 0 to ${MAX_OATH}.`);
+      }
       oath = value;
       explicitOptions.add('oath');
     } else if (flag === '--starters' && (arg === '--starters' || arg.startsWith('--starters='))) {
@@ -342,6 +354,8 @@ function baseNodeScore(type: NodeType, run: RunState, row: number): number {
   switch (type) {
     case 'boss':
       return 1000;
+    case 'gatekeeper':
+      return 58;
     case 'rest': {
       if (ratio < 0.5) return 120;
       if (ratio < 0.65) return 95;
@@ -460,16 +474,31 @@ function draftValue(cardId: string, profile: ProfileName): number {
   }
 
   let value = 0;
-  if (e.damage) value += e.damage * Math.max(1, e.hits ?? 1) * damageMult;
+  const aoeMult = e.allEnemies ? 1.6 : 1;
+  if (e.damage) value += e.damage * Math.max(1, e.hits ?? 1) * damageMult * aoeMult;
   if (e.block) value += e.block * blockMult;
   if (e.draw) value += e.draw * (profile === 'greedy' ? 3.5 : 3);
   if (e.energy) value += e.energy * (profile === 'greedy' ? 6 : 5);
   if (e.heal) value += e.heal * healMult;
   if (e.applyEnemy) {
-    const statusValue =
+    let statusValue =
       (e.applyEnemy.burn ?? 0) * 2.5 + (e.applyEnemy.weak ?? 0) * 2.2 + (e.applyEnemy.vulnerable ?? 0) * 2.2;
+    if (e.allEnemies) statusValue *= 1.4;
     value += statusValue * statusMult;
   }
+  if (e.triggerVsStatus) {
+    const t = e.triggerVsStatus;
+    value += ((t.energy ?? 0) * 4.5 + (t.draw ?? 0) * 2.5 + (t.block ?? 0) * blockMult) * 0.55;
+  }
+  if (e.switchBonus) {
+    const s = e.switchBonus;
+    value +=
+      ((s.damage ?? 0) * damageMult + (s.block ?? 0) * blockMult + (s.draw ?? 0) * 2.5 + (s.energy ?? 0) * 4.5) *
+      0.6;
+  }
+  if (e.detonateStatus) value += e.detonateStatus.damagePerStack * 3 * 0.7 * damageMult;
+  if (e.doubleStatus) value += 3 * 2.4 * statusMult * 0.7;
+  if (e.switchNext) value += 1.5;
   if (e.applySelf?.strength) value += e.applySelf.strength * (profile === 'greedy' ? 3.8 : 3);
   if (e.applySelf) {
     value -=
@@ -480,6 +509,70 @@ function draftValue(cardId: string, profile: ProfileName): number {
   if (def.exhaust) value *= 0.85;
   value -= stats.cost * 1.2;
   return value / Math.max(1, stats.cost);
+}
+
+/** Score a held-item reward choice for the balanced and cautious policies. */
+function rewardRelicScore(run: RunState, relicId: string): number {
+  const def = RELICS[relicId];
+  if (!def) return 0;
+  const partyElements = new Set<Element>();
+  for (const member of [...run.party, ...run.reserve]) {
+    const element = MONSTERS[member.speciesId]?.element;
+    if (element) partyElements.add(element);
+  }
+  let score = 0;
+  for (const effect of [def.effect, ...(def.bonusEffects ?? [])]) {
+    switch (effect.type) {
+      case 'elementDamage':
+        score += partyElements.has(effect.element) ? 10 + effect.amount : effect.amount * 0.5;
+        break;
+      case 'startStrength':
+        score += 12;
+        break;
+      case 'firstCardDiscount':
+        score += 10;
+        break;
+      case 'firstSkillDiscount':
+        score += 7;
+        break;
+      case 'enemyBurnBonus':
+        score += 6;
+        break;
+      case 'statusDamageBonus':
+        score += 8;
+        break;
+      case 'extraCardChoice':
+        score += 6;
+        break;
+      case 'turn1Energy':
+        score += 8;
+        break;
+      case 'switchDraw':
+      case 'switchHeal':
+      case 'captureDiscount':
+        score += 4;
+        break;
+      default:
+        score += 3;
+        break;
+    }
+  }
+  return score;
+}
+
+/** Pick one held item from a reward choice (greedy takes the first, others use the score). */
+function pickRewardRelic(run: RunState, choices: string[], profile: ProfileName): string {
+  if (profile === 'greedy') return choices[0];
+  let best = choices[0];
+  let bestScore = -Infinity;
+  for (const id of choices) {
+    const score = rewardRelicScore(run, id);
+    if (score > bestScore) {
+      bestScore = score;
+      best = id;
+    }
+  }
+  return best;
 }
 
 function stepReward(run: RunState, ctx: SimContext): RunState {
@@ -498,6 +591,11 @@ function stepReward(run: RunState, ctx: SimContext): RunState {
       });
     }
     return pactId ? acceptPact(run, pactId).run : declinePacts(run).run;
+  }
+  if (reward.relicChoices && reward.relicChoices.length > 0 && reward.relicChoiceMade === false) {
+    for (const relicId of reward.relicChoices) increment(ctx.relicsOffered, relicId);
+    const picked = pickRewardRelic(run, reward.relicChoices, ctx.profile);
+    return chooseRewardRelic(run, picked).run;
   }
   if (!reward.cardChoiceMade) {
     for (const cardId of reward.cardChoices) increment(ctx.offered, cardId);
@@ -802,14 +900,19 @@ function pickBestCard(run: RunState): number {
 
   let incoming = 0;
   try {
-    const intent = getEnemyIntent(battle.enemy, activeDef, activeStatus);
-    incoming = intent.totalDamage ?? 0;
+    incoming = getAliveEnemies(battle).reduce((sum, enemy) => {
+      const intent = getEnemyIntent(enemy, activeDef, activeStatus);
+      return sum + (intent.isAttack ? intent.totalDamage ?? 0 : 0);
+    }, 0);
   } catch {
     incoming = 0;
   }
   const unblocked = Math.max(0, incoming - activeStatus.block);
   const lethalIncoming = unblocked >= active.hp;
-  const canCatch = canCaptureEnemy(battle.enemy);
+  const targetEnemy = getTargetEnemy(battle);
+  const aliveEnemies = getAliveEnemies(battle);
+  const canCatch = canCaptureEnemy(targetEnemy);
+  const enemyCount = Math.max(1, aliveEnemies.length);
 
   let bestIndex = -1;
   let bestScore = 0;
@@ -824,27 +927,48 @@ function pickBestCard(run: RunState): number {
 
     if (e.capture) score += 1000;
 
-    let rawDamage = 0;
+    const switchedNow = Boolean(battle.turnFlags?.switched) || Boolean(e.switchNext);
+    const switchBonus = switchedNow ? e.switchBonus : undefined;
+    const switchDamage = switchBonus?.damage ?? 0;
+
+    let targetRawDamage = 0;
     if (e.damage && e.damage > 0) {
       const hits = Math.max(1, e.hits ?? 1);
-      let perHit = e.damage;
-      if (e.bonusVsStatus) {
-        const status = e.bonusVsStatus.status;
-        if ((battle.enemy[status] ?? 0) > 0) perHit += e.bonusVsStatus.amount;
+      const damageTargets = e.allEnemies ? aliveEnemies : [targetEnemy];
+      let totalRaw = 0;
+      let killsAll = true;
+      for (const enemy of damageTargets) {
+        let perHit = e.damage + switchDamage;
+        if (e.bonusVsStatus) {
+          const status = e.bonusVsStatus.status;
+          if ((enemy[status] ?? 0) > 0) perHit += e.bonusVsStatus.amount;
+        }
+        perHit += activeStatus.strength;
+        // Estimate the engine's real per-hit damage: type chart, same/off-type cards, Weak and Vulnerable.
+        const enemyDef = getMonsterDef(enemy.speciesId);
+        let multiplier =
+          TYPE_MULTIPLIER[getEffectiveness(def.element, enemyDef.element)] *
+          typeMatchMultiplier(getTypeMatch(activeDef.element, def.element));
+        if (activeStatus.weak > 0) multiplier *= 0.75;
+        if (enemy.vulnerable > 0) multiplier *= 1.5;
+        const raw = Math.max(1, Math.floor(perHit * multiplier + 1e-9)) * hits;
+        totalRaw += raw;
+        if (enemy === targetEnemy) targetRawDamage = raw;
+        if (raw < enemy.hp + enemy.block) killsAll = false;
       }
-      perHit += activeStatus.strength;
-      rawDamage = perHit * hits;
-      score += rawDamage * 2.2;
+      score += totalRaw * 2.2;
 
-      const lethal = rawDamage >= battle.enemy.hp + battle.enemy.block;
+      const lethal = targetRawDamage >= targetEnemy.hp + targetEnemy.block;
       if (lethal) {
         // In capture range, hold lethal attacks to leave room for a Capture Orb.
-        score += canCatch && battle.enemy.kind === 'wild' ? -25 : 80;
+        score += canCatch && targetEnemy.kind === 'wild' ? -25 : 80;
       }
+      if (e.allEnemies && enemyCount > 1 && killsAll) score += 60;
     }
 
-    if (e.block && e.block > 0) {
-      if (unblocked > 0) score += Math.min(e.block, unblocked) * 2.4;
+    const totalBlock = (e.block ?? 0) + (switchBonus?.block ?? 0);
+    if (totalBlock > 0) {
+      if (unblocked > 0) score += Math.min(totalBlock, unblocked) * 2.4;
       if (lethalIncoming) score += 45;
     }
 
@@ -853,17 +977,47 @@ function pickBestCard(run: RunState): number {
       score += Math.min(e.heal, missing) * 1.2;
     }
 
-    if (e.draw && e.draw > 0) score += 4 + e.draw * 2;
-    if (e.energy && e.energy > 0) score += 10 * e.energy;
+    const totalDraw = (e.draw ?? 0) + (switchBonus?.draw ?? 0);
+    const totalEnergy = (e.energy ?? 0) + (switchBonus?.energy ?? 0);
+    if (totalDraw > 0) score += 4 + totalDraw * 2;
+    if (totalEnergy > 0) score += 10 * totalEnergy;
+
+    if (e.triggerVsStatus) {
+      const trigger = e.triggerVsStatus;
+      if ((targetEnemy[trigger.status] ?? 0) > 0) {
+        if (trigger.energy) score += 10 * trigger.energy;
+        if (trigger.draw) score += 3 + trigger.draw * 2.5;
+        if (trigger.block) {
+          const need = Math.max(0, unblocked - totalBlock);
+          score += Math.min(trigger.block, need) * 2.2;
+        }
+      }
+    }
 
     if (e.applyEnemy) {
       const burn = e.applyEnemy.burn ?? 0;
       const weak = e.applyEnemy.weak ?? 0;
       const vulnerable = e.applyEnemy.vulnerable ?? 0;
       // Burn keeps ticking even when the enemy is in capture range.
-      if (burn > 0) score += (5 + burn * 3) * (canCatch ? 0.5 : 1);
-      if (weak > 0 && incoming > 0) score += 3 + weak * 2.5;
-      if (vulnerable > 0 && rawDamage > 0) score += 2 + vulnerable * 2.2;
+      const statusCount = e.allEnemies ? enemyCount : 1;
+      if (burn > 0) score += (5 + burn * 3) * (canCatch ? 0.5 : 1) * statusCount;
+      if (weak > 0 && incoming > 0) score += (3 + weak * 2.5) * (e.allEnemies ? Math.min(2, enemyCount) : 1);
+      if (vulnerable > 0 && (targetRawDamage > 0 || (e.damage ?? 0) > 0)) score += 2 + vulnerable * 2.2;
+    }
+
+    if (e.detonateStatus) {
+      const stacks = targetEnemy[e.detonateStatus.status] ?? 0;
+      if (stacks > 0) {
+        const detonate = stacks * e.detonateStatus.damagePerStack;
+        score += Math.min(detonate, targetEnemy.hp + targetEnemy.block) * 1.8;
+        if (detonate >= targetEnemy.hp + targetEnemy.block) {
+          score += canCatch && targetEnemy.kind === 'wild' ? -25 : 40;
+        }
+      }
+    }
+    if (e.doubleStatus) {
+      const stacks = targetEnemy[e.doubleStatus] ?? 0;
+      if (stacks > 0) score += stacks * (e.doubleStatus === 'burn' ? 2.5 : 2.2);
     }
 
     if (e.applySelf) {
@@ -881,7 +1035,8 @@ function pickBestCard(run: RunState): number {
     }
 
     if (score <= 0) continue;
-    if (stats.cost > 0) score -= stats.cost * 0.6;
+    const effectiveCost = getEffectiveCardCost(run, battle, def, inst.upgraded, inst.upgradePath);
+    if (effectiveCost > 0) score -= effectiveCost * 0.6;
 
     if (score > bestScore) {
       bestScore = score;
@@ -913,6 +1068,20 @@ function stepBattle(run: RunState, ctx: SimContext): RunState {
   if (battle.turn > MAX_BATTLE_TURNS) {
     ctx.stalled = `battle turn cap (${MAX_BATTLE_TURNS})`;
     return run;
+  }
+
+  // Packs: target a catchable wildkin first, else the weakest living enemy.
+  const aliveTargets = battle.enemies
+    .map((enemy, index) => ({ enemy, index }))
+    .filter(({ enemy }) => enemy.hp > 0);
+  if (aliveTargets.length > 1) {
+    const desired =
+      aliveTargets.find(({ enemy }) => canCaptureEnemy(enemy)) ??
+      [...aliveTargets].sort((a, b) => a.enemy.hp - b.enemy.hp || a.index - b.index)[0];
+    if (desired && desired.index !== battle.targetIndex) {
+      const retargeted = setTargetAction(run, desired.index);
+      if (retargeted.run !== run) return retargeted.run;
+    }
   }
 
   // Catching is a core mechanic: always capture when possible.
@@ -1717,7 +1886,7 @@ function parseBaselineFile(raw: string): BaselineFile {
     if (!isRecord(entry)) throw new Error(`${context} is not an object.`);
     if (typeof entry.name !== 'string' || entry.name.length === 0) throw new Error(`${context} has no name.`);
     if (!isProfileName(entry.profile)) throw new Error(`${context} has an unknown profile.`);
-    if (typeof entry.oath !== 'number' || !Number.isInteger(entry.oath) || entry.oath < 0 || entry.oath > 5) {
+    if (typeof entry.oath !== 'number' || !Number.isInteger(entry.oath) || entry.oath < 0 || entry.oath > MAX_OATH) {
       throw new Error(`${context} has an invalid Oath rank.`);
     }
     if (typeof entry.runs !== 'number' || !Number.isInteger(entry.runs) || entry.runs < 1) {

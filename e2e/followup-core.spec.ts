@@ -65,8 +65,11 @@ function enterAt(run: RunState, row: number, type: NodeType): RunState {
   const entered = selectNode(ready, target.id).run;
   if (entered.phase === 'battle' && entered.battle) {
     entered.battle.phase = 'player';
-    entered.battle.enemy.hp = 1;
-    entered.battle.enemy.block = 0;
+    entered.battle.enemies.forEach((enemy, index) => {
+      enemy.hp = index === 0 ? 1 : 0;
+      enemy.block = 0;
+    });
+    entered.battle.targetIndex = 0;
     entered.battle.energy = 3;
     entered.battle.hand = [{ uid: 'e2e-lethal', cardId: 'ember_pounce', upgraded: false }];
   }
@@ -80,8 +83,11 @@ function victoryRun(): RunState {
   const entered = selectNode(run, node.id).run;
   if (!entered.battle) throw new Error('Expected a battle');
   entered.battle.phase = 'player';
-  entered.battle.enemy.hp = 1;
-  entered.battle.enemy.block = 0;
+  entered.battle.enemies.forEach((enemy, index) => {
+    enemy.hp = index === 0 ? 1 : 0;
+    enemy.block = 0;
+  });
+  entered.battle.targetIndex = 0;
   entered.battle.energy = 3;
   entered.battle.hand = [{ uid: 'e2e-lethal', cardId: 'ember_pounce', upgraded: false }];
   const won = playCardAction(entered, 0).run;

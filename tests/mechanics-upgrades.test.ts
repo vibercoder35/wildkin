@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CARDS } from '../src/data/cards';
-import { getBondLevel, isSignatureCardBondUpgraded } from '../src/game/progression';
+import { applyBondEvents, getBondLevel, isBondableSpecies, isSignatureCardBondUpgraded } from '../src/game/progression';
 import { createDefaultMeta } from '../src/game/save';
 import {
   buyRelic,
@@ -56,6 +56,18 @@ describe('bond growth mechanics', () => {
   it('does not upgrade signature cards below bond level 2', () => {
     const run = createRun('emberkit', { seed: 42, bondLevels: { emberkit: 1 } });
     expect(run.deck.every((card) => !card.upgraded)).toBe(true);
+  });
+
+  it('ignores bond events for species that cannot be caught', () => {
+    const meta = createDefaultMeta();
+    const next = applyBondEvents(meta, [
+      { type: 'bond', speciesId: 'gloomstag', amount: 3, label: 'Hard-won respect' },
+      { type: 'bond', speciesId: 'magmaw', amount: 3, label: 'Hard-won respect' },
+    ]);
+    expect(next).toBe(meta);
+    expect(isBondableSpecies('gloomstag')).toBe(false);
+    expect(isBondableSpecies('magmaw')).toBe(false);
+    expect(isBondableSpecies('emberkit')).toBe(true);
   });
 
   it('emits bond progress events when playing cards', () => {
@@ -121,7 +133,7 @@ describe('optional challenges', () => {
     for (let seed = 1; seed <= 8; seed += 1) {
       const attempt = createRun('tidepaw', { seed, challengeId: 'mono_element' });
       const entered = enterWildBattle(attempt);
-      const enemy = entered.battle?.enemy.speciesId ?? '';
+      const enemy = entered.battle?.enemies[0].speciesId ?? '';
       expect(['bubblefin', 'coralisk']).toContain(enemy);
     }
     void run;
@@ -146,8 +158,8 @@ describe('Daily Spire rules and practice', () => {
 
   it('gives start Block from Rooted Start and keeps thick-hide enemy scaling out of non-Daily runs', () => {
     const run = createRun('emberkit', { seed: 21 });
-    const plain = createBattle(run, buildEnemy('wild', 0, 'cindercub'), 'n-0-0');
-    const daily = createBattle({ ...run, dailyRuleId: 'rooted_start' }, buildEnemy('wild', 0, 'cindercub'), 'n-0-0');
+    const plain = createBattle(run, [buildEnemy('wild', 0, 'cindercub')], 'n-0-0');
+    const daily = createBattle({ ...run, dailyRuleId: 'rooted_start' }, [buildEnemy('wild', 0, 'cindercub')], 'n-0-0');
     expect(plain.partyStatus[plain.activeUid].block).toBe(0);
     expect(daily.partyStatus[daily.activeUid].block).toBe(5);
   });
@@ -202,7 +214,7 @@ describe('Summit variety', () => {
 
   it('keeps master HP and card upgrades working through direct combat calls', () => {
     const run = createRun('emberkit', { seed: 55 });
-    const battle = createBattle(run, buildEnemy('wild', 0, 'cindercub'), 'n-0-0');
+    const battle = createBattle(run, [buildEnemy('wild', 0, 'cindercub')], 'n-0-0');
     const handIndex = battle.hand.findIndex((card) => {
       const def = CARDS[card.cardId];
       return def && def.type !== 'capture' && def.cost <= battle.energy;

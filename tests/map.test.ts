@@ -4,11 +4,20 @@ import {
   generateMap,
   generateRowTypes,
   getAvailableNodes,
+  getBossSpeciesForSeed,
   getNodeHint,
   getNodeLabel,
   getRoutePreview,
 } from '../src/game/map';
-import { createRun } from '../src/game/run';
+import { BOSS_IDS, ELITE_IDS } from '../src/data/monsters';
+import {
+  GATEKEEPER_ROW,
+  getGatekeeperName,
+  getGatekeeperSpecies,
+  getGatekeeperTrainerName,
+} from '../src/game/gatekeeper';
+import { getNodePreview } from '../src/game/nodePreview';
+import { createRun, selectNode } from '../src/game/run';
 import type { GameMap, MapNode, NodeType, RunState } from '../src/game/types';
 import { ACT_ROWS } from '../src/game/types';
 
@@ -53,8 +62,10 @@ describe('Verdant Spire map generation', () => {
       expect(map.rows[ACT_ROWS]).toHaveLength(1);
       expect(rowTypes).toHaveLength(ACT_ROWS);
 
-      // Floor 1 is all wild encounters; floor 12 is all rest sites.
+      // Floor 1 is all wild encounters; floor 7 is all gatekeepers; floor 12 is all rest sites.
       expect(rowTypes[0]).toEqual(['wild', 'wild', 'wild']);
+      expect(GATEKEEPER_ROW).toBe(6);
+      expect(rowTypes[GATEKEEPER_ROW]).toEqual(['gatekeeper', 'gatekeeper', 'gatekeeper']);
       expect(rowTypes[ACT_ROWS - 1]).toEqual(['rest', 'rest', 'rest']);
 
       // Boss row.
@@ -83,6 +94,7 @@ describe('Verdant Spire map generation', () => {
         shop: 0,
         rest: 0,
         boss: 0,
+        gatekeeper: 0,
         nest: 0,
         well: 0,
         shrine: 0,
@@ -90,7 +102,7 @@ describe('Verdant Spire map generation', () => {
       for (let row = 0; row < ACT_ROWS; row += 1) {
         for (const node of map.rows[row]) counts[node.type] += 1;
       }
-      expect(counts).toMatchObject({ wild: 17, elite: 5, event: 4, shop: 3, rest: 5, boss: 0 });
+      expect(counts).toMatchObject({ wild: 15, elite: 4, event: 4, shop: 3, rest: 5, gatekeeper: 3, boss: 0 });
       const landmarkCounts = LANDMARK_TYPES.map((type) => counts[type]);
       expect(landmarkCounts.reduce((sum, value) => sum + value, 0)).toBe(2);
       for (const value of landmarkCounts) expect(value).toBeLessThanOrEqual(1);
@@ -106,6 +118,7 @@ describe('Verdant Spire map generation', () => {
       for (const node of landmarkNodes) {
         expect(node.row).toBeGreaterThanOrEqual(1);
         expect(node.row).toBeLessThanOrEqual(10);
+        expect(node.row).not.toBe(GATEKEEPER_ROW);
       }
 
       // Exactly three shop rows, one shop each, never on adjacent rows.
@@ -150,6 +163,85 @@ describe('Verdant Spire map generation', () => {
     for (const type of LANDMARK_TYPES) {
       expect(getNodeHint(type).length).toBeGreaterThan(10);
     }
+  });
+
+  it('picks a Grove Warden from the seed and uses it for boss previews and battles', () => {
+    const picks = new Set<string>();
+    for (let seed = 0; seed < 60; seed += 1) {
+      const map = generateMap(seed);
+      expect(BOSS_IDS).toContain(map.bossSpeciesId);
+      expect(map.bossSpeciesId).toBe(getBossSpeciesForSeed(seed));
+      picks.add(map.bossSpeciesId!);
+    }
+    expect([...picks].sort()).toEqual([...BOSS_IDS].sort());
+
+    const seed = [...Array(80).keys()].find((value) => getBossSpeciesForSeed(value) !== 'gloomstag') ?? 0;
+    const run = createRun('emberkit', { seed });
+    const bossNode = run.map.nodes[BOSS_NODE_ID];
+    const preview = getNodePreview(run, bossNode);
+    expect(preview.encounters.map((entry) => entry.speciesId)).toEqual([run.map.bossSpeciesId]);
+
+    // Stand on the last rest row so the boss node is the only available next stop.
+    const lastRest = run.map.rows[ACT_ROWS - 1][0];
+    run.phase = 'map';
+    run.currentNodeId = lastRest.id;
+    run.path = [lastRest.id];
+    const result = selectNode(run, BOSS_NODE_ID);
+    expect(result.run.battle?.enemies[0].kind).toBe('boss');
+    expect(result.run.battle?.enemies[0].speciesId).toBe(run.map.bossSpeciesId);
+  });
+
+  it('puts a fixed gatekeeper row on floor 7 that every path crosses, and previews it', () => {
+    const seed = 11;
+    const map = generateMap(seed);
+    const row = map.rows[GATEKEEPER_ROW];
+    expect(GATEKEEPER_ROW).toBe(6);
+    expect(row.map((node) => node.type)).toEqual(['gatekeeper', 'gatekeeper', 'gatekeeper']);
+    expect(getNodeLabel('gatekeeper')).toBe('Gatekeeper');
+    expect(getNodeHint('gatekeeper').length).toBeGreaterThan(10);
+
+    // Edges only go down one row, so every path from floor 1 to the boss crosses row 6.
+    for (const first of map.rows[0]) {
+      const queue = [first.id];
+      const seen = new Set([first.id]);
+      let hits = 0;
+      while (queue.length > 0) {
+        const id = queue.shift();
+        if (!id) break;
+        const node = map.nodes[id];
+        if (node.row === GATEKEEPER_ROW) {
+          expect(node.type).toBe('gatekeeper');
+          hits += 1;
+        }
+        for (const nextId of node.next) {
+          if (!seen.has(nextId)) {
+            seen.add(nextId);
+            queue.push(nextId);
+          }
+        }
+      }
+      expect(hits).toBeGreaterThan(0);
+    }
+
+    const run = createRun('emberkit', { seed });
+    const preview = getNodePreview(run, map.rows[GATEKEEPER_ROW][1]);
+    expect(preview.type).toBe('gatekeeper');
+    expect(preview.encounters.map((entry) => entry.speciesId)).toEqual([getGatekeeperSpecies(seed)]);
+    expect(preview.encounters[0].role).toBe('elite');
+    expect(preview.rewards.join(' ')).toContain('held items');
+  });
+
+  it('picks a deterministic gatekeeper species and trainer for a seed', () => {
+    const picks = new Set<string>();
+    for (let seed = 0; seed < 80; seed += 1) {
+      const species = getGatekeeperSpecies(seed);
+      expect(ELITE_IDS).toContain(species);
+      expect(getGatekeeperSpecies(seed)).toBe(species);
+      expect(getGatekeeperName(seed).length).toBeGreaterThan(0);
+      expect(getGatekeeperTrainerName(seed, species).length).toBeGreaterThan(0);
+      picks.add(species);
+    }
+    expect(picks.size).toBeGreaterThan(1);
   });
 
   it('is deterministic for a seed and varied across seeds', () => {

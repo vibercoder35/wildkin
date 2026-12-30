@@ -33,6 +33,20 @@ function effectNumbers(effects: CardEffects): number[] {
     add(group.vulnerable);
     if ('strength' in group) add(group.strength);
   }
+  if (effects.triggerVsStatus) {
+    add(effects.triggerVsStatus.energy);
+    add(effects.triggerVsStatus.draw);
+    add(effects.triggerVsStatus.block);
+  }
+  if (effects.switchBonus) {
+    add(effects.switchBonus.damage);
+    add(effects.switchBonus.block);
+    add(effects.switchBonus.draw);
+    add(effects.switchBonus.energy);
+  }
+  if (effects.detonateStatus) {
+    add(effects.detonateStatus.damagePerStack);
+  }
   return numbers;
 }
 
@@ -51,6 +65,11 @@ function effectKeys(effects: CardEffects): string[] {
     'applySelf',
     'switchNext',
     'capture',
+    'triggerVsStatus',
+    'switchBonus',
+    'detonateStatus',
+    'doubleStatus',
+    'allEnemies',
   ] as const) {
     if (effects[key] !== undefined) keys.push(key);
   }
@@ -77,6 +96,29 @@ function expectValidEffects(variant: UpgradeVariant, def: CardDef) {
       expect(Number.isInteger(value) && value > 0, `${def.id} ${variant.path} has an invalid status value`).toBe(true);
     }
   }
+  if (e.triggerVsStatus) {
+    expect(['burn', 'weak', 'vulnerable']).toContain(e.triggerVsStatus.status);
+    for (const value of [e.triggerVsStatus.energy, e.triggerVsStatus.draw, e.triggerVsStatus.block]) {
+      if (value !== undefined) expect(Number.isInteger(value) && value > 0, `${def.id} ${variant.path} has an invalid trigger value`).toBe(true);
+    }
+  }
+  if (e.switchBonus) {
+    const values = [e.switchBonus.damage, e.switchBonus.block, e.switchBonus.draw, e.switchBonus.energy].filter(
+      (value): value is number => value !== undefined,
+    );
+    expect(values.length, `${def.id} ${variant.path} switchBonus needs a value`).toBeGreaterThan(0);
+    for (const value of values) {
+      expect(Number.isInteger(value) && value > 0, `${def.id} ${variant.path} has an invalid switch value`).toBe(true);
+    }
+  }
+  if (e.detonateStatus) {
+    expect(['burn', 'weak', 'vulnerable']).toContain(e.detonateStatus.status);
+    expect(Number.isInteger(e.detonateStatus.damagePerStack) && e.detonateStatus.damagePerStack > 0).toBe(true);
+  }
+  if (e.doubleStatus !== undefined) {
+    expect(['burn', 'weak', 'vulnerable']).toContain(e.doubleStatus);
+  }
+  if (e.allEnemies !== undefined) expect(e.allEnemies).toBe(true);
   expect(effectKeys(e).length, `${def.id} ${variant.path} has no effects`).toBeGreaterThan(0);
   expect(variant.label.trim().length).toBeGreaterThan(0);
   expect(variant.summary.trim().length).toBeGreaterThan(0);
@@ -97,11 +139,16 @@ function expectTextMatchesEffects(variant: UpgradeVariant, def: CardDef) {
   if (e.switchNext) expect(variant.text).toContain('Switch');
   if (e.capture) expect(variant.text).toContain('Catch');
   if (def.exhaust) expect(variant.text).toContain('Exhaust');
+  if (e.triggerVsStatus) expect(variant.text).toContain(STATUS_WORDS[e.triggerVsStatus.status]);
+  if (e.detonateStatus) expect(variant.text).toContain(STATUS_WORDS[e.detonateStatus.status]);
+  if (e.doubleStatus) expect(variant.text).toContain(STATUS_WORDS[e.doubleStatus]);
+  if (e.switchBonus) expect(variant.text.toLowerCase()).toContain('switch');
+  if (e.allEnemies) expect(variant.text.toLowerCase()).toContain('all enemies');
 }
 
 describe('branching card upgrades', () => {
   it('covers every card in the library', () => {
-    expect(CARD_IDS.length).toBe(50);
+    expect(CARD_IDS.length).toBe(75);
     for (const id of CARD_IDS) {
       const variants = getUpgradeVariants(CARDS[id]);
       expect(variants, id).toHaveLength(2);
@@ -204,7 +251,7 @@ describe('branching card upgrades', () => {
       if (alt.cost !== (def.upgradedCost ?? def.cost)) changedCosts.push(id);
       if (alt.effects.applyEnemy || alt.effects.applySelf) addedStatuses.push(id);
     }
-    expect(Array.from(coveredElements).sort()).toEqual(['electric', 'fire', 'grass', 'water']);
+    expect(Array.from(coveredElements).sort()).toEqual(['earth', 'electric', 'fire', 'frost', 'grass', 'water']);
     expect(changedCosts.length).toBeGreaterThanOrEqual(8);
     expect(addedStatuses.length).toBeGreaterThanOrEqual(12);
   });

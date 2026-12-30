@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CARDS } from '../src/data/cards';
 import { EVENTS } from '../src/data/events';
 import {
-  BOSS_ID,
+  BOSS_IDS,
   EARLY_WILD_IDS,
   ELITE_IDS,
   LATE_WILD_IDS,
@@ -11,6 +11,7 @@ import {
   TRAINER_NAMES,
 } from '../src/data/monsters';
 import { ALL_RELIC_IDS, FORGED_RELIC_IDS, RELIC_IDS, RELICS } from '../src/data/relics';
+import { SUMMIT_ALT_PATTERNS } from '../src/game/summit';
 
 const RELIC_EFFECT_TYPES = new Set([
   'turn1Energy',
@@ -25,14 +26,23 @@ const RELIC_EFFECT_TYPES = new Set([
   'shopDiscountPercent',
   'restHealBonusPercent',
   'maxHp',
+  'firstCardDiscount',
+  'firstSkillDiscount',
+  'captureDiscount',
+  'switchDraw',
+  'switchHeal',
+  'enemyBurnBonus',
+  'statusDamageBonus',
+  'startStrength',
+  'extraCardChoice',
 ]);
 
 describe('monster data', () => {
-  it('has 17 monsters with matching ids and roles', () => {
+  it('has 25 monsters with matching ids and roles', () => {
     const allIds = Object.keys(MONSTERS);
-    expect(allIds).toHaveLength(17);
+    expect(allIds).toHaveLength(25);
     expect(allIds.sort()).toEqual(
-      [...STARTER_IDS, ...EARLY_WILD_IDS, ...LATE_WILD_IDS, ...ELITE_IDS, BOSS_ID].sort(),
+      [...STARTER_IDS, ...EARLY_WILD_IDS, ...LATE_WILD_IDS, ...ELITE_IDS, ...BOSS_IDS].sort(),
     );
 
     for (const id of STARTER_IDS) expect(MONSTERS[id]?.role).toBe('starter');
@@ -44,8 +54,11 @@ describe('monster data', () => {
       expect(MONSTERS[id]?.role).toBe('elite');
       expect(MONSTERS[id]?.recruitable).toBe(false);
     }
-    expect(MONSTERS[BOSS_ID]?.role).toBe('boss');
-    expect(MONSTERS[BOSS_ID]?.recruitable).toBe(false);
+    expect(BOSS_IDS).toHaveLength(3);
+    for (const id of BOSS_IDS) {
+      expect(MONSTERS[id]?.role).toBe('boss');
+      expect(MONSTERS[id]?.recruitable).toBe(false);
+    }
 
     for (const [key, def] of Object.entries(MONSTERS)) {
       expect(def.id, `monster ${key} id mismatch`).toBe(key);
@@ -54,7 +67,7 @@ describe('monster data', () => {
       expect(def.flavor.length).toBeGreaterThan(10);
       expect(def.maxHp).toBeGreaterThan(0);
       expect(def.enemyHp).toBeGreaterThan(0);
-      expect(['fire', 'water', 'grass', 'electric']).toContain(def.element);
+      expect(['fire', 'water', 'grass', 'electric', 'earth', 'frost']).toContain(def.element);
     }
   });
 
@@ -91,6 +104,18 @@ describe('monster data', () => {
     }
   });
 
+  it('gives every elite and boss a Summit alternate pattern that reorders its real moves', () => {
+    for (const id of [...ELITE_IDS, ...BOSS_IDS]) {
+      const def = MONSTERS[id];
+      const alt = SUMMIT_ALT_PATTERNS[id];
+      expect(alt, `${id} needs a Summit pattern`).toBeDefined();
+      expect([...alt].sort(), `${id} Summit pattern should use the same moves`).toEqual([...def.movePattern].sort());
+    }
+    for (const id of Object.keys(SUMMIT_ALT_PATTERNS)) {
+      expect([...ELITE_IDS, ...BOSS_IDS], `${id} is not an elite or boss`).toContain(id);
+    }
+  });
+
   it('gives each starter a valid deck of at least 9 cards', () => {
     for (const starterId of STARTER_IDS) {
       const def = MONSTERS[starterId];
@@ -109,27 +134,27 @@ describe('monster data', () => {
 });
 
 describe('card, relic, and event data', () => {
-  it('has 50 cards with matching keys, names, costs, and text', () => {
+  it('has 75 cards with matching keys, names, costs, and text', () => {
     const entries = Object.entries(CARDS);
-    expect(entries).toHaveLength(50);
+    expect(entries).toHaveLength(75);
     for (const [key, card] of entries) {
       expect(card.id, `card ${key} id mismatch`).toBe(key);
       expect(card.name.length).toBeGreaterThan(0);
       expect(card.text.length).toBeGreaterThan(0);
       expect(card.cost).toBeGreaterThanOrEqual(0);
       expect(['attack', 'skill', 'power', 'capture']).toContain(card.type);
-      expect(['fire', 'water', 'grass', 'electric', 'none']).toContain(card.element);
+      expect(['fire', 'water', 'grass', 'electric', 'earth', 'frost', 'none']).toContain(card.element);
       expect(['starter', 'common', 'uncommon', 'rare', 'special']).toContain(card.rarity);
       if (card.effects.capture) expect(card.type).toBe('capture');
     }
   });
 
-  it('has 15 base relics and 5 forged relics with valid effects and matching ids', () => {
+  it('has 24 base relics and 5 forged relics with valid effects and matching ids', () => {
     const entries = Object.entries(RELICS);
-    expect(entries).toHaveLength(20);
-    expect(RELIC_IDS).toHaveLength(15);
+    expect(entries).toHaveLength(29);
+    expect(RELIC_IDS).toHaveLength(24);
     expect(FORGED_RELIC_IDS).toHaveLength(5);
-    expect(ALL_RELIC_IDS).toHaveLength(20);
+    expect(ALL_RELIC_IDS).toHaveLength(29);
     expect([...RELIC_IDS, ...FORGED_RELIC_IDS]).toEqual(ALL_RELIC_IDS);
     for (const [key, relic] of entries) {
       expect(relic.id, `relic ${key} id mismatch`).toBe(key);
@@ -153,14 +178,14 @@ describe('card, relic, and event data', () => {
     expect(restRelics.map((relic) => relic.id)).toEqual(['hearth_tea', 'hearth_pearl']);
   });
 
-  it('has 26 events: 5 standard, 8 species encounters and 13 story events, with complete reactive options', () => {
-    const elements = new Set(['fire', 'water', 'grass', 'electric']);
+  it('has 30 events: 5 standard, 12 species encounters and 13 story events, with complete reactive options', () => {
+    const elements = new Set(['fire', 'water', 'grass', 'electric', 'earth', 'frost']);
     const wildIds = [...EARLY_WILD_IDS, ...LATE_WILD_IDS];
     const standard = EVENTS.filter((event) => !event.speciesId && !event.story);
     const encounters = EVENTS.filter((event) => event.speciesId);
     const storyEvents = EVENTS.filter((event) => event.story);
 
-    expect(EVENTS).toHaveLength(26);
+    expect(EVENTS).toHaveLength(30);
     expect(new Set(EVENTS.map((event) => event.id)).size).toBe(EVENTS.length);
     expect(standard.map((event) => event.id).sort()).toEqual(
       ['whispering_spring', 'lost_satchel', 'mossy_shrine', 'wandering_merchant', 'ember_campfire'].sort(),

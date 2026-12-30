@@ -15,7 +15,7 @@ describe('previewIncomingDamage', () => {
     const run = battleRun();
     const battle = run.battle!;
     const active = run.party.find((m) => m.uid === battle.activeUid)!;
-    const intent = getEnemyIntent(battle.enemy, getMonsterDef(active.speciesId), battle.partyStatus[battle.activeUid]);
+    const intent = getEnemyIntent(battle.enemies[0], getMonsterDef(active.speciesId), battle.partyStatus[battle.activeUid]);
     const preview = previewIncomingDamage(run);
     expect(preview).not.toBeNull();
     expect(preview!.totalDamage).toBe(intent.totalDamage ?? 0);
@@ -48,12 +48,12 @@ describe('previewIncomingDamage', () => {
   it('reports non-attack intents as no direct damage', () => {
     const run = battleRun();
     const battle = run.battle!;
-    battle.enemy.speciesId = 'mossling';
-    battle.enemy.kind = 'wild';
-    battle.enemy.variant = 0;
-    battle.enemy.floorRow = 0;
-    battle.enemy.patternIndex = 2; // Drowsy Spores: applies Weak, deals no damage.
-    battle.enemy.strength = 0;
+    battle.enemies[0].speciesId = 'mossling';
+    battle.enemies[0].kind = 'wild';
+    battle.enemies[0].variant = 0;
+    battle.enemies[0].floorRow = 0;
+    battle.enemies[0].patternIndex = 2; // Drowsy Spores: applies Weak, deals no damage.
+    battle.enemies[0].strength = 0;
     const preview = previewIncomingDamage(run)!;
     expect(preview.isAttack).toBe(false);
     expect(preview.totalDamage).toBe(0);

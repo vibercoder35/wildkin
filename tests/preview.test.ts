@@ -29,7 +29,7 @@ function setup(options: SetupOptions = {}): { run: RunState; inst: CardInstance 
   run.relics = [...(options.relics ?? [])];
   for (const member of options.extraParty ?? []) run.party.push({ ...member });
   const enemy = buildEnemy(options.kind ?? 'wild', options.row ?? 0, options.speciesId ?? 'cindercub');
-  const battle = createBattle(run, enemy, 'n-0-0');
+  const battle = createBattle(run, [enemy], 'n-0-0');
   run.phase = 'battle';
   run.currentNodeId = 'n-0-0';
   run.battle = battle;
@@ -54,19 +54,22 @@ function enemyDamageEvents(events: CombatEvent[]): Array<Extract<CombatEvent, { 
 
 describe('live card preview: damage', () => {
   it('shows real damage, super-effective tag, and matches playCard()', () => {
-    // Ember Pounce: 7 Fire damage vs Thistleback (Grass) = 10.5 -> 10.
+    // Ember Pounce: 7 Fire damage, same type ×1.25 = 8.75, vs Thistleback (Grass) ×1.5 = 13.125 -> 13.
     const { run, inst } = setup({ speciesId: 'thistleback' });
-    const enemy = run.battle!.enemy;
+    const enemy = run.battle!.enemies[0];
     const preview = previewCardPlay(run, inst)!;
 
     expect(preview).not.toBeNull();
-    expect(preview.damagePerHit).toBe(10);
-    expect(preview.totalDamage).toBe(10);
-    expect(preview.hpDamage).toBe(10);
+    expect(preview.damagePerHit).toBe(13);
+    expect(preview.totalDamage).toBe(13);
+    expect(preview.hpDamage).toBe(13);
     expect(preview.effectiveness).toBe('super');
+    expect(preview.typeMatch).toBe('same');
     expect(preview.lethal).toBe(false);
     expect(preview.statusBonuses).toContain('Super effective ×1.5');
+    expect(preview.statusBonuses).toContain('Same type ×1.25');
     expect(preview.lines).toContain('Super effective (×1.5)');
+    expect(preview.lines).toContain('Same-type move (×1.25)');
 
     const hpBefore = enemy.hp;
     const result = playCard(run, 0);
@@ -74,23 +77,23 @@ describe('live card preview: damage', () => {
     expect(damage).toHaveLength(1);
     expect(damage[0].amount).toBe(preview.hpDamage);
     expect(damage[0].effectiveness).toBe('super');
-    expect(result.run.battle!.enemy.hp).toBe(hpBefore - preview.hpDamage!);
+    expect(result.run.battle!.enemies[0].hp).toBe(hpBefore - preview.hpDamage!);
   });
 
   it('tags resisted hits and includes Strength, Weak, Vulnerable, and bonusVsStatus modifiers', () => {
     // Blaze Rush: 8 + 4 vs Burn = 12 base. Strength +2 = 14, Weak x0.75,
-    // Vulnerable x1.5, Fire vs Grass super x1.5 = 23.625 -> 23 per hit.
+    // Vulnerable x1.5, Fire vs Grass super x1.5, same type x1.25 = 29.53 -> 29 per hit.
     const { run, inst } = setup({ speciesId: 'thistleback', cardId: 'blaze_rush' });
     const battle = run.battle!;
-    battle.enemy.hp = Math.max(5, battle.enemy.maxHp);
-    battle.enemy.burn = 2;
-    battle.enemy.vulnerable = 1;
+    battle.enemies[0].hp = Math.max(5, battle.enemies[0].maxHp);
+    battle.enemies[0].burn = 2;
+    battle.enemies[0].vulnerable = 1;
     battle.partyStatus[battle.activeUid] = { ...emptyStatus(), strength: 2, weak: 1 };
 
     const preview = previewCardPlay(run, inst)!;
     expect(preview.baseDamage).toBe(12);
-    expect(preview.damagePerHit).toBe(23);
-    expect(preview.totalDamage).toBe(23);
+    expect(preview.damagePerHit).toBe(29);
+    expect(preview.totalDamage).toBe(29);
     expect(preview.effectiveness).toBe('super');
     expect(preview.statusBonuses).toEqual(
       expect.arrayContaining([
@@ -99,13 +102,14 @@ describe('live card preview: damage', () => {
         'Weak ×0.75',
         'Vulnerable ×1.5',
         'Super effective ×1.5',
+        'Same type ×1.25',
       ]),
     );
 
     const result = playCard(run, 0);
     const damage = enemyDamageEvents(result.events);
     expect(damage).toHaveLength(1);
-    expect(damage[0].amount).toBe(23);
+    expect(damage[0].amount).toBe(29);
 
     // Without Burn the bonusVsStatus is inactive.
     const fresh = setup({ speciesId: 'thistleback', cardId: 'blaze_rush' });
@@ -113,11 +117,11 @@ describe('live card preview: damage', () => {
     expect(noBurn.baseDamage).toBe(8);
     expect(noBurn.statusBonuses).not.toContain('+4 vs Burn');
 
-    // Fire into Water is resisted: 7 x 0.75 = 5.25 -> 5.
+    // Fire into Water is resisted: 7 x 1.25 (same type) x 0.75 = 6.5625 -> 6.
     const resisted = setup({ speciesId: 'bubblefin', cardId: 'ember_pounce' });
     const resistedPreview = previewCardPlay(resisted.run, resisted.inst)!;
     expect(resistedPreview.effectiveness).toBe('resisted');
-    expect(resistedPreview.totalDamage).toBe(5);
+    expect(resistedPreview.totalDamage).toBe(6);
     expect(resistedPreview.statusBonuses).toContain('Resisted ×0.75');
     expect(resistedPreview.lines).toContain('Resisted (×0.75)');
   });
@@ -130,18 +134,18 @@ describe('live card preview: damage', () => {
       relics: ['keen_fang', 'ember_charm'],
     });
     run.battle!.attacksPlayed = 0;
-    const enemy = run.battle!.enemy;
+    const enemy = run.battle!.enemies[0];
     enemy.hp = enemy.maxHp;
 
-    // 10 upgraded base + 4 Keen Fang + 2 Fire relic = 16; super x1.5 = 24.
+    // 10 upgraded base + 4 Keen Fang + 2 Fire relic = 16; super x1.5 x same type x1.25 = 30.
     const preview = previewCardPlay(run, inst)!;
-    expect(preview.damagePerHit).toBe(24);
+    expect(preview.damagePerHit).toBe(30);
     expect(preview.statusBonuses).toEqual(
-      expect.arrayContaining(['+2 Fire relic', '+4 Keen Fang first attack', 'Super effective ×1.5']),
+      expect.arrayContaining(['+2 Fire relic', '+4 Keen Fang first attack', 'Super effective ×1.5', 'Same type ×1.25']),
     );
 
     const result = playCard(run, 0);
-    expect(enemyDamageEvents(result.events)[0].amount).toBe(24);
+    expect(enemyDamageEvents(result.events)[0].amount).toBe(30);
 
     // Keen Fang only applies to the first attack card of the battle.
     const second = setup({
@@ -151,38 +155,65 @@ describe('live card preview: damage', () => {
     });
     second.run.battle!.attacksPlayed = 1;
     const secondPreview = previewCardPlay(second.run, second.inst)!;
-    expect(secondPreview.damagePerHit).toBe(10);
+    // 7 base x 1.25 same type x 1.5 super = 13.125 -> 13.
+    expect(secondPreview.damagePerHit).toBe(13);
     expect(secondPreview.statusBonuses).not.toContain('+4 Keen Fang first attack');
   });
 
+  it('shows the same-type bonus and off-type penalty for the active wildkin', () => {
+    // Ripple Jab: 7 Water damage vs Frostlynx (Frost). Water vs Frost is neutral.
+    // Emberkit (Fire) is off type: 7 x 0.8 = 5.6 -> 5. Tidepaw (Water) is same type: 7 x 1.25 = 8.75 -> 8.
+    const off = setup({ starter: 'emberkit', speciesId: 'frostlynx', cardId: 'ripple_jab' });
+    const offPreview = previewCardPlay(off.run, off.inst)!;
+    expect(offPreview.effectiveness).toBe('neutral');
+    expect(offPreview.typeMatch).toBe('off');
+    expect(offPreview.damagePerHit).toBe(5);
+    expect(offPreview.totalDamage).toBe(5);
+    expect(offPreview.statusBonuses).toContain('Off type ×0.8');
+    expect(offPreview.lines).toContain('Off-type move (×0.8)');
+    const offResult = playCard(off.run, 0);
+    expect(enemyDamageEvents(offResult.events)[0].amount).toBe(5);
+
+    const same = setup({ starter: 'tidepaw', speciesId: 'frostlynx', cardId: 'ripple_jab' });
+    const samePreview = previewCardPlay(same.run, same.inst)!;
+    expect(samePreview.typeMatch).toBe('same');
+    expect(samePreview.damagePerHit).toBe(8);
+    expect(samePreview.totalDamage).toBe(8);
+    expect(samePreview.statusBonuses).toContain('Same type ×1.25');
+    expect(samePreview.lines).toContain('Same-type move (×1.25)');
+    const sameResult = playCard(same.run, 0);
+    expect(enemyDamageEvents(sameResult.events)[0].amount).toBe(8);
+    expect(samePreview.totalDamage!).toBeGreaterThan(offPreview.totalDamage!);
+  });
+
   it('shows per-hit and total damage for multi-hit cards and accounts for enemy Block', () => {
-    // Static Nip: 4 x 2 = 8. Enemy has 5 Block -> 5 blocked, 3 HP damage.
+    // Static Nip: Voltfin (Electric) same type, 4 x 1.25 = 5 per hit, x 2 = 10. Enemy has 5 Block -> 5 blocked, 5 HP damage.
     const { run, inst } = setup({ speciesId: 'cindercub', cardId: 'static_nip', starter: 'voltfin' });
-    const enemy = run.battle!.enemy;
+    const enemy = run.battle!.enemies[0];
     enemy.hp = enemy.maxHp;
     enemy.block = 5;
 
     const preview = previewCardPlay(run, inst)!;
     expect(preview.hits).toBe(2);
-    expect(preview.damagePerHit).toBe(4);
-    expect(preview.totalDamage).toBe(8);
+    expect(preview.damagePerHit).toBe(5);
+    expect(preview.totalDamage).toBe(10);
     expect(preview.blocked).toBe(5);
-    expect(preview.hpDamage).toBe(3);
+    expect(preview.hpDamage).toBe(5);
     expect(preview.lethal).toBe(false);
-    expect(preview.lines).toEqual(expect.arrayContaining(['Deal 4 × 2 = 8 damage', 'Enemy Block absorbs 5: 3 HP damage']));
+    expect(preview.lines).toEqual(expect.arrayContaining(['Deal 5 × 2 = 10 damage', 'Enemy Block absorbs 5: 5 HP damage']));
 
     const result = playCard(run, 0);
     const damage = enemyDamageEvents(result.events);
-    expect(damage.reduce((sum, event) => sum + event.amount, 0)).toBe(3);
+    expect(damage.reduce((sum, event) => sum + event.amount, 0)).toBe(5);
     expect(damage.reduce((sum, event) => sum + event.blocked, 0)).toBe(5);
-    expect(result.run.battle!.enemy.hp).toBe(enemy.hp - 3);
+    expect(result.run.battle!.enemies[0].hp).toBe(enemy.hp - 5);
   });
 
   it('marks lethal only when direct damage kills through enemy Block, and skips later effects', () => {
     // Lethal with Block: 8 total, 5 Block, enemy at 3 HP -> lethal.
     const blockedLethal = setup({ speciesId: 'cindercub', cardId: 'static_nip', starter: 'voltfin' });
-    blockedLethal.run.battle!.enemy.hp = 3;
-    blockedLethal.run.battle!.enemy.block = 5;
+    blockedLethal.run.battle!.enemies[0].hp = 3;
+    blockedLethal.run.battle!.enemies[0].block = 5;
     const blockedPreview = previewCardPlay(blockedLethal.run, blockedLethal.inst)!;
     expect(blockedPreview.hpDamage).toBe(3);
     expect(blockedPreview.lethal).toBe(true);
@@ -190,21 +221,21 @@ describe('live card preview: damage', () => {
 
     const result = playCard(blockedLethal.run, 0);
     expect(result.events.some((event) => event.type === 'victory' && event.reason === 'defeat')).toBe(true);
-    expect(result.run.battle!.enemy.hp).toBe(0);
+    expect(result.run.battle!.enemies[0].hp).toBe(0);
 
-    // Not lethal when Block prevents the kill: 8 total, 7 Block, 5 HP -> 1 HP damage.
+    // Not lethal when Block prevents the kill: 10 total, 7 Block, 5 HP -> 3 HP damage.
     const survives = setup({ speciesId: 'cindercub', cardId: 'static_nip', starter: 'voltfin' });
-    survives.run.battle!.enemy.hp = 5;
-    survives.run.battle!.enemy.block = 7;
+    survives.run.battle!.enemies[0].hp = 5;
+    survives.run.battle!.enemies[0].block = 7;
     const survivePreview = previewCardPlay(survives.run, survives.inst)!;
-    expect(survivePreview.hpDamage).toBe(1);
+    expect(survivePreview.hpDamage).toBe(3);
     expect(survivePreview.lethal).toBe(false);
     expect(survivePreview.lines.some((line) => line.startsWith('Lethal'))).toBe(false);
 
     // A lethal hit ends the card before applying statuses or later effects.
     const earlyExit = setup({ speciesId: 'cindercub', cardId: 'blaze_rush' });
-    earlyExit.run.battle!.enemy.hp = 1;
-    earlyExit.run.battle!.enemy.block = 0;
+    earlyExit.run.battle!.enemies[0].hp = 1;
+    earlyExit.run.battle!.enemies[0].block = 0;
     const earlyPreview = previewCardPlay(earlyExit.run, earlyExit.inst)!;
     expect(earlyPreview.lethal).toBe(true);
     expect(earlyPreview.applyEnemy).toBeUndefined();
@@ -322,7 +353,7 @@ describe('live card preview: real Block, heal, resources, and switching', () => 
     const run = createRun('emberkit', { seed: 42 });
     run.relics = ['slow_ember'];
     run.party.push({ uid: 'm-second', speciesId: 'tidepaw', hp: 50, maxHp: 60 });
-    run.battle = createBattle(run, buildEnemy('wild', 0, 'cindercub'), 'n-0-0');
+    run.battle = createBattle(run, [buildEnemy('wild', 0, 'cindercub')], 'n-0-0');
     run.phase = 'battle';
     const flicker: CardInstance = { uid: 'flicker', cardId: 'flicker_step', upgraded: false };
     run.battle.hand = [flicker];
@@ -335,7 +366,7 @@ describe('live card preview: real Block, heal, resources, and switching', () => 
     expect(preview.lines).toContain('Apply 4 Burn');
 
     const result = playCard(run, 0);
-    expect(result.run.battle!.enemy.burn).toBe(4);
+    expect(result.run.battle!.enemies[0].burn).toBe(4);
     expect(result.run.battle!.partyStatus['m-second'].block).toBe(6);
   });
 });
@@ -343,11 +374,11 @@ describe('live card preview: real Block, heal, resources, and switching', () => 
 describe('live card preview: capture', () => {
   it('reports catch readiness, threshold, and real destination (party vs reserve)', () => {
     const partyCatch = setup({ cardId: 'capture_orb' });
-    partyCatch.run.battle!.enemy.hp = 5;
+    partyCatch.run.battle!.enemies[0].hp = 5;
     const partyPreview = previewCardPlay(partyCatch.run, partyCatch.inst)!;
     expect(partyPreview.capture).toEqual({
       canCatch: true,
-      thresholdHp: getCaptureThresholdHp(partyCatch.run.battle!.enemy.maxHp),
+      thresholdHp: getCaptureThresholdHp(partyCatch.run.battle!.enemies[0].maxHp),
       wild: true,
       destination: 'party',
       destinationLabel: 'Your party',
@@ -364,7 +395,7 @@ describe('live card preview: capture', () => {
         { uid: 'm-3', speciesId: 'mossling', hp: 40, maxHp: 54 },
       ],
     });
-    reserveCatch.run.battle!.enemy.hp = 5;
+    reserveCatch.run.battle!.enemies[0].hp = 5;
     const reservePreview = previewCardPlay(reserveCatch.run, reserveCatch.inst)!;
     expect(reservePreview.cost).toBe(0);
     expect(reservePreview.capture?.destination).toBe('reserve');
@@ -378,13 +409,13 @@ describe('live card preview: capture', () => {
   it('reports when a wildkin is too healthy or cannot be caught at all', () => {
     const healthy = setup({ cardId: 'capture_orb' });
     const healthyPreview = previewCardPlay(healthy.run, healthy.inst)!;
-    const threshold = getCaptureThresholdHp(healthy.run.battle!.enemy.maxHp);
+    const threshold = getCaptureThresholdHp(healthy.run.battle!.enemies[0].maxHp);
     expect(healthyPreview.capture?.canCatch).toBe(false);
     expect(healthyPreview.capture?.thresholdHp).toBe(threshold);
     expect(healthyPreview.lines[0]).toContain(`${threshold} HP or less`);
 
     const elite = setup({ cardId: 'capture_orb', kind: 'elite', speciesId: 'magmaw' });
-    elite.run.battle!.enemy.hp = 1;
+    elite.run.battle!.enemies[0].hp = 1;
     const elitePreview = previewCardPlay(elite.run, elite.inst)!;
     expect(elitePreview.capture?.wild).toBe(false);
     expect(elitePreview.capture?.canCatch).toBe(false);

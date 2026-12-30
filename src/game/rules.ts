@@ -4,6 +4,7 @@ import { RELICS } from '../data/relics';
 import type {
   BattleEnemy,
   BattleKind,
+  BattleState,
   CardDef,
   CardEffects,
   CombatantStatus,
@@ -16,6 +17,7 @@ import type {
   RelicEffect,
   RunState,
   StatusApplication,
+  TypeMatch,
   UpgradePathId,
 } from './types';
 import { getAlternativeUpgrade } from './cardUpgrades';
@@ -23,6 +25,7 @@ import { BASE_ENERGY, CAPTURE_THRESHOLD, HAND_SIZE } from './types';
 import { oathEnemyHpMultiplier, oathEnemyStartStrength } from './oath';
 import { challengeEliteHpMultiplier, challengeEnemyStartStrength } from './challenges';
 import { findEnemyMove, getEnemyPattern } from './summit';
+import { getFoeTrait } from './foeTraits';
 
 /* ----------------------------- Elements --------------------------- */
 
@@ -39,18 +42,30 @@ export const ELEMENT_INFO: Record<Element | 'none', ElementInfo> = {
   water: { label: 'Water', color: '#56b8f0', deep: '#1c5e8c', soft: '#d9f1ff', glow: '#9fe4ff' },
   grass: { label: 'Grass', color: '#7bc65d', deep: '#356b38', soft: '#e2f3cf', glow: '#c9ef8e' },
   electric: { label: 'Electric', color: '#ffd24a', deep: '#8d6110', soft: '#fff2c2', glow: '#fff0a2' },
+  earth: { label: 'Earth', color: '#c48a4e', deep: '#6a3f1c', soft: '#f2dfc2', glow: '#e8b878' },
+  frost: { label: 'Frost', color: '#a6dcef', deep: '#2f6478', soft: '#e3f6fb', glow: '#d3f1ff' },
   none: { label: 'Neutral', color: '#d9b77c', deep: '#6d4c2a', soft: '#f4e7cd', glow: '#ffe7b0' },
 };
 
-export const ELEMENT_ORDER: Element[] = ['fire', 'water', 'grass', 'electric'];
+export const ELEMENT_ORDER: Element[] = ['fire', 'water', 'grass', 'electric', 'earth', 'frost'];
 
-/** Strong attacks: 1.5x. The reverse matchup is resisted: 0.75x. All others are neutral. */
-const STRONG_AGAINST: Record<Element, Element> = {
-  fire: 'grass',
-  water: 'fire',
-  grass: 'water',
-  electric: 'water',
+/**
+ * Type chart. Strong attacks deal 1.5x; the reverse matchup is resisted (0.75x).
+ * Every element beats at least one element and is weak to at least one.
+ */
+export const STRONG_AGAINST: Record<Element, Element[]> = {
+  fire: ['grass', 'frost'],
+  water: ['fire', 'earth'],
+  grass: ['water', 'earth'],
+  electric: ['water'],
+  earth: ['electric', 'fire'],
+  frost: ['grass'],
 };
+
+/** Same-type damage bonus when the active wildkin uses a card of its own element. */
+export const SAME_TYPE_BONUS = 1.25;
+/** Off-type damage penalty when the active wildkin uses a card of another element. */
+export const OFF_TYPE_PENALTY = 0.8;
 
 export const TYPE_MULTIPLIER: Record<Effectiveness, number> = {
   super: 1.5,
@@ -60,9 +75,31 @@ export const TYPE_MULTIPLIER: Record<Effectiveness, number> = {
 
 export function getEffectiveness(attack: Element | 'none', defender: Element): Effectiveness {
   if (attack === 'none') return 'neutral';
-  if (STRONG_AGAINST[attack] === defender) return 'super';
-  if (STRONG_AGAINST[defender] === attack) return 'resisted';
+  if (STRONG_AGAINST[attack].includes(defender)) return 'super';
+  if (STRONG_AGAINST[defender].includes(attack)) return 'resisted';
   return 'neutral';
+}
+
+/** Elements whose attacks are super effective against `defender` (its weaknesses). */
+export function getWeaknesses(defender: Element): Element[] {
+  return ELEMENT_ORDER.filter((attacker) => getEffectiveness(attacker, defender) === 'super');
+}
+
+/** Elements that `attacker` is super effective against. */
+export function getStrengths(attacker: Element): Element[] {
+  return [...STRONG_AGAINST[attacker]];
+}
+
+/** How well a card element matches the wildkin using it. Neutral cards always match. */
+export function getTypeMatch(attacker: Element, cardElement: Element | 'none'): TypeMatch {
+  if (cardElement === 'none') return 'neutral';
+  return attacker === cardElement ? 'same' : 'off';
+}
+
+export function typeMatchMultiplier(match: TypeMatch): number {
+  if (match === 'same') return SAME_TYPE_BONUS;
+  if (match === 'off') return OFF_TYPE_PENALTY;
+  return 1;
 }
 
 export function effectivenessLabel(eff: Effectiveness): string {
@@ -97,6 +134,31 @@ export function getCardStats(def: CardDef, upgraded: boolean, upgradePath: Upgra
     text: upgraded ? def.upgradedText ?? def.text : def.text,
     name: upgraded ? `${def.name}+` : def.name,
   };
+}
+
+/**
+ * Real Energy cost of a card after held-item rule effects:
+ * - firstCardDiscount lowers the first card played each turn;
+ * - firstSkillDiscount lowers the first Skill played each turn;
+ * - captureDiscount lowers Capture cards.
+ * Discounts stack and never lower a cost below 0.
+ */
+export function getEffectiveCardCost(
+  run: Pick<RunState, 'relics'>,
+  battle: Pick<BattleState, 'turnFlags'> | null | undefined,
+  def: CardDef,
+  upgraded: boolean,
+  upgradePath: UpgradePathId = 'a',
+): number {
+  const stats = getCardStats(def, upgraded, upgradePath);
+  if (stats.cost <= 0) return 0;
+  let discount = 0;
+  if (stats.effects.capture) discount += relicAmount(run, 'captureDiscount');
+  if ((battle?.turnFlags?.cardsPlayed ?? 0) === 0) discount += relicAmount(run, 'firstCardDiscount');
+  if (def.type === 'skill' && (battle?.turnFlags?.skillsPlayed ?? 0) === 0) {
+    discount += relicAmount(run, 'firstSkillDiscount');
+  }
+  return Math.max(0, stats.cost - discount);
 }
 
 export function cardRarityWeight(rarity: CardDef['rarity'], kind: BattleKind | 'shop' | 'event'): number {
@@ -185,6 +247,8 @@ export interface BuildEnemyOptions {
   variant?: number;
   /** Assisted runs: attack damage multiplier (0.75 = 25% less). */
   assistDamageMult?: number;
+  /** Extra max HP multiplier for smaller pack enemies (e.g. 0.55). */
+  hpMult?: number;
 }
 
 export function buildEnemy(
@@ -203,7 +267,8 @@ export function buildEnemy(
         enemyHpScale(kind, floorRow) *
         oathEnemyHpMultiplier(kind, oath) *
         challengeEliteHpMultiplier(extra?.challengeId, kind) *
-        (extra?.dailyEnemyHpMultiplier ?? 1),
+        (extra?.dailyEnemyHpMultiplier ?? 1) *
+        (extra?.hpMult ?? 1),
     ),
   );
   return {
@@ -225,6 +290,26 @@ export function buildEnemy(
       ? { assistDamageMult: extra.assistDamageMult }
       : {}),
   };
+}
+
+/** Enemies in a battle that are still alive (HP above 0). */
+export function getAliveEnemies(battle: Pick<BattleState, 'enemies'>): BattleEnemy[] {
+  return battle.enemies.filter((enemy) => enemy.hp > 0);
+}
+
+/** Index of the targeted enemy. Falls back to the first living enemy when the target is down. */
+export function getTargetEnemyIndex(battle: Pick<BattleState, 'enemies' | 'targetIndex'>): number {
+  const enemies = battle.enemies;
+  if (enemies.length === 0) return 0;
+  const wanted = Math.max(0, Math.min(enemies.length - 1, Math.floor(battle.targetIndex ?? 0)));
+  if (enemies[wanted] && enemies[wanted].hp > 0) return wanted;
+  const firstAlive = enemies.findIndex((enemy) => enemy.hp > 0);
+  return firstAlive >= 0 ? firstAlive : wanted;
+}
+
+/** The enemy single-target cards and Capture act on. Falls back to the first living enemy. */
+export function getTargetEnemy(battle: Pick<BattleState, 'enemies' | 'targetIndex'>): BattleEnemy {
+  return battle.enemies[getTargetEnemyIndex(battle)];
 }
 
 /**
@@ -263,6 +348,8 @@ export interface DamageCalcInput {
   defenderVulnerable: boolean;
   attackElement: Element | 'none';
   defenderElement: Element;
+  /** Active wildkin's element. When set, same-type hits ×1.25 and off-type hits ×0.8. */
+  attackerElement?: Element;
 }
 
 export interface DamageCalcResult {
@@ -270,33 +357,69 @@ export interface DamageCalcResult {
   effectiveness: Effectiveness;
 }
 
-/** Final damage for one hit. Order: base + Strength, ×0.75 Weak, ×1.5 Vulnerable, ×type, floor, min 1. */
+/** Final damage for one hit. Order: base + Strength, ×0.75 Weak, ×1.5 Vulnerable, ×type, ×type match, floor, min 1. */
 export function calcAttackDamage(input: DamageCalcInput): DamageCalcResult {
   const effectiveness = getEffectiveness(input.attackElement, input.defenderElement);
   let value = Math.max(0, input.base + input.attackerStrength);
   if (input.attackerWeak) value *= 0.75;
   if (input.defenderVulnerable) value *= 1.5;
   value *= TYPE_MULTIPLIER[effectiveness];
+  if (input.attackerElement) {
+    value *= typeMatchMultiplier(getTypeMatch(input.attackerElement, input.attackElement));
+  }
   return { amount: Math.max(1, Math.floor(value + 1e-9)), effectiveness };
 }
 
-/** Player-side damage with every relic / status modifier folded in. */
+/**
+ * Flat damage reduction from an enemy's flat-armor habit (Stonehide), including
+ * a second habit lent by Oath X. Returns null when the enemy has no such habit.
+ */
+export function getFlatArmorTrait(enemy: {
+  speciesId?: string | null;
+  extraTraitSpeciesId?: string | null;
+} | null | undefined): { amount: number; name: string } | null {
+  if (!enemy) return null;
+  for (const id of [enemy.speciesId, enemy.extraTraitSpeciesId]) {
+    const trait = getFoeTrait(id);
+    if (trait && trait.effect.type === 'flatArmor' && trait.effect.amount > 0) {
+      return { amount: trait.effect.amount, name: trait.name };
+    }
+  }
+  return null;
+}
+
+/** Player-side damage with every relic / status / type-match modifier folded in. */
 export function calcPlayerCardHit(input: {
   run: RunState;
   cardDef: CardDef;
   effects: CardEffects;
   upgradedHitBonus: number;
+  /** Flat damage added to each hit before multipliers (switch-bonus damage). */
+  flatDamageBonus?: number;
   activeStatus: CombatantStatus;
   enemyStatus: CombatantStatus;
   enemyElement: Element;
+  /** Species of the enemy being hit. Used for flat damage reduction habits such as Stonehide. */
+  enemySpeciesId?: string;
+  /** Extra habit species on the enemy (Oath X), checked for flat armor too. */
+  enemyExtraTraitSpeciesId?: string;
+  /** Active wildkin's element. When omitted (no active wildkin), the hit has no type-match change. */
+  attackerElement?: Element;
   keenFangActive: boolean;
-}): DamageCalcResult & { base: number } {
-  const { run, cardDef, effects, activeStatus, enemyStatus, enemyElement } = input;
+}): DamageCalcResult & { base: number; typeMatch: TypeMatch; statusBonus: number } {
+  const { run, cardDef, effects, activeStatus, enemyStatus, enemyElement, attackerElement } = input;
   let base = effects.damage ?? 0;
   if (effects.bonusVsStatus) {
     const status = effects.bonusVsStatus.status;
     if ((enemyStatus[status] ?? 0) > 0) base += effects.bonusVsStatus.amount;
   }
+  // Hunter's Lens: +X damage while the target has any of Burn, Weak or Vulnerable.
+  let statusBonus = 0;
+  if ((enemyStatus.burn ?? 0) > 0 || (enemyStatus.weak ?? 0) > 0 || (enemyStatus.vulnerable ?? 0) > 0) {
+    statusBonus = relicAmount(run, 'statusDamageBonus');
+    base += statusBonus;
+  }
+  base += input.flatDamageBonus ?? 0;
   base += input.upgradedHitBonus;
   base += elementDamageBonus(run, cardDef.element);
   const calc = calcAttackDamage({
@@ -306,8 +429,16 @@ export function calcPlayerCardHit(input: {
     defenderVulnerable: enemyStatus.vulnerable > 0,
     attackElement: cardDef.element,
     defenderElement: enemyElement,
+    attackerElement,
   });
-  return { ...calc, base };
+  const typeMatch = attackerElement ? getTypeMatch(attackerElement, cardDef.element) : 'neutral';
+  // Flat armor (Stonehide): each hit loses a fixed amount after every multiplier, never below 1.
+  const armor = getFlatArmorTrait({
+    speciesId: input.enemySpeciesId,
+    extraTraitSpeciesId: input.enemyExtraTraitSpeciesId,
+  });
+  const amount = armor && armor.amount > 0 ? Math.max(1, calc.amount - armor.amount) : calc.amount;
+  return { ...calc, amount, base, typeMatch, statusBonus };
 }
 
 function buildEnemyIntent(
@@ -398,6 +529,8 @@ export const COMBAT_RULES = {
   handSize: HAND_SIZE,
   superEffective: 1.5,
   resisted: 0.75,
+  sameType: SAME_TYPE_BONUS,
+  offType: OFF_TYPE_PENALTY,
   vulnerable: 1.5,
   weak: 0.75,
   captureThreshold: 0.3,

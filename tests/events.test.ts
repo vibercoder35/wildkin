@@ -90,7 +90,7 @@ function isSignatureCardOf(card: CardInstance, speciesId: string): boolean {
 describe('reactive event options', () => {
   it('keeps unconditional options visible and hides conditional options until met', () => {
     const def = eventDef('whispering_spring');
-    const run = eventRun(5, 2, def.id);
+    const run = eventRun(5, 6, def.id);
     const visible = visibleOptionIds(run, def);
 
     expect(visible).toEqual(expect.arrayContaining(['drink', 'offer_coin', 'ask_gift']));
@@ -103,7 +103,7 @@ describe('reactive event options', () => {
 
   it('reveals element options when a party or reserve wildkin has that element', () => {
     const def = eventDef('whispering_spring');
-    const base = eventRun(5, 2, def.id);
+    const base = eventRun(5, 6, def.id);
 
     // Emberkit is Fire, and the reserve counts as owned.
     const withWaterReserve = withSpecies(base, 'bubblefin', 'reserve');
@@ -113,7 +113,7 @@ describe('reactive event options', () => {
 
     // Grass option on the shrine reacts to a Grass reserve member too.
     const shrine = eventDef('mossy_shrine');
-    const shrineRun = eventRun(5, 2, shrine.id);
+    const shrineRun = eventRun(5, 6, shrine.id);
     expect(visibleOptionIds(shrineRun, shrine)).not.toContain('leaf_wreath');
     const withGrassReserve = withSpecies(shrineRun, 'thistleback', 'reserve');
     expect(visibleOptionIds(withGrassReserve, shrine)).toContain('leaf_wreath');
@@ -122,14 +122,14 @@ describe('reactive event options', () => {
 
   it('reveals relic options only when the matching held item is owned', () => {
     const spring = eventDef('whispering_spring');
-    const springRun = eventRun(5, 2, spring.id);
+    const springRun = eventRun(5, 6, spring.id);
     const withLocket = structuredClone(springRun);
     withLocket.relics = ['tide_locket'];
     expect(visibleOptionIds(withLocket, spring)).toContain('tide_echo');
     expect(getEventOptionAvailable(withLocket, optionOf(spring.id, 'tide_echo'))).toBe(true);
 
     const satchel = eventDef('lost_satchel');
-    const satchelRun = eventRun(5, 2, satchel.id);
+    const satchelRun = eventRun(5, 6, satchel.id);
     expect(visibleOptionIds(satchelRun, satchel)).not.toContain('notes_map');
     const withNotes = structuredClone(satchelRun);
     withNotes.relics = ['field_notes'];
@@ -139,7 +139,7 @@ describe('reactive event options', () => {
 
   it('reveals species options only when that species is owned in party or reserve', () => {
     const def = eventDef('lost_satchel');
-    const base = eventRun(5, 2, def.id);
+    const base = eventRun(5, 6, def.id);
     expect(visibleOptionIds(base, def)).not.toContain('sparkit_seams');
 
     const withReserveSparkit = withSpecies(base, 'sparkit', 'reserve');
@@ -149,7 +149,7 @@ describe('reactive event options', () => {
 
   it('reveals earlier-choice options only after the matching choice was made', () => {
     const shrine = eventDef('mossy_shrine');
-    const baseShrine = eventRun(5, 2, shrine.id);
+    const baseShrine = eventRun(5, 6, shrine.id);
     expect(visibleOptionIds(baseShrine, shrine)).not.toContain('spared_bramble');
     expect(getEventOptionAvailable(baseShrine, optionOf(shrine.id, 'spared_bramble'))).toBe(false);
 
@@ -163,7 +163,7 @@ describe('reactive event options', () => {
     expect(visibleOptionIds(opened, shrine)).not.toContain('spared_bramble');
 
     const merchant = eventDef('wandering_merchant');
-    const merchantRun = eventRun(5, 7, merchant.id);
+    const merchantRun = eventRun(5, 11, merchant.id);
     expect(visibleOptionIds(merchantRun, merchant)).not.toContain('shrine_tale');
     const prayed = structuredClone(merchantRun);
     prayed.eventChoices = { mossy_shrine: 'pray' };
@@ -176,13 +176,13 @@ describe('reactive event options', () => {
     const scroll = optionOf(merchant.id, 'late_scroll');
 
     // Floor 2 is below minFloor 7 even with plenty of gold.
-    const early = eventRun(5, 2, merchant.id);
+    const early = eventRun(5, 6, merchant.id);
     early.gold = 100;
     expect(visibleOptionIds(early, merchant)).not.toContain('late_scroll');
     expect(getEventOptionAvailable(early, scroll)).toBe(false);
 
     // Floor 7 opens the option; gold is a separate, visible lock.
-    const late = eventRun(5, 7, merchant.id);
+    const late = eventRun(5, 11, merchant.id);
     late.gold = 39;
     expect(visibleOptionIds(late, merchant)).toContain('late_scroll');
     expect(getEventOptionAvailable(late, scroll)).toBe(false);
@@ -205,9 +205,9 @@ describe('reactive event options', () => {
         },
       ],
     };
-    const floor2 = eventRun(5, 2, merchant.id);
-    const floor5 = eventRun(1, 5, merchant.id);
-    const floor7 = eventRun(5, 7, merchant.id);
+    const floor2 = eventRun(5, 6, merchant.id);
+    const floor5 = eventRun(13, 5, merchant.id);
+    const floor7 = eventRun(5, 11, merchant.id);
     const mid = windowedDef.options[0];
     expect(getVisibleEventOptions(floor2, windowedDef)).toHaveLength(0);
     expect(getVisibleEventOptions(floor5, windowedDef).map((option) => option.id)).toEqual(['mid']);
@@ -227,7 +227,7 @@ describe('reactive event options', () => {
 describe('choosing event options', () => {
   it('rejects hidden and unaffordable options, then records a valid choice', () => {
     const spring = eventDef('whispering_spring');
-    const run = eventRun(5, 2, spring.id);
+    const run = eventRun(5, 6, spring.id);
     run.party[0].hp = 10;
 
     const hidden = chooseEventOption(run, 'water_listen');
@@ -257,7 +257,7 @@ describe('choosing event options', () => {
 
     // Gold-only lock: late_scroll is visible on floor 7 but needs 40 gold.
     const merchant = eventDef('wandering_merchant');
-    const poor = eventRun(5, 7, merchant.id);
+    const poor = eventRun(5, 11, merchant.id);
     poor.gold = 39;
     expect(visibleOptionIds(poor, merchant)).toContain('late_scroll');
     const blocked = chooseEventOption(poor, 'late_scroll');
@@ -269,13 +269,13 @@ describe('choosing event options', () => {
   it('unlocks a later event option after recording an earlier choice', () => {
     // Make the earlier choice on the satchel.
     const satchel = eventDef('lost_satchel');
-    const satchelRun = eventRun(5, 2, satchel.id);
+    const satchelRun = eventRun(5, 6, satchel.id);
     const afterSatchel = chooseEventOption(satchelRun, 'leave_it').run;
     expect(afterSatchel.eventChoices.lost_satchel).toBe('leave_it');
 
     // Carry that choice into a Mossy Shrine visit.
     const shrine = eventDef('mossy_shrine');
-    const shrineRun = eventRun(5, 2, shrine.id);
+    const shrineRun = eventRun(5, 6, shrine.id);
     shrineRun.eventChoices = { ...afterSatchel.eventChoices };
     expect(visibleOptionIds(shrineRun, shrine)).toContain('spared_bramble');
     expect(getEventOptionAvailable(shrineRun, optionOf(shrine.id, 'spared_bramble'))).toBe(true);
@@ -292,7 +292,7 @@ describe('event card upgrade effects', () => {
   it('upgrades exactly one signature card of the encounter species, deterministically', () => {
     const def = eventDef('encounter_cindercub');
     const option = optionOf(def.id, 'roar_together');
-    const base = withSignatureCards(withSpecies(eventRun(5, 2, def.id), 'cindercub', 'reserve'), 'cindercub');
+    const base = withSignatureCards(withSpecies(eventRun(5, 6, def.id), 'cindercub', 'reserve'), 'cindercub');
     const beforeGold = base.gold;
 
     const first = chooseEventOption(base, option.id).run;
@@ -305,7 +305,7 @@ describe('event card upgrade effects', () => {
     expect(first.eventVisit?.resultText).toBe(option.resultText);
 
     // The same seed and setup upgrades the same card.
-    const baseAgain = withSignatureCards(withSpecies(eventRun(5, 2, def.id), 'cindercub', 'reserve'), 'cindercub');
+    const baseAgain = withSignatureCards(withSpecies(eventRun(5, 6, def.id), 'cindercub', 'reserve'), 'cindercub');
     const second = chooseEventOption(baseAgain, option.id).run;
     expect(second.deck.filter((card) => card.upgraded).map((card) => card.uid)).toEqual(
       upgraded.map((card) => card.uid),
@@ -315,7 +315,7 @@ describe('event card upgrade effects', () => {
   it('grants fallback gold when every signature card of the species is already upgraded', () => {
     const def = eventDef('encounter_cindercub');
     const option = optionOf(def.id, 'roar_together');
-    const run = withSignatureCards(withSpecies(eventRun(5, 2, def.id), 'cindercub', 'reserve'), 'cindercub', true);
+    const run = withSignatureCards(withSpecies(eventRun(5, 6, def.id), 'cindercub', 'reserve'), 'cindercub', true);
     const beforeGold = run.gold;
     const beforeEarned = run.goldEarned;
     const upgradedBefore = run.deck.filter((card) => card.upgraded).length;
@@ -338,7 +338,7 @@ describe('event card upgrade effects', () => {
     expect(fallback).toBeGreaterThan(0);
 
     // Emberkit brings Fire cards; add one Water card to prove the filter is respected.
-    const base = eventRun(5, 2, def.id);
+    const base = eventRun(5, 6, def.id);
     base.deck.push({ uid: 'test-water-card', cardId: 'bubble_bop', upgraded: false });
     expect(getVisibleEventOptions(base, def).map((item) => item.id)).toContain('fire_training');
     expect(getEventOptionAvailable(base, option)).toBe(true);
@@ -371,7 +371,7 @@ describe('species encounter selection', () => {
   const standardIds = EVENTS.filter((event) => !event.speciesId).map((event) => event.id);
 
   it('picks an eligible owned species encounter before standard events (party or reserve)', () => {
-    const early = readyForEventNode(5, 2);
+    const early = readyForEventNode(5, 6);
     const earlyRun = withSpecies(early.run, 'cindercub', 'reserve');
     const enteredEarly = selectNode(earlyRun, early.node.id).run;
     expect(enteredEarly.phase).toBe('event');
@@ -379,7 +379,7 @@ describe('species encounter selection', () => {
     expect(enteredEarly.eventVisit?.eventId).toBe('encounter_cindercub');
     expect(enteredEarly.seenEventIds).toContain('encounter_cindercub');
 
-    const late = readyForEventNode(5, 7);
+    const late = readyForEventNode(5, 11);
     const lateRun = withSpecies(late.run, 'pyrelash', 'party');
     const enteredLate = selectNode(lateRun, late.node.id).run;
     expect(enteredLate.phase).toBe('event');
@@ -388,7 +388,7 @@ describe('species encounter selection', () => {
   });
 
   it('does not offer a species encounter when the species is not owned', () => {
-    const { run, node } = readyForEventNode(5, 2);
+    const { run, node } = readyForEventNode(5, 6);
     const entered = selectNode(run, node.id).run;
     expect(entered.phase).toBe('event');
     const chosen = eventDef(entered.eventVisit?.eventId ?? '');
@@ -398,15 +398,15 @@ describe('species encounter selection', () => {
 
   it('respects the home floor window on both ends', () => {
     // Cindercub's early encounter ends at floor 6; on floor 7 it is not eligible.
-    const aboveWindow = readyForEventNode(5, 7);
+    const aboveWindow = readyForEventNode(5, 11);
     const cindercubOwned = withSpecies(aboveWindow.run, 'cindercub', 'reserve');
     const enteredAbove = selectNode(cindercubOwned, aboveWindow.node.id).run;
     expect(enteredAbove.phase).toBe('event');
     expect(enteredAbove.eventVisit?.eventId).not.toBe('encounter_cindercub');
     expect(eventDef(enteredAbove.eventVisit?.eventId ?? '').speciesId).toBeUndefined();
 
-    // Pyrelash's late encounter starts at floor 6; on floor 2 it is not eligible.
-    const belowWindow = readyForEventNode(5, 2);
+    // Pyrelash's late encounter starts at floor 6; on floor 3 it is not eligible.
+    const belowWindow = readyForEventNode(1, 3);
     const pyrelashOwned = withSpecies(belowWindow.run, 'pyrelash', 'reserve');
     const enteredBelow = selectNode(pyrelashOwned, belowWindow.node.id).run;
     expect(enteredBelow.phase).toBe('event');
@@ -415,7 +415,7 @@ describe('species encounter selection', () => {
   });
 
   it('does not repeat an already seen species encounter', () => {
-    const { run, node } = readyForEventNode(5, 2);
+    const { run, node } = readyForEventNode(5, 6);
     const seenRun = withSpecies(run, 'cindercub', 'reserve');
     seenRun.seenEventIds = ['encounter_cindercub'];
     const entered = selectNode(seenRun, node.id).run;
@@ -425,7 +425,7 @@ describe('species encounter selection', () => {
   });
 
   it('prefers unseen standard events, then repeats a standard event', () => {
-    const { run, node } = readyForEventNode(5, 2);
+    const { run, node } = readyForEventNode(5, 6);
     const unseenOnlyWhispering = structuredClone(run);
     unseenOnlyWhispering.seenEventIds = standardIds.filter((id) => id !== 'whispering_spring');
     const entered = selectNode(unseenOnlyWhispering, node.id).run;

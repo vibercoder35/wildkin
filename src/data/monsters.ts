@@ -2,12 +2,13 @@ import type { MonsterDef } from '../game/types';
 
 /**
  * WILDKIN bestiary.
- * 4 starters + 8 recruitable wilds (4 early, 4 late) + 4 elite aces + 1 boss.
+ * 4 starters + 12 recruitable wilds (6 early, 6 late) + 6 elite aces + 3 bosses.
  */
 export const STARTER_IDS: string[] = ['emberkit', 'tidepaw', 'mossling', 'voltfin'];
-export const EARLY_WILD_IDS: string[] = ['cindercub', 'bubblefin', 'thistleback', 'sparkit'];
-export const LATE_WILD_IDS: string[] = ['pyrelash', 'coralisk', 'bloomoth', 'zaprook'];
-export const ELITE_IDS: string[] = ['magmaw', 'tidalon', 'bramblehorn', 'stormtalon'];
+export const EARLY_WILD_IDS: string[] = ['cindercub', 'bubblefin', 'thistleback', 'sparkit', 'pebblit', 'flurrin'];
+export const LATE_WILD_IDS: string[] = ['pyrelash', 'coralisk', 'bloomoth', 'zaprook', 'cragshell', 'frostlynx'];
+export const ELITE_IDS: string[] = ['magmaw', 'tidalon', 'bramblehorn', 'stormtalon', 'cairnox', 'winterwing'];
+export const BOSS_IDS: string[] = ['gloomstag', 'terravore', 'rimefang'];
 export const BOSS_ID = 'gloomstag';
 
 export const TRAINER_NAMES: string[] = [
@@ -798,5 +799,366 @@ export const MONSTERS: Record<string, MonsterDef> = {
       },
     ],
     movePattern: ['gloomstag_sweep', 'gloomstag_crash', 'gloomstag_bark', 'gloomstag_bloom'],
+  },
+
+  /* -------------------------- Earth wildkin -------------------------- */
+
+  pebblit: {
+    id: 'pebblit',
+    name: 'Pebblit',
+    title: 'The Pebble Mole',
+    element: 'earth',
+    role: 'wild',
+    recruitable: true,
+    flavor:
+      'A round little mole with stone plates on its back and claws made for digging. It leaves neat piles of pebbles wherever it naps.',
+    maxHp: 50,
+    enemyHp: 27,
+    signatureCards: ['pebble_toss', 'burrow_guard', 'fault_stomp', 'bedrock_stance'],
+    moves: [
+      {
+        id: 'pebblit_claw',
+        name: 'Pebble Claw',
+        damage: 6,
+        description: 'A quick swipe with blunt digging claws.',
+      },
+      {
+        id: 'pebblit_curl',
+        name: 'Stone Curl',
+        block: 6,
+        description: 'Pebblit tucks its chin and shows only its rocky back.',
+      },
+      {
+        id: 'pebblit_toss',
+        name: 'Dirt Toss',
+        damage: 5,
+        applyPlayer: { weak: 1 },
+        description: 'A spray of grit stings the eyes and saps the swing.',
+      },
+      {
+        id: 'pebblit_dig',
+        name: 'Burrow Dust',
+        applyPlayer: { vulnerable: 1 },
+        description: 'It tunnels underfoot and pops up, knocking the guard wide open.',
+      },
+    ],
+    movePattern: ['pebblit_claw', 'pebblit_curl', 'pebblit_toss', 'pebblit_dig'],
+    minFloor: 0,
+    maxFloor: 5,
+  },
+
+  cragshell: {
+    id: 'cragshell',
+    name: 'Cragshell',
+    title: 'The Canyon Tortoise',
+    element: 'earth',
+    role: 'wild',
+    recruitable: true,
+    flavor:
+      'A patient tortoise whose shell has been worn into smooth tiers by canyon wind. It carries a little garden of stonecrop on its back.',
+    maxHp: 60,
+    enemyHp: 41,
+    signatureCards: ['rock_slam', 'canyon_shell', 'fault_line', 'earthshaker'],
+    moves: [
+      {
+        id: 'cragshell_slam',
+        name: 'Shell Slam',
+        damage: 9,
+        description: 'Cragshell leans its whole weight into a shoulder check.',
+      },
+      {
+        id: 'cragshell_wall',
+        name: 'Canyon Wall',
+        block: 10,
+        description: 'It pulls in its head and becomes a wall of layered stone.',
+      },
+      {
+        id: 'cragshell_quake',
+        name: 'Quake Stomp',
+        damage: 6,
+        applyPlayer: { vulnerable: 1 },
+        description: 'A heavy stomp rattles the ground and cracks the guard.',
+      },
+      {
+        id: 'cragshell_harden',
+        name: 'Hardened Hide',
+        strength: 1,
+        description: 'Cragshell settles low as the stonecrop on its back takes root.',
+      },
+    ],
+    movePattern: ['cragshell_slam', 'cragshell_wall', 'cragshell_quake', 'cragshell_harden'],
+    minFloor: 5,
+    maxFloor: 11,
+  },
+
+  cairnox: {
+    id: 'cairnox',
+    name: 'Cairnox',
+    title: 'The Quarry Golem',
+    element: 'earth',
+    role: 'elite',
+    recruitable: false,
+    heavy: true,
+    flavor:
+      'A quarry golem built from stacked slabs and bound with old mine rope. Amber light leaks through the cracks when it wakes.',
+    maxHp: 66,
+    enemyHp: 66,
+    signatureCards: [],
+    moves: [
+      {
+        id: 'cairnox_slam',
+        name: 'Quarry Slam',
+        damage: 12,
+        description: 'A fist of stacked granite comes down like a falling cliff.',
+      },
+      {
+        id: 'cairnox_wall',
+        name: 'Stone Wall',
+        block: 12,
+        strength: 1,
+        description: 'Cairnox folds its arms and becomes a wall of loose rock.',
+      },
+      {
+        id: 'cairnox_rockslide',
+        name: 'Rock Slide',
+        damage: 8,
+        applyPlayer: { weak: 1 },
+        description: 'A shower of rubble batters the guard and knocks the wind loose.',
+      },
+      {
+        id: 'cairnox_quake',
+        name: 'Fault Quake',
+        damage: 6,
+        hits: 2,
+        applyPlayer: { vulnerable: 1 },
+        description: 'Two heavy stomps split the path and shake the footing.',
+      },
+    ],
+    movePattern: ['cairnox_slam', 'cairnox_wall', 'cairnox_rockslide', 'cairnox_quake'],
+  },
+
+  terravore: {
+    id: 'terravore',
+    name: 'Terravore',
+    title: 'Warden of the Underroots',
+    element: 'earth',
+    role: 'boss',
+    recruitable: false,
+    heavy: true,
+    flavor:
+      'An ancient digging beast that sleeps beneath the Spire’s roots. Amber crystals grow along its back, and every step wakes the earth.',
+    maxHp: 118,
+    enemyHp: 118,
+    signatureCards: [],
+    moves: [
+      {
+        id: 'terravore_slam',
+        name: 'Titan Slam',
+        damage: 13,
+        block: 5,
+        description: 'Terravore brings its whole weight down and the ground rises to shield it.',
+      },
+      {
+        id: 'terravore_quake',
+        name: 'Underroot Quake',
+        damage: 7,
+        hits: 2,
+        applyPlayer: { vulnerable: 1 },
+        description: 'Roots heave and split the floor beneath the party.',
+      },
+      {
+        id: 'terravore_hide',
+        name: 'Bedrock Hide',
+        block: 12,
+        strength: 2,
+        description: 'Crystals flare along its back as stone hardens over every weak spot.',
+      },
+      {
+        id: 'terravore_bind',
+        name: 'Root Bind',
+        applyPlayer: { weak: 2, vulnerable: 2 },
+        description: 'Ancient roots coil tight around the legs, draining strength and leaving every guard open.',
+      },
+    ],
+    movePattern: ['terravore_slam', 'terravore_quake', 'terravore_hide', 'terravore_bind'],
+  },
+
+  /* -------------------------- Frost wildkin -------------------------- */
+
+  flurrin: {
+    id: 'flurrin',
+    name: 'Flurrin',
+    title: 'The Snow Hare',
+    element: 'frost',
+    role: 'wild',
+    recruitable: true,
+    flavor:
+      'A snow hare with a coat like fresh powder and a blue shadow that follows it on bright days. It loves the first snowfall of the year.',
+    maxHp: 44,
+    enemyHp: 25,
+    signatureCards: ['snow_puff', 'icicle_drop', 'snow_drift', 'first_frost'],
+    moves: [
+      {
+        id: 'flurrin_nip',
+        name: 'Frost Nip',
+        damage: 5,
+        description: 'A quick bite that leaves a cold tingle behind.',
+      },
+      {
+        id: 'flurrin_hop',
+        name: 'Snow Hop',
+        block: 5,
+        description: 'Flurrin kicks up a little drift and ducks behind it.',
+      },
+      {
+        id: 'flurrin_bite',
+        name: 'Ice Bite',
+        damage: 4,
+        applyPlayer: { vulnerable: 1 },
+        description: 'Its cold teeth find the weak spot in any guard.',
+      },
+      {
+        id: 'flurrin_dust',
+        name: 'Shiver Dust',
+        applyPlayer: { weak: 1 },
+        description: 'A shake of powder snow leaves the enemy numb and slow.',
+      },
+    ],
+    movePattern: ['flurrin_nip', 'flurrin_hop', 'flurrin_bite', 'flurrin_dust'],
+    minFloor: 0,
+    maxFloor: 5,
+  },
+
+  frostlynx: {
+    id: 'frostlynx',
+    name: 'Frostlynx',
+    title: 'The Glacier Lynx',
+    element: 'frost',
+    role: 'wild',
+    recruitable: true,
+    flavor:
+      'A pale lynx that walks the blue ice of the upper slopes. Its tufted ears turn to catch sounds before they cross the ridge.',
+    maxHp: 54,
+    enemyHp: 39,
+    signatureCards: ['ice_fang', 'frost_pelt', 'rime_bite', 'avalanche'],
+    moves: [
+      {
+        id: 'frostlynx_pounce',
+        name: 'Glacier Pounce',
+        damage: 9,
+        description: 'Frostlynx vanishes in a blur of white and lands on the target.',
+      },
+      {
+        id: 'frostlynx_veil',
+        name: 'Rime Veil',
+        block: 9,
+        description: 'A curling veil of frost hides its outline and dulls the blow.',
+      },
+      {
+        id: 'frostlynx_bite',
+        name: 'Freezing Bite',
+        damage: 7,
+        applyPlayer: { vulnerable: 1 },
+        description: 'A frozen bite that makes the next blow land hard.',
+      },
+      {
+        id: 'frostlynx_flurry',
+        name: 'Hail Flurry',
+        applyPlayer: { weak: 1, vulnerable: 1 },
+        description: 'A swirling gust of hail numbs the limbs and cracks the guard.',
+      },
+    ],
+    movePattern: ['frostlynx_pounce', 'frostlynx_veil', 'frostlynx_bite', 'frostlynx_flurry'],
+    minFloor: 5,
+    maxFloor: 11,
+  },
+
+  winterwing: {
+    id: 'winterwing',
+    name: 'Winterwing',
+    title: 'The Rime Owl',
+    element: 'frost',
+    role: 'elite',
+    recruitable: false,
+    heavy: true,
+    flavor:
+      'A great snowy owl that hunts under the northern lights. Frost crystals crown its brow, and it flies without a sound.',
+    maxHp: 60,
+    enemyHp: 60,
+    signatureCards: [],
+    moves: [
+      {
+        id: 'winterwing_dive',
+        name: 'Frost Dive',
+        damage: 13,
+        description: 'Winterwing drops from above with talons rimed in blue ice.',
+      },
+      {
+        id: 'winterwing_rime',
+        name: 'Rime Feathers',
+        block: 10,
+        strength: 1,
+        description: 'It shakes out a cloak of icy feathers and sharpens its focus.',
+      },
+      {
+        id: 'winterwing_gale',
+        name: 'Hail Gale',
+        damage: 5,
+        hits: 2,
+        applyPlayer: { vulnerable: 1 },
+        description: 'Two beats of its wings drive freezing hail across the field.',
+      },
+      {
+        id: 'winterwing_screech',
+        name: 'Snow Screech',
+        applyPlayer: { weak: 1, vulnerable: 1 },
+        description: 'A ringing screech leaves ears numb and limbs shaky.',
+      },
+    ],
+    movePattern: ['winterwing_dive', 'winterwing_rime', 'winterwing_gale', 'winterwing_screech'],
+  },
+
+  rimefang: {
+    id: 'rimefang',
+    name: 'Rimefang',
+    title: 'Warden of the Silent Glacier',
+    element: 'frost',
+    role: 'boss',
+    recruitable: false,
+    heavy: true,
+    flavor:
+      'A huge snow leopard that guards the silent glacier at the top of the Spire. Its fangs shine like cut ice, and the air stills when it steps from the snow.',
+    maxHp: 118,
+    enemyHp: 118,
+    signatureCards: [],
+    moves: [
+      {
+        id: 'rimefang_pounce',
+        name: 'Blizzard Pounce',
+        damage: 14,
+        description: 'Rimefang leaps through a swirl of snow and lands with crushing weight.',
+      },
+      {
+        id: 'rimefang_fangs',
+        name: 'Frozen Fangs',
+        damage: 7,
+        hits: 2,
+        description: 'Two bites from fangs colder than the glacier ice.',
+      },
+      {
+        id: 'rimefang_veil',
+        name: 'Rime Veil',
+        block: 12,
+        strength: 2,
+        description: 'Ice thickens across its coat as the wind rises around it.',
+      },
+      {
+        id: 'rimefang_howl',
+        name: 'Aurora Howl',
+        applyPlayer: { weak: 2, vulnerable: 2 },
+        description: 'A long howl rolls down the glacier and leaves the party shivering.',
+      },
+    ],
+    movePattern: ['rimefang_pounce', 'rimefang_fangs', 'rimefang_veil', 'rimefang_howl'],
   },
 };

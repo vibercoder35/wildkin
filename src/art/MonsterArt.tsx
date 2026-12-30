@@ -4,12 +4,14 @@ import { MONSTER_ART_A } from './MonsterArtA';
 import { MONSTER_ART_B } from './MonsterArtB';
 import { MONSTER_ART_C } from './MonsterArtC';
 import { MONSTER_ART_D } from './MonsterArtD';
+import { MONSTER_ART_E } from './MonsterArtE';
 
 const ALL_ART: Record<string, FC<MonsterArtProps>> = {
   ...MONSTER_ART_A,
   ...MONSTER_ART_B,
   ...MONSTER_ART_C,
   ...MONSTER_ART_D,
+  ...MONSTER_ART_E,
 };
 
 const Fallback: FC<MonsterArtProps> = ({ className }) => (

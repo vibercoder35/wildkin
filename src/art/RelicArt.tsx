@@ -822,6 +822,83 @@ function HearthPearl({ id }: { id: string }) {
   );
 }
 
+/* --------------------------- Trail trinkets ------------------------------ */
+
+type TrinketShape = 'knot' | 'bell' | 'net' | 'whistle' | 'moss' | 'stone' | 'lens' | 'paint' | 'satchel';
+
+function TrailTrinket({ id, shape, body, accent }: { id: string; shape: TrinketShape; body: string; accent: string }) {
+  return (
+    <>
+      <defs>
+        <radialGradient id={`${id}-body`} cx="38%" cy="30%" r="75%">
+          <stop offset="0%" stopColor={accent} />
+          <stop offset="60%" stopColor={body} />
+          <stop offset="100%" stopColor={INK} stopOpacity="0.85" />
+        </radialGradient>
+      </defs>
+      <Shadow />
+      <circle cx="40" cy="39" r="25" fill={`url(#${id}-body)`} stroke={INK} strokeWidth="3.2" />
+      {shape === 'knot' && (
+        <g fill="none" strokeLinecap="round">
+          <path d="M28 43 C28 29 40 28 40 39 C40 50 52 49 52 35" stroke={INK} strokeWidth="5.4" />
+          <path d="M28 43 C28 29 40 28 40 39 C40 50 52 49 52 35" stroke={accent} strokeWidth="2.6" />
+        </g>
+      )}
+      {shape === 'bell' && (
+        <>
+          <path d="M27 50 C27 32 32 24 40 24 C48 24 53 32 53 50 Z" fill={accent} stroke={INK} strokeWidth="2.8" strokeLinejoin="round" />
+          <circle cx="40" cy="54" r="4.2" fill="#f6c65b" stroke={INK} strokeWidth="2.2" />
+        </>
+      )}
+      {shape === 'net' && (
+        <path
+          d="M25 32 L55 46 M25 46 L55 32 M33 25 L33 53 M47 25 L47 53"
+          fill="none"
+          stroke={INK}
+          strokeWidth="2.2"
+          strokeLinecap="round"
+        />
+      )}
+      {shape === 'whistle' && (
+        <>
+          <path d="M27 43 L50 38 C55 37 56 45 51 46 L34 50 Z" fill={accent} stroke={INK} strokeWidth="2.6" strokeLinejoin="round" />
+          <circle cx="48" cy="42" r="3" fill={INK} />
+          <path d="M30 27 C33 24 37 23 40 24" fill="none" stroke={INK} strokeWidth="2.2" strokeLinecap="round" />
+        </>
+      )}
+      {shape === 'moss' && <LeafShape x={40} y={38} r={-12} s={0.95} a={accent} b={body} />}
+      {shape === 'stone' && (
+        <>
+          <path d="M26 48 C23 38 29 27 40 26 C50 26 57 36 54 47 C50 55 31 56 26 48 Z" fill={accent} stroke={INK} strokeWidth="2.8" strokeLinejoin="round" />
+          <path d="M41 35 C36 40 36 46 40 49 C44 46 45 40 41 35 Z" fill="#ff9a3e" stroke={INK} strokeWidth="1.6" />
+        </>
+      )}
+      {shape === 'lens' && (
+        <>
+          <circle cx="37" cy="36" r="10" fill={accent} stroke={INK} strokeWidth="2.8" />
+          <path d="M45 44 L54 53" fill="none" stroke={INK} strokeWidth="5.4" strokeLinecap="round" />
+          <path d="M45 44 L54 53" fill="none" stroke={body} strokeWidth="2.4" strokeLinecap="round" />
+          <path d="M32 33 C34 30 37 29 40 30" fill="none" stroke="#ffffff" strokeWidth="2" strokeLinecap="round" opacity="0.85" />
+        </>
+      )}
+      {shape === 'paint' && (
+        <>
+          <path d="M28 48 C32 32 48 30 52 48" fill="none" stroke={accent} strokeWidth="7" strokeLinecap="round" opacity="0.9" />
+          <path d="M30 42 L50 36 M31 49 L49 47" fill="none" stroke={INK} strokeWidth="2.6" strokeLinecap="round" />
+        </>
+      )}
+      {shape === 'satchel' && (
+        <>
+          <rect x="27" y="33" width="27" height="21" rx="6" fill={accent} stroke={INK} strokeWidth="2.8" />
+          <path d="M27 40 C34 34 47 34 54 40" fill="none" stroke={INK} strokeWidth="2.4" />
+          <circle cx="40" cy="43" r="2.6" fill={INK} />
+        </>
+      )}
+      <Sparkle x={63} y={19} s={0.5} fill={accent} />
+    </>
+  );
+}
+
 export function RelicArt({ relicId, className }: { relicId: string; className?: string }) {
   const id = uidOf(useId());
   let art: ReactNode;
@@ -885,6 +962,33 @@ export function RelicArt({ relicId, className }: { relicId: string; className?: 
       break;
     case 'hearth_pearl':
       art = <HearthPearl id={id} />;
+      break;
+    case 'quickroot_knot':
+      art = <TrailTrinket id={id} shape="knot" body="#5fa05a" accent="#c9ef8e" />;
+      break;
+    case 'echo_bell':
+      art = <TrailTrinket id={id} shape="bell" body="#b7793a" accent="#ffe79a" />;
+      break;
+    case 'hollow_net':
+      art = <TrailTrinket id={id} shape="net" body="#7a8f9c" accent="#d7f1fa" />;
+      break;
+    case 'trailwhistle':
+      art = <TrailTrinket id={id} shape="whistle" body="#4f8f6a" accent="#ffe08a" />;
+      break;
+    case 'mending_moss':
+      art = <TrailTrinket id={id} shape="moss" body="#4c8b52" accent="#bfe89a" />;
+      break;
+    case 'kindling_stone':
+      art = <TrailTrinket id={id} shape="stone" body="#b6542e" accent="#ffb347" />;
+      break;
+    case 'hunters_lens':
+      art = <TrailTrinket id={id} shape="lens" body="#3f7f8c" accent="#c9f4ee" />;
+      break;
+    case 'war_paint':
+      art = <TrailTrinket id={id} shape="paint" body="#a83e3a" accent="#ffd0a6" />;
+      break;
+    case 'wide_satchel':
+      art = <TrailTrinket id={id} shape="satchel" body="#8a6238" accent="#f4d59a" />;
       break;
     default:
       art = (

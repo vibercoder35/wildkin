@@ -16,6 +16,7 @@ import {
   catchAction,
   chooseEventOption,
   chooseRewardCard,
+  chooseRewardRelic,
   chooseSummitBoonAction,
   continueFromVictory,
   continueSummit,
@@ -37,7 +38,9 @@ import {
   shopRemoveCard,
   switchActiveAction,
 } from './run';
+import { setTargetAction } from './combat';
 import { applyBondEvents, getBondLevel, getBondLevelsSnapshot, mergeCodexDiscoveries } from './progression';
+import { applyRunStats } from './runStats';
 import { evaluateMilestones, getMilestoneDef } from './milestones';
 import { getTip } from './tips';
 import { recordSaveBackup, restoreSaveBackup } from './backups';
@@ -86,11 +89,13 @@ export interface GameActions {
   selectNode: (nodeId: string) => GameResult;
   playCard: (handIndex: number) => GameResult;
   switchActive: (targetUid: string) => GameResult;
+  setTarget: (enemyIndex: number) => GameResult;
   catchMonster: () => GameResult;
   endTurn: () => GameResult;
   resolveEnemyTurn: () => GameResult;
   continueFromVictory: () => GameResult;
   chooseReward: (cardId: string | null) => GameResult;
+  chooseRewardRelic: (relicId: string | null) => GameResult;
   leaveReward: () => GameResult;
   acceptPact: (pactId: string) => GameResult;
   declinePacts: () => GameResult;
@@ -226,6 +231,8 @@ export function useGame(): { state: GameState; actions: GameActions } {
           }
         }
         meta = mergeCodexDiscoveries(meta, run);
+        // Fold this action's events into the Climb report stats.
+        run = applyRunStats(run, raw.events);
       }
 
       const runs = prev.runs.map((item) => (item.id === prev.activeRunId && run ? run : item));
@@ -446,11 +453,13 @@ export function useGame(): { state: GameState; actions: GameActions } {
     selectNode: (nodeId) => commit((run) => selectNode(run, nodeId)),
     playCard: (handIndex) => commit((run) => playCardAction(run, handIndex)),
     switchActive: (targetUid) => commit((run) => switchActiveAction(run, targetUid)),
+    setTarget: (enemyIndex) => commit((run) => setTargetAction(run, enemyIndex)),
     catchMonster: () => commit((run) => catchAction(run)),
     endTurn: () => commit((run) => endTurnAction(run)),
     resolveEnemyTurn: () => commit((run) => resolveEnemyTurnAction(run)),
     continueFromVictory: () => commit((run) => continueFromVictory(run)),
     chooseReward: (cardId) => commit((run) => chooseRewardCard(run, cardId)),
+    chooseRewardRelic: (relicId) => commit((run) => chooseRewardRelic(run, relicId)),
     leaveReward: () => commit((run) => leaveReward(run)),
     acceptPact: (pactId) => commit((run) => acceptPact(run, pactId)),
     declinePacts: () => commit((run) => declinePacts(run)),

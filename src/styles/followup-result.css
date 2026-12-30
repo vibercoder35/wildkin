@@ -108,9 +108,132 @@
   letter-spacing: 0.02em;
 }
 
+/* ---- Defeat recap: how a lost climb ended ---- */
+
+.result-defeat-recap {
+  display: flex;
+  flex-direction: column;
+  padding: clamp(14px, 2vw, 20px);
+  border-radius: 22px;
+  border-color: rgba(232, 122, 96, 0.34);
+  background: linear-gradient(160deg, rgba(232, 122, 96, 0.1), rgba(7, 22, 17, 0.55));
+}
+
+.result-defeat-recap .panel-heading {
+  margin-bottom: 10px;
+}
+
+.result-defeat-recap__lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.result-defeat-recap__lines li {
+  position: relative;
+  padding-left: 16px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  line-height: 1.42;
+  color: rgba(245, 234, 208, 0.86);
+  overflow-wrap: anywhere;
+}
+
+.result-defeat-recap__lines li::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 0.5em;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #f0a08a;
+}
+
+/* ---- Climb report: damage, cards played, best card, catches, bond ---- */
+
+.result-climb-report {
+  display: flex;
+  flex-direction: column;
+  padding: clamp(14px, 2vw, 20px);
+  border-radius: 22px;
+}
+
+.result-climb-report .panel-heading {
+  margin-bottom: 10px;
+}
+
+.result-climb-report__grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.result-climb-report__tile {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
+  padding: 10px 11px;
+  border-radius: 14px;
+  border: 1px solid rgba(246, 196, 83, 0.24);
+  background: linear-gradient(160deg, rgba(246, 196, 83, 0.12), rgba(7, 22, 17, 0.5));
+}
+
+.result-climb-report__icon {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  border: 1px solid rgba(246, 196, 83, 0.36);
+  background: rgba(246, 196, 83, 0.16);
+  color: #ffe0a0;
+}
+
+.result-climb-report__body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.result-climb-report__body strong {
+  font-family: var(--font-display);
+  font-weight: 750;
+  font-size: 1.2rem;
+  line-height: 1.1;
+  color: #fff1d4;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.result-climb-report__body span {
+  font-size: 0.66rem;
+  font-weight: 800;
+  line-height: 1.25;
+  color: rgba(245, 234, 208, 0.62);
+}
+
+@media (max-width: 900px) {
+  .result-climb-report__grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 520px) {
   .result-milestones__list {
     grid-template-columns: 1fr;
+  }
+  .result-climb-report__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .result-climb-report__tile[data-stat="best-card"] {
+    grid-column: 1 / -1;
   }
   .result-score__side {
     align-items: flex-start;

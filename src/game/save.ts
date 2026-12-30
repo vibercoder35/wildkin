@@ -1,13 +1,15 @@
 import { CARDS } from '../data/cards';
 import { EVENTS } from '../data/events';
-import { MONSTERS, STARTER_IDS } from '../data/monsters';
+import { BOSS_IDS, MONSTERS, STARTER_IDS } from '../data/monsters';
 import { FORGED_RELIC_IDS, RELICS } from '../data/relics';
 import { mixSeed } from './rng';
 import { isValidSeed } from './seed';
+import { getBossSpeciesForSeed, summitMapSeed } from './map';
 import { MAX_BATTLE_LOG } from './battleLog';
 import { DAILY_HISTORY_LIMIT, RUN_HISTORY_LIMIT, SEED_RECORD_LIMIT, dateKeyToMs } from './records';
 import { MILESTONE_IDS } from './milestones';
-import { MAX_BOND_LEVEL } from './progression';
+import { MAX_BOND_LEVEL, isBondableSpecies } from './progression';
+import { RUN_STAT_MAX, sanitizeRunStats } from './runStats';
 import { REQUEST_IDS, getRequestDef } from './requests';
 import { TIP_IDS } from './tips';
 import { PACT_IDS } from './pacts';
@@ -41,7 +43,7 @@ export const SAVE_EXPORT_FORMAT = 'wildkin-save';
 
 const DEFAULT_STARTERS = ['emberkit', 'tidepaw', 'mossling'];
 const ACTIVE_PHASES = ['map', 'battle', 'victory', 'reward', 'rest', 'shop', 'event', 'landmark'];
-const NODE_TYPES: readonly NodeType[] = ['wild', 'elite', 'rest', 'shop', 'event', 'boss', 'nest', 'well', 'shrine'];
+const NODE_TYPES: readonly NodeType[] = ['wild', 'elite', 'rest', 'shop', 'event', 'boss', 'gatekeeper', 'nest', 'well', 'shrine'];
 const LANDMARK_KINDS = ['nest', 'well', 'shrine'] as const;
 const BATTLE_KINDS = ['wild', 'elite', 'boss'] as const;
 const BATTLE_PHASES = ['player', 'enemy', 'won', 'lost'] as const;
@@ -122,6 +124,30 @@ function isBondMap(value: unknown): boolean {
   if (!isRecord(value)) return false;
   for (const [speciesId, amount] of Object.entries(value)) {
     if (!isSpeciesId(speciesId) || !isNonNegInt(amount)) return false;
+  }
+  return true;
+}
+
+/** Climb report stats: three counters plus total damage per card id. */
+function isRunStats(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  if (
+    !isNonNegInt(value.damageDealt, RUN_STAT_MAX) ||
+    !isNonNegInt(value.cardsPlayed, RUN_STAT_MAX) ||
+    !isNonNegInt(value.bondEarned, RUN_STAT_MAX)
+  ) {
+    return false;
+  }
+  if (!isRecord(value.cardDamage)) return false;
+  for (const [cardId, amount] of Object.entries(value.cardDamage)) {
+    if (!isCardId(cardId) || !isNonNegInt(amount, RUN_STAT_MAX)) return false;
+  }
+  if (value.damageTaken !== undefined && !isNonNegInt(value.damageTaken, RUN_STAT_MAX)) return false;
+  if (value.biggestHitTaken !== undefined && value.biggestHitTaken !== null) {
+    const hit = value.biggestHitTaken;
+    if (!isRecord(hit) || !isNonNegInt(hit.amount, RUN_STAT_MAX) || typeof hit.source !== 'string' || hit.source.length > 80) {
+      return false;
+    }
   }
   return true;
 }
@@ -400,7 +426,7 @@ export function normalizeMeta(value: unknown): MetaState {
   if (isRecord(value.bonds)) {
     for (const id of Object.keys(MONSTERS)) {
       const amount = nonNegativeInt(value.bonds[id]);
-      if (amount > 0) bonds[id] = amount;
+      if (amount > 0 && isBondableSpecies(id)) bonds[id] = amount;
     }
   }
   const seenCards = Array.isArray(value.seenCards) ? Array.from(new Set(value.seenCards.filter(isCardId))) : [];
@@ -492,6 +518,7 @@ interface ValidMap extends Record<string, unknown> {
   rows: ValidMapNode[][];
   nodes: Record<string, ValidMapNode>;
   bossId: string;
+  bossSpeciesId?: string;
 }
 
 function isCardInstance(value: unknown): boolean {
@@ -533,6 +560,12 @@ function isMapNode(value: unknown): value is ValidMapNode {
 function isMap(value: unknown): value is ValidMap {
   if (!isRecord(value) || !Array.isArray(value.rows) || !isRecord(value.nodes)) return false;
   if (value.rows.length !== ACT_ROWS + 1 || typeof value.bossId !== 'string') return false;
+  if (
+    value.bossSpeciesId !== undefined &&
+    (typeof value.bossSpeciesId !== 'string' || !BOSS_IDS.includes(value.bossSpeciesId))
+  ) {
+    return false;
+  }
 
   const nodes: Record<string, ValidMapNode> = {};
   for (const [id, raw] of Object.entries(value.nodes)) {
@@ -581,6 +614,26 @@ function isValidPath(value: unknown, map: ValidMap): value is string[] {
   return true;
 }
 
+function isBattleEnemy(enemy: unknown): boolean {
+  if (!isRecord(enemy) || !isSpeciesId(enemy.speciesId) || !isOneOf(enemy.kind, BATTLE_KINDS)) return false;
+  if (enemy.trainerName !== undefined && typeof enemy.trainerName !== 'string') return false;
+  if (!isFiniteNumber(enemy.hp) || !isFiniteNumber(enemy.maxHp) || enemy.maxHp <= 0 || enemy.hp < 0 || enemy.hp > enemy.maxHp) {
+    return false;
+  }
+  if (!isNonNegInt(enemy.patternIndex) || typeof enemy.enraged !== 'boolean' || !isNonNegInt(enemy.floorRow, MAX_BATTLE_FLOOR_ROW)) {
+    return false;
+  }
+  if (enemy.variant !== undefined && !isNonNegInt(enemy.variant, 3)) return false;
+  if (
+    enemy.assistDamageMult !== undefined &&
+    (!isFiniteNumber(enemy.assistDamageMult) || enemy.assistDamageMult <= 0 || enemy.assistDamageMult > 1)
+  ) {
+    return false;
+  }
+  if (enemy.extraTraitSpeciesId !== undefined && !isSpeciesId(enemy.extraTraitSpeciesId)) return false;
+  return isStatusRecord(enemy);
+}
+
 function isBattle(value: unknown, partyUids: Set<string>, map: ValidMap): boolean {
   if (!isRecord(value)) return false;
   if (!isOneOf(value.kind, BATTLE_KINDS)) return false;
@@ -601,24 +654,34 @@ function isBattle(value: unknown, partyUids: Set<string>, map: ValidMap): boolea
   if (!isFiniteNumber(value.cardsPlayed) || !isFiniteNumber(value.attacksPlayed)) return false;
   if (typeof value.captured !== 'boolean' || !isOneOf(value.phase, BATTLE_PHASES)) return false;
 
-  const enemy = value.enemy;
-  if (!isRecord(enemy) || !isSpeciesId(enemy.speciesId) || !isOneOf(enemy.kind, BATTLE_KINDS)) return false;
-  if (enemy.trainerName !== undefined && typeof enemy.trainerName !== 'string') return false;
-  if (!isFiniteNumber(enemy.hp) || !isFiniteNumber(enemy.maxHp) || enemy.maxHp <= 0 || enemy.hp < 0 || enemy.hp > enemy.maxHp) {
-    return false;
-  }
-  if (!isNonNegInt(enemy.patternIndex) || typeof enemy.enraged !== 'boolean' || !isNonNegInt(enemy.floorRow, MAX_BATTLE_FLOOR_ROW)) {
-    return false;
-  }
-  if (enemy.variant !== undefined && !isNonNegInt(enemy.variant, 3)) return false;
+  if (!Array.isArray(value.enemies) || value.enemies.length < 1 || value.enemies.length > 3) return false;
+  if (!value.enemies.every(isBattleEnemy)) return false;
   if (
-    enemy.assistDamageMult !== undefined &&
-    (!isFiniteNumber(enemy.assistDamageMult) || enemy.assistDamageMult <= 0 || enemy.assistDamageMult > 1)
+    typeof value.targetIndex !== 'number' ||
+    !Number.isInteger(value.targetIndex) ||
+    value.targetIndex < 0 ||
+    value.targetIndex >= value.enemies.length
   ) {
     return false;
   }
+  if (value.turnFlags !== undefined) {
+    const flags = value.turnFlags;
+    if (
+      !isRecord(flags) ||
+      !isNonNegInt(flags.cardsPlayed) ||
+      !isNonNegInt(flags.skillsPlayed) ||
+      typeof flags.switched !== 'boolean'
+    ) {
+      return false;
+    }
+  }
+  if (value.defeatedBy !== undefined) {
+    if (typeof value.defeatedBy !== 'string' || value.defeatedBy.length === 0 || value.defeatedBy.length > 80) {
+      return false;
+    }
+  }
   if (!isBattleLog(value.log)) return false;
-  return isStatusRecord(enemy);
+  return true;
 }
 
 function isPactOffer(value: unknown): boolean {
@@ -642,6 +705,23 @@ function isReward(value: unknown, map: ValidMap): boolean {
   if (!isFiniteNumber(value.gold) || value.gold < 0) return false;
   if (!Array.isArray(value.cardChoices) || !value.cardChoices.every(isCardId)) return false;
   if (value.relicId !== undefined && !isRelicId(value.relicId)) return false;
+  if (value.relicChoices !== undefined) {
+    if (
+      !Array.isArray(value.relicChoices) ||
+      value.relicChoices.length < 1 ||
+      value.relicChoices.length > 3 ||
+      !value.relicChoices.every(isRelicId) ||
+      new Set(value.relicChoices as string[]).size !== value.relicChoices.length
+    ) {
+      return false;
+    }
+  }
+  if (value.relicChoiceMade !== undefined && typeof value.relicChoiceMade !== 'boolean') return false;
+  if (value.chosenRelicId !== undefined && value.chosenRelicId !== null) {
+    if (!isRelicId(value.chosenRelicId) || !(value.relicChoices as unknown[] | undefined)?.includes(value.chosenRelicId)) {
+      return false;
+    }
+  }
   if (value.healed !== undefined && (!isFiniteNumber(value.healed) || value.healed < 0)) return false;
   if (value.caught !== undefined) {
     const caught = value.caught;
@@ -779,6 +859,7 @@ function validateRun(run: Record<string, unknown>): boolean {
   if (typeof run.forgeUsed !== 'boolean') return false;
   if (run.recentBondGains !== undefined && !isBondMap(run.recentBondGains)) return false;
   if (run.bondLevelUps !== undefined && !isBondLevelUps(run.bondLevelUps)) return false;
+  if (run.stats !== undefined && !isRunStats(run.stats)) return false;
   if (
     run.newMilestones !== undefined &&
     (!Array.isArray(run.newMilestones) || !run.newMilestones.every(isMilestoneId))
@@ -896,8 +977,14 @@ export function migrateRun(value: unknown): RunState | null {
 
     const seen = new Set<string>();
     const caught = new Set<string>();
-    if (isRecord(run.battle) && isRecord(run.battle.enemy) && isSpeciesId(run.battle.enemy.speciesId)) {
-      seen.add(run.battle.enemy.speciesId);
+    if (isRecord(run.battle)) {
+      if (Array.isArray(run.battle.enemies)) {
+        for (const enemy of run.battle.enemies) {
+          if (isRecord(enemy) && isSpeciesId(enemy.speciesId)) seen.add(enemy.speciesId);
+        }
+      } else if (isRecord(run.battle.enemy) && isSpeciesId(run.battle.enemy.speciesId)) {
+        seen.add(run.battle.enemy.speciesId);
+      }
     }
     const collect = (list: unknown): void => {
       if (!Array.isArray(list)) return;
@@ -972,6 +1059,53 @@ export function migrateRun(value: unknown): RunState | null {
   if (run.forgedRelics === undefined) run.forgedRelics = [];
   if (run.forgeUsed === undefined) run.forgeUsed = false;
   if (run.landmarkVisit === undefined) run.landmarkVisit = null;
+
+  // Maps record which Grove Warden waits at the crown. Older maps pick one from the seed that built them.
+  if (isRecord(run.map) && run.map.bossSpeciesId === undefined) {
+    const seed = typeof run.seed === 'number' && Number.isFinite(run.seed) ? run.seed : 0;
+    const leg = typeof run.summitLeg === 'number' && Number.isFinite(run.summitLeg) ? run.summitLeg : 0;
+    run.map.bossSpeciesId = getBossSpeciesForSeed(leg > 0 ? summitMapSeed(seed, leg) : seed);
+  }
+
+  // Trainer partners and Grove Wardens no longer earn bond. Drop stale bond data for them from old saves.
+  const isKnownNonBondable = (id: string): boolean => Boolean(MONSTERS[id] && !isBondableSpecies(id));
+  if (isRecord(run.recentBondGains)) {
+    for (const id of Object.keys(run.recentBondGains)) {
+      if (isKnownNonBondable(id)) delete run.recentBondGains[id];
+    }
+  }
+  if (Array.isArray(run.bondLevelUps)) {
+    run.bondLevelUps = run.bondLevelUps.filter(
+      (entry) =>
+        !(isRecord(entry) && typeof entry.speciesId === 'string' && isKnownNonBondable(entry.speciesId)),
+    );
+  }
+  if (isRecord(run.bondLevels)) {
+    for (const id of Object.keys(run.bondLevels)) {
+      if (isKnownNonBondable(id)) delete run.bondLevels[id];
+    }
+  }
+
+  // Multi-enemy battles: old saves store one `enemy`; convert it to the enemies list.
+  if (isRecord(run.battle)) {
+    const battle = run.battle;
+    if (!Array.isArray(battle.enemies) && isRecord(battle.enemy)) {
+      battle.enemies = [battle.enemy];
+      delete battle.enemy;
+    }
+    if (Array.isArray(battle.enemies)) {
+      if (typeof battle.targetIndex !== 'number' || !Number.isFinite(battle.targetIndex)) battle.targetIndex = 0;
+      if (battle.turnFlags === undefined) battle.turnFlags = { cardsPlayed: 0, skillsPlayed: 0, switched: false };
+    }
+  }
+
+  // Climb report stats are optional. Old saves stay without them; damaged or
+  // hand-edited stats are cleaned up or dropped instead of failing the save.
+  if (run.stats !== undefined) {
+    const cleanStats = sanitizeRunStats(run.stats);
+    if (cleanStats) run.stats = cleanStats;
+    else delete run.stats;
+  }
 
   if (!validateRun(run)) return null;
 

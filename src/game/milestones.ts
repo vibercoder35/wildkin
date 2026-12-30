@@ -39,7 +39,7 @@ export const MILESTONES: MilestoneDef[] = [
     id: 'first_win',
     name: 'Crown Breaker',
     title: 'Wardenbane',
-    description: 'Defeat Gloomstag and finish a climb.',
+    description: 'Defeat a Grove Warden and finish a climb.',
     icon: 'crown',
   },
   {
@@ -53,7 +53,7 @@ export const MILESTONES: MilestoneDef[] = [
     id: 'all_wilds',
     name: 'Kindred Spirits',
     title: 'Wildheart',
-    description: 'Catch all 8 wild wildkin.',
+    description: 'Catch every wild wildkin.',
     icon: 'heart',
   },
   {

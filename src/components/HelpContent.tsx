@@ -1,15 +1,18 @@
 import { ElementIcon } from '../art/ElementIcon';
 import { MonsterArt } from '../art/MonsterArt';
 import { OATH_RULES, oathRoman } from '../game/oath';
-import { ELEMENT_INFO } from '../game/rules';
+import { ELEMENT_INFO, ELEMENT_ORDER, STRONG_AGAINST, getWeaknesses } from '../game/rules';
 import { KEYWORD_TIPS } from './KeywordText';
 
-const TYPE_TRIADS: Array<{ a: 'fire' | 'water' | 'grass' | 'electric'; b: 'fire' | 'water' | 'grass' | 'electric' }> = [
-  { a: 'fire', b: 'grass' },
-  { a: 'grass', b: 'water' },
-  { a: 'water', b: 'fire' },
-  { a: 'electric', b: 'water' },
-];
+const TYPE_ROWS = ELEMENT_ORDER.flatMap((attacker) =>
+  STRONG_AGAINST[attacker].map((defender) => ({ attacker, defender })),
+);
+const WEAKNESS_LINE = ELEMENT_ORDER.map(
+  (element) =>
+    `${ELEMENT_INFO[element].label} is weak to ${getWeaknesses(element)
+      .map((weak) => ELEMENT_INFO[weak].label)
+      .join(' and ')}`,
+).join('; ');
 
 const KEY_ROWS = ['Block', 'Burn', 'Weak', 'Vulnerable', 'Strength', 'Exhaust'] as const;
 
@@ -20,10 +23,11 @@ export function HelpContent() {
       <section className="help-section">
         <h3>The climb</h3>
         <p>
-          Guide your party up the <strong>Verdant Spire</strong>, a branching path of 13 floors, to face{' '}
-          <strong>Gloomstag</strong>, Warden of the Verdant Crown. Pick a path at each fork: wild battles,
-          trainer elites, rest sites, wandering shops, events and rare landmarks all wait along the way. Defeat the
-          Warden to complete the base climb, then keep climbing into the Summit.
+          Guide your party up the <strong>Verdant Spire</strong>, a branching path of 13 floors, to face one of three{' '}
+          <strong>Grove Wardens</strong> at the crown: Gloomstag, Terravore, or Rimefang. Pick a path at each fork: wild
+          battles, trainer elites, rest sites, wandering shops, events and rare landmarks all wait along the way. Every
+          path crosses a gatekeeper elite on floor 7, and some wild stops hold packs of two wildkin. Defeat the Warden to
+          complete the base climb, then keep climbing into the Summit.
         </p>
         <p>
           Your climbs save after every action. You can keep up to <strong>3 saved climbs</strong> at once. A new run
@@ -48,7 +52,7 @@ export function HelpContent() {
           </div>
           <div className="help-card">
             <strong>Telegraphed intents & previews</strong>
-            <p>The enemy shows its next move plus the two moves after it. Select a card to see its real result: damage per hit and total, type and status modifiers, Block, heal, and a Lethal tag when it kills. Next to the intent and End turn you also see incoming damage after your Block and statuses, the HP you will have left, and a Lethal warning when the hit would faint you.</p>
+            <p>Each enemy shows its next move plus the two moves after it. Select a card to see its real result: damage per hit and total, type and status modifiers, Block, heal, and a Lethal tag when it kills. Next to the intents and End turn you also see total incoming damage from all living enemies after your Block and statuses, the HP you will have left, and a Lethal warning when the hit would faint you.</p>
           </div>
           <div className="help-card">
             <strong>Battle log & damage math</strong>
@@ -61,6 +65,14 @@ export function HelpContent() {
           <div className="help-card">
             <strong>Fainting</strong>
             <p>If the active wildkin faints, the next conscious party member steps in for free. If nobody is left, the run ends.</p>
+          </div>
+          <div className="help-card">
+            <strong>Targeting &amp; packs</strong>
+            <p>Some wild stops hold a pack of two wildkin (the second has 55% HP). Tap an enemy to target it. Single-target cards and Capture hit the target; Scatter Spores and other all-enemy cards hit every living enemy. Every living enemy acts each enemy turn, and the battle ends when all are defeated.</p>
+          </div>
+          <div className="help-card">
+            <strong>Elite &amp; Warden habits</strong>
+            <p>Every trainer elite and Grove Warden has one battle habit, shown in a chip under its name in battle. Tap or hover the chip to read the rule. For example, Magmaw gains Strength when you play Fire cards, Cairnox takes 2 less damage from each attack hit, and Terravore deals 3 damage to your active wildkin every third card you play each turn. Wardens enrage at 50% HP (65% at Oath IX). At Oath X, the Warden also has one elite habit. After you face one, its Field Guide page lists the habit, weak element and moves.</p>
           </div>
         </div>
       </section>
@@ -98,7 +110,7 @@ export function HelpContent() {
       <section className="help-section">
         <h3>Elemental matchups</h3>
         <div className="type-chart" aria-label="Type chart">
-          {TYPE_TRIADS.map(({ a, b }) => (
+          {TYPE_ROWS.map(({ attacker: a, defender: b }) => (
             <div className="type-chart__row" key={`${a}-${b}`}>
               <span className="type-chip" style={{ background: ELEMENT_INFO[a].soft }}>
                 <ElementIcon element={a} /> {ELEMENT_INFO[a].label}
@@ -114,10 +126,15 @@ export function HelpContent() {
           ))}
         </div>
         <p className="help-note">
-          A card’s element is checked against the enemy’s element. <strong>Super effective</strong> hits deal 1.5× damage.
-          The reverse matchups (Grass hitting Fire, Fire hitting Water, Water hitting Electric, Electric hitting Grass)
-          are <strong>resisted</strong> and deal 0.75×. Everything else is neutral. Enemy attacks follow the same chart
-          against your active wildkin.
+          A card’s element is checked against the enemy’s element. <strong>Super effective</strong> hits deal 1.5× damage,
+          and the reverse matchup is <strong>resisted</strong> for 0.75×. Everything else is neutral. Every element has a
+          weakness: {WEAKNESS_LINE}. Enemy attacks follow the same chart against your active wildkin.
+        </p>
+        <p className="help-note">
+          <strong>Type-match moves:</strong> when the active wildkin plays a damaging card that matches its own element,
+          that hit deals 1.25× damage. A damaging card of another element deals 0.8×. Neutral cards are unchanged. For
+          example, Cindercub (Fire) gets the bonus on Fire cards but hits softer with a Water card, while Tidepaw (Water)
+          gets the bonus on that same Water card.
         </p>
       </section>
 
@@ -143,7 +160,8 @@ export function HelpContent() {
             <p>
               When a <strong>wild</strong> enemy drops below <strong>30% HP</strong>, its Catch button lights up. The
               enemy HP bar marks that 30% catch line. Play a <strong>Capture Orb</strong> card or press <strong>Catch</strong>{' '}
-              (1 Energy, needs a Capture Orb in hand) to recruit it. Captured wildkin join your party if there is room, or
+              (1 Energy, needs a Capture Orb in hand) to recruit it. In a pack, Capture catches the targeted wildkin and ends
+              the battle. Captured wildkin join your party if there is room, or
               wait in reserve, and their four signature cards are added to your deck. Press <strong>Scout</strong> or{' '}
               <strong>S</strong> in battle to see a wildkin’s catch cards and where it will join.
             </p>
@@ -153,8 +171,9 @@ export function HelpContent() {
               their own bonus. Every party member keeps their own HP and battle statuses.
             </p>
             <p>
-              Trainer elites and the boss cannot be caught. The Warden’s HP bar marks <strong>50%</strong>: at or below
-              that line the Warden enrages once and gains <strong>+2 Strength</strong>.
+              Trainer elites and Grove Wardens cannot be caught. Each one has its own battle habit (shown in the chip under its
+              name; tap or hover it to read the rule) and earns no bond. A Warden’s HP bar marks its enrage line: <strong>50%</strong> HP, or <strong>65%</strong> at Oath IX. At or below that line the Warden
+              enrages once and gains <strong>+2 Strength</strong>. At Oath X, a Warden also has one elite habit.
             </p>
           </div>
         </div>
@@ -183,10 +202,32 @@ export function HelpContent() {
             </p>
           </div>
           <div className="help-card">
-            <strong>Deck review</strong>
+            <strong>Deck review &amp; deck check</strong>
             <p>
               Open your deck to group identical copies, filter by type, element, or upgraded state, and preview an
-              upgrade before you spend it. The shop’s card removal list uses the same tools.
+              upgrade before you spend it. The <strong>Deck check</strong> panel shows the energy curve, counts of
+              Attacks, Skills, Powers, Block cards and upgrades, and short hints when the deck lacks Block, has no
+              attacks, or leans on costly cards. The shop’s card removal list uses the same tools.
+            </p>
+          </div>
+          <div className="help-card">
+            <strong>Climb report</strong>
+            <p>
+              The result screen shows a <strong>Climb report</strong> for the climb: total damage dealt, cards played,
+              the best card by total damage, wildkin caught, and bond points earned.               The report counts the whole climb,
+              including Summit legs. Older saved climbs without these stats hide the report. Lost runs also show
+              <strong>How the run ended</strong>: the enemy and floor, turns in the final battle, total damage taken,
+              and the biggest hit.
+            </p>
+          </div>
+          <div className="help-card">
+            <strong>Card rewards &amp; held items</strong>
+            <p>
+              Battle card rewards favor your party and reserve, and every draft includes at least one relevant choice.
+              Some held items change rules: Quickroot Knot and Echo Bell lower the first Skill or card cost each turn,
+              Hollow Net lowers Capture Orb cost, Trailwhistle and Mending Moss reward switching, Kindling Stone and
+              Hunter’s Lens boost Burn and status hits, War Paint starts each battle with Strength, and Wide Satchel adds
+              a fourth card choice. Gatekeeper and Warden wins offer a pick-one choice of three held items (or leave it).
             </p>
           </div>
           <div className="help-card">
@@ -219,8 +260,8 @@ export function HelpContent() {
             <p>Winning or catching a battle stops on a short victory screen. Press <strong>Gather spoils</strong> (or Enter/Space) to open the reward draft. After battles 2, 5, 8 and 11, two optional <strong>Spire Pacts</strong> may appear there. Accepting pays an immediate reward and adds a lasting burden for the rest of the climb; declining adds nothing. Leaving with an offer open counts as declining. Active burdens stack and show on the HUD and in the menu.</p>
           </div>
           <div className="help-card">
-            <strong>Trainer elites</strong>
-            <p>Tough single foes. Victory awards extra gold, a held item, and a rarer card choice.</p>
+            <strong>Trainer elites &amp; gatekeeper</strong>
+            <p>Tough single foes. Elite wins award extra gold, a held item, and a rarer card choice. Floor 7 is always a gatekeeper elite on every path; its win awards extra gold, rarer card choices, and a pick-one choice of three held items.</p>
           </div>
           <div className="help-card">
             <strong>Events &amp; story leads</strong>
@@ -280,7 +321,7 @@ export function HelpContent() {
           </div>
           <div className="help-card">
             <strong>Daily Spire</strong>
-            <p>Press Daily for today’s shared climb. Every player gets the same seed, fixed starter, fixed Oath, and one rotating rule for that UTC day. Your first attempt of the day is scored; later attempts are practice runs that do not change records. Your current Daily streak shows on the Daily button.</p>
+            <p>Press Daily for today’s shared climb. Every player gets the same seed, fixed starter, fixed Oath, and one rotating rule from nine for that UTC day (gold, rest healing, tougher enemies, starting Block, shop prices, turn-1 draw, starting Strength, card choices, or Burn). Each date also has a local Daily goal: reach floor 8, 10 or 12, or defeat the Warden. The title screen and Field Guide show the goal and whether it is met. Your first attempt of the day is scored; later attempts are practice runs that do not change records. Your current Daily streak shows on the Daily button.</p>
           </div>
           <div className="help-card">
             <strong>Replay &amp; share</strong>
@@ -296,9 +337,9 @@ export function HelpContent() {
       <section className="help-section">
         <h3>Warden’s Oath</h3>
         <p>
-          Your first win unlocks <strong>Warden’s Oath</strong>, a set of optional harder ranks. Each rank adds one rule,
-          and the rules stack: Oath III uses ranks I, II and III. Pick the rank in the Oath box on the title screen
-          before you start a climb.
+          Your first win unlocks <strong>Warden’s Oath</strong>, a set of 10 optional harder ranks. Each rank adds one rule,
+          and the rules stack: Oath III uses ranks I, II and III, and Oath X uses all ten. Ranks I–V raise stats and
+          costs; ranks VI–X add new rules. Pick the rank in the Oath box on the title screen before you start a climb.
         </p>
         <ol className="help-oath-list">
           {OATH_RULES.map((rule) => (
@@ -311,7 +352,7 @@ export function HelpContent() {
           ))}
         </ol>
         <p className="help-note">
-          Each win at an Oath rank unlocks the next rank, up to Oath V. Your current Oath rank shows on the result screen
+          Each win at an Oath rank unlocks the next rank, up to Oath X. Your current Oath rank shows on the result screen
           and in the result text you copy. Each rank keeps its own runs, wins, best score and best floor in the Field
           Guide, and the result screen shows your best score at that Oath rank.
         </p>
@@ -347,11 +388,13 @@ export function HelpContent() {
       <section className="help-section">
         <h3>Bonds &amp; growth</h3>
         <p>
-          Each wildkin species grows closer to you as you play its signature cards and win battles beside it. Every
-          species has four bond levels: New bond, Trusted, Bonded, and Ascended. At <strong>Bonded</strong> (Bond Lv 2,
+          Each catchable wildkin species grows closer to you as you play its signature cards and win battles beside it.
+          Trainer partners and Grove Wardens cannot be caught, so they do not earn bond. Every catchable species has
+          four bond levels: New bond, Trusted, Bonded, and Ascended. At <strong>Bonded</strong> (Bond Lv 2,
           8 points), that species’ signature cards are improved when they join a run, and at <strong>Ascended</strong>{' '}
           (Bond Lv 3, 15 points) the species unlocks its evolved look in the Field Guide and on the title screen. Bond
-          progress is saved with your records.
+          progress is saved with your records. The Field Guide’s <strong>Bonds</strong> tab lists all 16 catchable
+          species with their level and points left to the next unlock.
         </p>
         <p>
           Bond gains show during a run. The reward screen lists each species’ new bond points, a bar toward its next
@@ -363,7 +406,7 @@ export function HelpContent() {
       <section className="help-section">
         <h3>Endless Summit</h3>
         <p>
-          After you defeat Gloomstag, the result screen offers <strong>Keep climbing</strong>. Your party, deck, held
+          After you defeat a Grove Warden, the result screen offers <strong>Keep climbing</strong>. Your party, deck, held
           items, gold and current HP carry into a new, harder map, and floors continue past 13: floor 14 is the first
           floor of Summit 1. Enemies keep growing stronger, and Oath rules stay in effect.
         </p>
@@ -403,10 +446,24 @@ export function HelpContent() {
           Open the <strong>Field Guide</strong> from the title screen to see every wildkin in the Spire. A wildkin starts
           as unknown, shows as <strong>seen</strong> after you meet it in battle, and becomes <strong>caught</strong> once
           you recruit it. Faced trainer elites and the Warden are recorded too. Known wildkin show their signature cards
-          in full, including rules text and keyword tips, plus their bond level and Ascended look when unlocked.
+          in full, including rules text and keyword tips. Catchable wildkin also show their bond level and Ascended look
+          when unlocked.
         </p>
         <p>
-          The <strong>Cards</strong> and <strong>Held items</strong> tabs list all 50 cards and 20 held items (15 base plus
+          Every species entry shows <strong>Where to find</strong> it: wild stops and its Wildkin encounter floors, or the
+          starter, trainer elite or Warden route. After you face a trainer elite or Grove Warden, its page unlocks{' '}
+          <strong>Battle notes</strong>: its battle habit, weak and strong elements, base moves (with a note that numbers
+          rise on higher floors and Summit legs), the Warden’s enrage line (65% at Oath IX), and whether it learns a new move set in
+          the Summit.
+        </p>
+        <p>
+          The <strong>Bonds</strong> tab lists all 16 catchable species in one place, grouped as starters and wild wildkin.
+          Each row shows the species’ bond level, progress bar and points left to the next unlock: Bonded (Lv 2) for
+          upgraded signature cards (and the starter’s alternate deck), then Ascended (Lv 3) for the evolved look. Select a
+          row to open that species’ page in the Wildkin tab.
+        </p>
+        <p>
+          The <strong>Cards</strong> and <strong>Held items</strong> tabs list all 75 cards and 29 held items (24 base plus
           5 forged) with seen, owned, and unknown states. Known cards show full rules text, and each card can be
           previewed with its upgrade cost and upgraded text.
         </p>

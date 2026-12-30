@@ -1,7 +1,7 @@
 import { ArrowRight, Heart, Home, Sparkles, Swords } from 'lucide-react';
 import { ElementIcon } from '../art/ElementIcon';
 import { MonsterArt } from '../art/MonsterArt';
-import { canCaptureEnemy, ELEMENT_INFO, getCaptureThresholdHp, getMonsterDef } from '../game/rules';
+import { canCaptureEnemy, ELEMENT_INFO, getCaptureThresholdHp, getMonsterDef, getTargetEnemy } from '../game/rules';
 import type { RunState } from '../game/types';
 import { CardView } from './CardView';
 import { HpBar } from './HpBar';
@@ -19,9 +19,9 @@ export interface ScoutModalProps {
  */
 export function ScoutModal({ run, onClose }: ScoutModalProps) {
   const battle = run.battle;
-  if (!battle || battle.enemy.kind !== 'wild') return null;
-
-  const enemy = battle.enemy;
+  if (!battle) return null;
+  const enemy = getTargetEnemy(battle);
+  if (enemy.kind !== 'wild') return null;
   const def = getMonsterDef(enemy.speciesId);
   const info = ELEMENT_INFO[def.element];
   const thresholdHp = getCaptureThresholdHp(enemy.maxHp);

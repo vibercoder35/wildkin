@@ -1,3 +1,4 @@
+import { isBondableSpecies } from './progression';
 import type { RunState } from './types';
 
 export type TipId = 'burn' | 'weak' | 'vulnerable' | 'switch' | 'shop' | 'elite_reward' | 'summit_boon' | 'bond_upgrade';
@@ -59,7 +60,7 @@ export const GAME_TIPS: GameTip[] = [
     id: 'bond_upgrade',
     icon: 'sparkles',
     title: 'Bond unlocks new strength',
-    body: 'Bond grows as you fight with a species. At Bond Lv 2, its signature cards start upgraded in future runs. At Bond Lv 3, it gains an Ascended look. See the Field Guide for progress.',
+    body: 'Bond grows for wildkin that join your party. At Bond Lv 2, its signature cards start upgraded in future runs. At Bond Lv 3, it gains an Ascended look. See the Field Guide for progress.',
   },
 ];
 
@@ -89,6 +90,9 @@ function hasStatus(status: { burn?: number; weak?: number; vulnerable?: number }
 export function getContextTipIds(run: RunState | null): TipId[] {
   if (!run) return [];
   const ids: TipId[] = [];
+  const hasBondLevelUp = (run.bondLevelUps ?? []).some(
+    (entry) => entry.toLevel >= 1 && isBondableSpecies(entry.speciesId),
+  );
 
   if (run.phase === 'shop') {
     ids.push('shop');
@@ -96,7 +100,7 @@ export function getContextTipIds(run: RunState | null): TipId[] {
 
   if (run.phase === 'reward') {
     if (run.reward?.relicId) ids.push('elite_reward');
-    if ((run.bondLevelUps ?? []).some((entry) => entry.toLevel >= 1)) ids.push('bond_upgrade');
+    if (hasBondLevelUp) ids.push('bond_upgrade');
   }
 
   if (run.phase === 'won' && run.pendingSummitBoon) {
@@ -105,13 +109,13 @@ export function getContextTipIds(run: RunState | null): TipId[] {
 
   if (run.phase === 'battle' && run.battle) {
     const active = run.battle.partyStatus?.[run.battle.activeUid];
-    const enemy = run.battle.enemy;
+    const enemies = run.battle.enemies ?? [];
     const activeStatus = hasStatus(active);
-    const enemyStatus = hasStatus(enemy);
-    if (activeStatus.burn || enemyStatus.burn) ids.push('burn');
-    if (activeStatus.weak || enemyStatus.weak) ids.push('weak');
-    if (activeStatus.vulnerable || enemyStatus.vulnerable) ids.push('vulnerable');
-    if ((run.bondLevelUps ?? []).some((entry) => entry.toLevel >= 1)) ids.push('bond_upgrade');
+    const enemyHas = (status: 'burn' | 'weak' | 'vulnerable') => enemies.some((enemy) => enemy[status] > 0);
+    if (activeStatus.burn || enemyHas('burn')) ids.push('burn');
+    if (activeStatus.weak || enemyHas('weak')) ids.push('weak');
+    if (activeStatus.vulnerable || enemyHas('vulnerable')) ids.push('vulnerable');
+    if (hasBondLevelUp) ids.push('bond_upgrade');
     const canSwitch = run.party.some((member) => member.hp > 0 && member.uid !== run.battle?.activeUid);
     if (run.party.length > 1 && canSwitch) ids.push('switch');
   }

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { ArrowRight, Coins, Heart, Sparkles, Swords, Trophy } from 'lucide-react';
 import { sfx } from '../audio/sound';
 import { MonsterArt } from '../art/MonsterArt';
-import { getMonsterDef, ELEMENT_INFO } from '../game/rules';
+import { getMonsterDef, getTargetEnemy, ELEMENT_INFO } from '../game/rules';
 import type { RunScreenProps } from './ScreenProps';
 import { RunHud } from './RunHud';
 import '../styles/followup-landmarks.css';
@@ -61,7 +61,12 @@ export function VictoryScreen({ run, actions, muted, onMute, onDeck, onBag, onMe
 
   if (!battle) return null;
 
-  const enemyDef = getMonsterDef(battle.enemy.speciesId);
+  // In a pack, show the last enemy you defeated (the current target), not the last
+  // slot in the list: it may have fallen first.
+  const featuredEnemy = battle.captured
+    ? getTargetEnemy(battle)
+    : (battle.enemies.find((enemy) => enemy.hp > 0) ?? getTargetEnemy(battle));
+  const enemyDef = getMonsterDef(featuredEnemy.speciesId);
   const info = ELEMENT_INFO[enemyDef.element];
   const livingCount = run.party.filter((member) => member.hp > 0).length;
   const kicker = captured ? 'A new friend' : isBoss ? 'Crown quiet' : 'Battle won';

@@ -84,7 +84,7 @@ describe('multi-step story event data', () => {
   it('keeps every event id unique across the full event list and merges the 13 original events', () => {
     const ids = EVENTS.map((event) => event.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(EVENTS).toHaveLength(26);
+    expect(EVENTS).toHaveLength(30);
     for (const storyEvent of STORY_EVENTS) {
       expect(EVENTS.some((event) => event.id === storyEvent.id)).toBe(true);
     }
