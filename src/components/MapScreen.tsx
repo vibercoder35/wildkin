@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -64,6 +64,28 @@ function nodeX(node: MapNode): number {
 function nodeY(row: number): number {
   if (row >= ACT_ROWS) return PAD_TOP;
   return PAD_TOP + (ACT_ROWS - row) * ROW_H;
+}
+
+/** Shift the map scroll so a node sits clear of the map edges and the legend. */
+function keepNodeInView(
+  container: HTMLDivElement | null,
+  node: HTMLButtonElement | null | undefined,
+): void {
+  if (!container || !node) return;
+  const box = container.getBoundingClientRect();
+  const rect = node.getBoundingClientRect();
+  const margin = Math.min(56, Math.max(20, box.height * 0.16));
+  const upper = box.top + margin;
+  const lower = box.bottom - margin;
+  let delta = 0;
+  if (rect.top < upper) delta = rect.top - upper;
+  else if (rect.bottom > lower) delta = rect.bottom - lower;
+  if (delta === 0) return;
+  const maxTop = Math.max(0, container.scrollHeight - container.clientHeight);
+  container.scrollTo({
+    top: Math.min(maxTop, Math.max(0, container.scrollTop + delta)),
+    behavior: 'auto',
+  });
 }
 
 const NODE_SHORT: Record<NodeType, string> = {
@@ -171,6 +193,24 @@ export function MapScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu }
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [run.path.length]);
+
+  /* The preview panel can shrink the map on phones. Keep the selected floor in view. */
+  useLayoutEffect(() => {
+    if (!selectedId) return;
+    keepNodeInView(scrollRef.current, nodeRefs.current[selectedId]);
+  }, [selectedId]);
+
+  /* Keep the selected floor in view if the map viewport changes size (for example,
+     when a phone browser bar shows or hides, or the screen rotates). */
+  useEffect(() => {
+    const container = scrollRef.current;
+    if (!container || !selectedId || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      keepNodeInView(container, nodeRefs.current[selectedId]);
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [selectedId]);
 
   const edges = useMemo(() => {
     const list: Array<{
