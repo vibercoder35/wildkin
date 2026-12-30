@@ -123,6 +123,24 @@ describe('rule-changing held items', () => {
     expect(afterSecondSkill.run.battle!.energy).toBe(1);
   });
 
+  it('Quickroot Knot is not used up by a free Skill', () => {
+    const run = setup({ relics: ['quickroot_knot'], hand: ['tag_out', 'cinder_guard', 'cinder_guard'], energy: 3 });
+    const skill = getCardDef('cinder_guard');
+
+    const afterFreeSkill = playCard(run, 0); // tag_out costs 0
+    expect(afterFreeSkill.run.battle!.energy).toBe(3);
+    expect(afterFreeSkill.run.battle!.turnFlags).toEqual({ cardsPlayed: 1, skillsPlayed: 0, switched: false });
+    expect(getEffectiveCardCost(afterFreeSkill.run, afterFreeSkill.run.battle, skill, false)).toBe(0);
+
+    const afterFirstPaidSkill = playCard(afterFreeSkill.run, 0); // first paid Skill costs 0
+    expect(afterFirstPaidSkill.run.battle!.energy).toBe(3);
+    expect(afterFirstPaidSkill.run.battle!.turnFlags).toEqual({ cardsPlayed: 2, skillsPlayed: 1, switched: false });
+    expect(getEffectiveCardCost(afterFirstPaidSkill.run, afterFirstPaidSkill.run.battle, skill, false)).toBe(1);
+
+    const afterSecondPaidSkill = playCard(afterFirstPaidSkill.run, 0);
+    expect(afterSecondPaidSkill.run.battle!.energy).toBe(2);
+  });
+
   it('Echo Bell and Quickroot Knot stack on the first Skill of a turn', () => {
     const run = setup({
       relics: ['echo_bell', 'quickroot_knot'],

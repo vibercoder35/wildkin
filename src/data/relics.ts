@@ -145,7 +145,7 @@ export const RELICS: Record<string, RelicDef> = {
   quickroot_knot: {
     id: 'quickroot_knot',
     name: 'Quickroot Knot',
-    description: 'The first Skill you play each turn costs 1 less Energy.',
+    description: 'The first Skill you play each turn that costs Energy costs 1 less Energy.',
     flavor: 'A knot of root that remembers the quickest path and takes it for you.',
     rarity: 'uncommon',
     price: 95,
