@@ -706,8 +706,8 @@ export function playCard(run: RunState, handIndex: number): ActionResult {
 
   const flags = ensureTurnFlags(b);
   const switchedThisTurn = flags.switched;
-  flags.cardsPlayed += 1;
-  // A free Skill (cost 0) must not use up the first-Skill discount for the turn.
+  // Free cards (cost 0) must not use up the first-card or first-Skill discount for the turn.
+  if (stats.cost > 0) flags.cardsPlayed += 1;
   if (def.type === 'skill' && stats.cost > 0) flags.skillsPlayed += 1;
   const switchBonus = switchedThisTurn ? effects.switchBonus : undefined;
   const switchBonusDamage = Math.max(0, switchBonus?.damage ?? 0);

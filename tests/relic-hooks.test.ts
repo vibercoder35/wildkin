@@ -129,16 +129,34 @@ describe('rule-changing held items', () => {
 
     const afterFreeSkill = playCard(run, 0); // tag_out costs 0
     expect(afterFreeSkill.run.battle!.energy).toBe(3);
-    expect(afterFreeSkill.run.battle!.turnFlags).toEqual({ cardsPlayed: 1, skillsPlayed: 0, switched: false });
+    expect(afterFreeSkill.run.battle!.turnFlags).toEqual({ cardsPlayed: 0, skillsPlayed: 0, switched: false });
     expect(getEffectiveCardCost(afterFreeSkill.run, afterFreeSkill.run.battle, skill, false)).toBe(0);
 
     const afterFirstPaidSkill = playCard(afterFreeSkill.run, 0); // first paid Skill costs 0
     expect(afterFirstPaidSkill.run.battle!.energy).toBe(3);
-    expect(afterFirstPaidSkill.run.battle!.turnFlags).toEqual({ cardsPlayed: 2, skillsPlayed: 1, switched: false });
+    expect(afterFirstPaidSkill.run.battle!.turnFlags).toEqual({ cardsPlayed: 1, skillsPlayed: 1, switched: false });
     expect(getEffectiveCardCost(afterFirstPaidSkill.run, afterFirstPaidSkill.run.battle, skill, false)).toBe(1);
 
     const afterSecondPaidSkill = playCard(afterFirstPaidSkill.run, 0);
     expect(afterSecondPaidSkill.run.battle!.energy).toBe(2);
+  });
+
+  it('Echo Bell is not used up by a free card', () => {
+    const run = setup({ relics: ['echo_bell'], hand: ['tag_out', 'ember_pounce', 'ember_pounce'], energy: 3 });
+    const attack = getCardDef('ember_pounce');
+
+    const afterFreeCard = playCard(run, 0); // tag_out costs 0
+    expect(afterFreeCard.run.battle!.energy).toBe(3);
+    expect(afterFreeCard.run.battle!.turnFlags).toEqual({ cardsPlayed: 0, skillsPlayed: 0, switched: false });
+    expect(getEffectiveCardCost(afterFreeCard.run, afterFreeCard.run.battle, attack, false)).toBe(0);
+
+    const afterFirstPaidCard = playCard(afterFreeCard.run, 0); // first paid card costs 0
+    expect(afterFirstPaidCard.run.battle!.energy).toBe(3);
+    expect(afterFirstPaidCard.run.battle!.turnFlags).toEqual({ cardsPlayed: 1, skillsPlayed: 0, switched: false });
+    expect(getEffectiveCardCost(afterFirstPaidCard.run, afterFirstPaidCard.run.battle, attack, false)).toBe(1);
+
+    const afterSecondPaidCard = playCard(afterFirstPaidCard.run, 0);
+    expect(afterSecondPaidCard.run.battle!.energy).toBe(2);
   });
 
   it('Echo Bell and Quickroot Knot stack on the first Skill of a turn', () => {

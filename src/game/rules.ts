@@ -138,8 +138,8 @@ export function getCardStats(def: CardDef, upgraded: boolean, upgradePath: Upgra
 
 /**
  * Real Energy cost of a card after held-item rule effects:
- * - firstCardDiscount lowers the first card played each turn;
- * - firstSkillDiscount lowers the first Skill played each turn;
+ * - firstCardDiscount lowers the first card that costs Energy each turn;
+ * - firstSkillDiscount lowers the first Skill that costs Energy each turn;
  * - captureDiscount lowers Capture cards.
  * Discounts stack and never lower a cost below 0.
  */

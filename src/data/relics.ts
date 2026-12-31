@@ -154,7 +154,7 @@ export const RELICS: Record<string, RelicDef> = {
   echo_bell: {
     id: 'echo_bell',
     name: 'Echo Bell',
-    description: 'The first card you play each turn costs 1 less Energy.',
+    description: 'The first card you play each turn that costs Energy costs 1 less Energy.',
     flavor: 'Ring it once and the first step of every turn comes back lighter.',
     rarity: 'rare',
     price: 135,

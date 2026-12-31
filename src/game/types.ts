@@ -455,9 +455,9 @@ export interface BattleEnemy extends CombatantStatus {
 
 /** Per-turn counters for player-side rule hooks. Reset at the start of each player turn. */
 export interface PlayerTurnFlags {
-  /** Cards played this turn. */
+  /** Cards that cost Energy played this turn. Free cards (cost 0) do not count. */
   cardsPlayed: number;
-  /** Skill cards played this turn. */
+  /** Skill cards that cost Energy played this turn. Free Skills (cost 0) do not count. */
   skillsPlayed: number;
   /** True after the active wildkin switched during this turn. */
   switched: boolean;
