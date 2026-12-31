@@ -178,6 +178,12 @@ export function getNodePreview(run: RunState, node: MapNode): NodePreview {
       );
       break;
     }
+    case 'cache': {
+      heading = 'Warden’s Cache';
+      summary = 'A Summit-only vault left by a past Warden. Pick one gift before you climb on.';
+      rewards.push('Choose one of three Summit boons: healing, max HP, gold, card upgrades or a held item.');
+      break;
+    }
   }
 
   const elements = uniqueElements(encounters);

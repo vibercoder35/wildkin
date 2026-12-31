@@ -27,7 +27,8 @@ export function HelpContent() {
           <strong>Grove Wardens</strong> at the crown: Gloomstag, Terravore, or Rimefang. Pick a path at each fork: wild
           battles, trainer elites, rest sites, wandering shops, events and rare landmarks all wait along the way. Every
           path crosses a gatekeeper elite on floor 7, and some wild stops hold packs of two wildkin. Defeat the Warden to
-          complete the base climb, then keep climbing into the Summit.
+          complete the base climb, then keep climbing into the Summit. For a short session, try the <strong>Warden
+          Gauntlet</strong> on the title screen: three Wardens in a row with a ready party.
         </p>
         <p>
           Your climbs save after every action. You can keep up to <strong>3 saved climbs</strong> at once. A new run
@@ -74,11 +75,15 @@ export function HelpContent() {
             <strong>Elite &amp; Warden habits</strong>
             <p>Every trainer elite and Grove Warden has one battle habit, shown in a chip under its name in battle. Tap or hover the chip to read the rule. For example, Magmaw gains Strength when you play Fire cards, Cairnox takes 2 less damage from each attack hit, and Terravore deals 3 damage to your active wildkin every third card you play each turn. Wardens enrage at 50% HP (65% at Oath IX). At Oath X, the Warden also has one elite habit. After you face one, its Field Guide page lists the habit, weak element and moves.</p>
           </div>
+          <div className="help-card">
+            <strong>Signature perks</strong>
+            <p>Every playable wildkin has one small passive perk while it is active. Perks show on the species page in the Field Guide, in the Scout view, and as an active-perk chip in battle. Card previews include perk effects that change damage, Block, healing, Energy, statuses or draw. For example, Emberkit gains 4 Block on its first switch-in each turn, Voltfin starts each battle with 1 extra Energy, and Frostlynx's first Attack each turn deals +2 damage per hit. The full list is in this guide under <strong>Signature perks</strong>.</p>
+          </div>
         </div>
       </section>
 
       <section className="help-section">
-        <h3>First-run tutorial &amp; comfort settings</h3>
+        <h3>Tutorial, comfort, music &amp; accessibility</h3>
         <div className="help-grid">
           <div className="help-card">
             <strong>Skippable tutorial</strong>
@@ -89,12 +94,16 @@ export function HelpContent() {
             <p>Open Settings from the title screen or run menu to pick Normal, Fast, or Instant. Fast halves enemy-turn and effect waits; Instant skips them.</p>
           </div>
           <div className="help-card">
-            <strong>Larger text &amp; reduced motion</strong>
-            <p>Settings can make text larger across the game and reduce motion, which turns off shakes, floating numbers, fireflies, and most animations.</p>
+            <strong>Larger text, motion &amp; contrast</strong>
+            <p>Settings can make text larger across the game, reduce motion (turns off shakes, floating numbers, fireflies and most animations), and turn on <strong>High contrast</strong> for stronger outlines, brighter text and clear focus rings across title, map, battle, rewards, shop, dialogs and phone layouts.</p>
           </div>
           <div className="help-card">
-            <strong>Volume</strong>
-            <p>Use the Volume slider in Settings to set sound effects from 0% to 100%, or use the mute buttons on the title screen and run HUD.</p>
+            <strong>Sound &amp; music</strong>
+            <p>Settings has a <strong>Sound volume</strong> slider for effects and a separate <strong>Music</strong> toggle and <strong>Music volume</strong> slider for the quiet adaptive score. The score has five scenes — title, explore, battle, boss and calm — that crossfade as you play, pauses while the tab is hidden, and starts after your first tap or key press. Global mute buttons on the title screen and run HUD silence both effects and music.</p>
+          </div>
+          <div className="help-card">
+            <strong>Screen readers &amp; non-color cues</strong>
+            <p>Battle changes are read aloud through a polite live region: turn starts and Energy, card plays and Energy left, enemy moves, damage, Block, healing, statuses, draws, switches, faints, captures, exhausts, relics, enrage, victory and defeat. Status chips show letter codes (<strong>BLK</strong>, <strong>BRN</strong>, <strong>WEA</strong>, <strong>VUL</strong>, <strong>STR</strong>), upcoming intents mark <strong>Strong</strong> and <strong>Resist</strong> in text, and cards and enemies include element, type, upgraded and <strong>Cannot play</strong> labels for assistive tech.</p>
           </div>
           <div className="help-card">
             <strong>First-time tips</strong>
@@ -214,27 +223,38 @@ export function HelpContent() {
             <strong>Climb report</strong>
             <p>
               The result screen shows a <strong>Climb report</strong> for the climb: total damage dealt, cards played,
-              the best card by total damage, wildkin caught, and bond points earned.               The report counts the whole climb,
+              the best card by total damage, wildkin caught, and bond points earned. The report counts the whole climb,
               including Summit legs. Older saved climbs without these stats hide the report. Lost runs also show
               <strong>How the run ended</strong>: the enemy and floor, turns in the final battle, total damage taken,
-              and the biggest hit.
+              and the biggest hit. Under it, a <strong>Last turns</strong> timeline lists the final battle's last 3 turns,
+              oldest first, with each play, enemy move, damage, Block, heal, status and switch; expand a line to see its
+              saved damage math. The Climb log in the Field Guide adds a <strong>Recap</strong> button that opens the same
+              read-only report for any finished climb (deck, party, items, stats, route, Summit twist and final turns).
             </p>
           </div>
           <div className="help-card">
             <strong>Card rewards &amp; held items</strong>
             <p>
               Battle card rewards favor your party and reserve, and every draft includes at least one relevant choice.
-              Some held items change rules: Quickroot Knot and Echo Bell lower the first Skill or card cost each turn,
-              Hollow Net lowers Capture Orb cost, Trailwhistle and Mending Moss reward switching, Kindling Stone and
-              Hunter’s Lens boost Burn and status hits, War Paint starts each battle with Strength, and Wide Satchel adds
-              a fourth card choice. Gatekeeper and Warden wins offer a pick-one choice of three held items (or leave it).
+              Reward and shop cards show how many copies you own (<strong>New</strong> or <strong>Owned ×N</strong>), short role
+              tags such as Burn, Block, Switch, Capture, Draw, Energy, Weak, Vulnerable, Strength, Multi-hit, All enemies
+              or Heal, a party-fit note (species match, element match or Neutral), and a <strong>Show upgrades</strong> toggle
+              for the classic upgraded preview.
+              Some held items change rules: Quickroot Knot and Echo Bell lower the first Skill or card cost each turn that
+              costs Energy, so a 0-Energy card does not use them up. Hollow Net lowers Capture Orb cost, Trailwhistle and
+              Mending Moss reward switching, Kindling Stone and Hunter’s Lens boost Burn and status hits, War Paint starts
+              each battle with Strength, and Wide Satchel adds a fourth card choice. Gatekeeper and Warden wins offer a
+              pick-one choice of three held items (or leave it).
             </p>
           </div>
           <div className="help-card">
-            <strong>Field Guide cards</strong>
+            <strong>Field Guide &amp; run recap</strong>
             <p>
-              Known wildkin in the Field Guide show their signature cards in full, with cost, full rules text, and
-              keyword tips. On the title screen, open <strong>Full deck &amp; cards</strong> to read every starter card.
+              Known wildkin in the Field Guide show their signature cards in full, with cost, full rules text, keyword
+              tips, and their signature perk. On the title screen, open <strong>Full deck &amp; cards</strong> to read
+              every starter card. Climb log rows open a read-only <strong>Recap</strong> of a finished run: summary, party,
+              held items, climb stats, grouped final deck, route, Summit twist and last 3 turns of the final battle. Older
+              entries without saved detail still show the basic summary and a short note.
             </p>
           </div>
         </div>
@@ -253,7 +273,7 @@ export function HelpContent() {
           </div>
           <div className="help-card">
             <strong>Rare landmarks</strong>
-            <p>Every map hides two different landmarks on middle floors. A <strong>Wildkin Nest</strong> lets you catch one of three wildkin, take +2 bond with each party species, or take gold. A <strong>Star Well</strong> trades gold or 15% active HP for party max HP, or heals the party for free. A <strong>Card Shrine</strong> duplicates a chosen card with its upgrade, or transforms it into a random card of the same rarity (starter and special cards become a random reward card).</p>
+            <p>Every map hides two different landmarks on middle floors. A <strong>Wildkin Nest</strong> lets you catch one of three wildkin, take +2 bond with each party species, or take gold. A <strong>Star Well</strong> trades gold or 15% active HP for party max HP, or heals the party for free. A <strong>Card Shrine</strong> duplicates a chosen card with its upgrade, or transforms it into a random card of the same rarity (starter and special cards become a random reward card). Summit legs also have one Summit-only <strong>Warden’s Cache</strong> stop that offers three Summit boons.</p>
           </div>
           <div className="help-card">
             <strong>Victory screen &amp; Spire Pacts</strong>
@@ -279,11 +299,11 @@ export function HelpContent() {
           </div>
           <div className="help-card">
             <strong>Alternate starter decks</strong>
-            <p>Each starter has a second 9-card opening deck with a different play style. It unlocks at Bond Lv 2 (8 bond points) for that starter. Pick Classic or the alternate deck on the title screen before a new climb. Daily runs and Wild Card always use the Classic deck.</p>
+            <p>Each starter has a second 9-card opening deck with a different play style. It unlocks at Bond Lv 2 (8 bond points) for that starter. Pick Classic or the alternate deck on the title screen before a new climb; the Warden Gauntlet also uses whichever deck is selected. Daily runs and Wild Card always use the Classic deck.</p>
           </div>
           <div className="help-card">
             <strong>Milestones &amp; titles</strong>
-            <p>The Field Guide’s <strong>Milestones</strong> tab tracks local goals such as catching wildkin, winning with each starter, Oath III, challenges, Summit 2, and large decks or parties. An unlocked milestone grants a cosmetic profile title only, never gameplay power. Choose a title in the Milestones tab; it shows on the title screen.</p>
+            <p>The Field Guide’s <strong>Milestones</strong> tab tracks local goals such as catching wildkin, winning with each starter, Oath III, challenges, Summit 2, and large decks or parties. An unlocked milestone grants a cosmetic profile title only, never gameplay power. Choose a title in the Milestones tab; it shows on the title screen. Assisted, Daily archive, practice and Gauntlet runs do not count toward scored milestones.</p>
           </div>
           <div className="help-card">
             <strong>Unscored runs</strong>
@@ -325,7 +345,7 @@ export function HelpContent() {
           </div>
           <div className="help-card">
             <strong>Replay &amp; share</strong>
-            <p>The result screen shows the seed and has Copy result and Replay this seed buttons. Copy result copies a short summary with a play link; Summit runs show “Summit 1 · Floor 16” or “Summit 1 WIN”. Today’s best Daily Spire score shows on the title screen.</p>
+            <p>The result screen shows the seed and has <strong>Copy result</strong> and <strong>Replay this seed</strong> buttons. Copy result copies a short summary with a play link; Summit runs show “Summit 1 · Floor 16” or “Summit 1 WIN”, and runs with a challenge, alternate deck or active assists add “· Challenge: …”, “· Deck: …” or “· Assisted”. Replay this seed (and Climb log Replay) rebuilds the same starter, seed and Oath rank plus the challenge twist, opening deck and active assists; Gauntlet rows replay the same starter, seed and deck as a fresh Gauntlet. Today’s best Daily Spire score shows on the title screen.</p>
           </div>
           <div className="help-card">
             <strong>Daily archive</strong>
@@ -417,6 +437,24 @@ export function HelpContent() {
           max HP, gold, card upgrades, or a held item) before you keep climbing. The climb ends at your first defeat.
           Returning to title keeps the cleared leg’s record.
         </p>
+        <div className="help-grid">
+          <div className="help-card">
+            <strong>Summit twists</strong>
+            <p>Each Summit leg gets one seeded twist from six modifiers. The seed picks the starting point in the cycle, so consecutive legs always differ. A twist lasts for that leg only and shows in the map side panel, run HUD, run menu, result screen and recap. The six twists are:</p>
+            <ul>
+              <li><strong>Ashen Sky</strong> — enemies start each battle with 2 Burn.</li>
+              <li><strong>Gilded Trail</strong> — enemies have 15% more max HP; battle gold rewards are 35% higher.</li>
+              <li><strong>Predator Wind</strong> — enemies start each battle with 1 Strength; battle card rewards offer 1 extra choice.</li>
+              <li><strong>Quiet Hearth</strong> — rest sites heal 25% less; shop prices are 20% lower.</li>
+              <li><strong>Open Sky</strong> — start each battle with 8 Block; the Warden has 15% more max HP.</li>
+              <li><strong>Moonlit Road</strong> — draw 1 extra card on turn 1 of each battle; elites and the Warden have 10% more max HP.</li>
+            </ul>
+          </div>
+          <div className="help-card">
+            <strong>Warden’s Cache</strong>
+            <p>Every Summit map has exactly one Summit-only <strong>Warden’s Cache</strong> stop on a reachable middle floor, in place of a wild stop. The map legend shows Cache on Summit legs, and node preview describes it before you enter. Selecting it opens a Summit screen with three Summit boon choices: heal the party by 14 HP, give every party member +6 max HP and heal 6, gain 40 gold, upgrade 2 random un-upgraded cards, or gain a random unowned held item. Pick one gift to claim it at once, then press <strong>Continue</strong> to return to the map. Base Spire maps never contain a Cache.</p>
+          </div>
+        </div>
         <p className="help-note">
           A Summit result updates your original climb-log entry instead of adding a new run or win, and the Field
           Guide records your best Summit floor. A base victory stays counted in runs won and in seed and Daily records
@@ -424,6 +462,67 @@ export function HelpContent() {
           shows the Summit loss. Voltfin and the next Oath rank still unlock only on a base Spire win. If you abandon in
           the Summit, your base victory stays saved, but the unfinished Summit leg is not scored.
         </p>
+      </section>
+
+      <section className="help-section">
+        <h3>Warden Gauntlet</h3>
+        <p>
+          The <strong>Warden Gauntlet</strong> is a short mode on the title screen. It uses your selected starter, the
+          currently selected opening deck (an alternate falls back to Classic if locked) and the typed seed (or a random
+          seed when empty). Daily must be off. Oath, challenges, assists and Daily rules do not apply. A Gauntlet takes a
+          normal climb slot, with the usual replace prompt when all 3 slots are full.
+        </p>
+        <div className="help-grid">
+          <div className="help-card">
+            <strong>Ready party</strong>
+            <p>You start with your starter plus 2 distinct seeded recruitable wild companions at full HP. Each companion adds its 4 signature cards to the deck, giving a 17-card deck with the 9-card starter deck. Spire Pacts, Wildkin requests, catching and the map do not apply.</p>
+          </div>
+          <div className="help-card">
+            <strong>Three Wardens in a row</strong>
+            <p>Gloomstag, Terravore and Rimefang appear once each in seed-based order. Round 1 starts in battle at once. Each Warden after the first has 10% more max HP (round 2 is ×1.1, round 3 is ×1.2).</p>
+          </div>
+          <div className="help-card">
+            <strong>Rewards between rounds</strong>
+            <p>Winning a Warden goes through the normal victory pause and reward screen with gold, a card choice and a held-item choice. When you leave the reward, each living party member heals 20% of max HP (fainted members stay down) and the next Warden battle starts. After the third Warden’s reward, the run ends on the result screen.</p>
+          </div>
+          <div className="help-card">
+            <strong>Score, time &amp; local bests</strong>
+            <p>Score is <strong>200 × Wardens defeated + 200 clear bonus + 15 × upgraded cards + 10 × held items + floor(party HP ÷ 2) + floor(gold ÷ 2)</strong>. The clear bonus applies only when all three Wardens are beaten. Time runs from Gauntlet start to the end of the run, capped at 24 hours; a loss records no clear time. The game keeps a separate best score (any finished run), best clear time (clears only), runs and clears.</p>
+          </div>
+          <div className="help-card">
+            <strong>Records &amp; Climb log</strong>
+            <p>A Gauntlet never changes normal best score, runs played or won, deepest floor, starter, Oath, seed or Daily records, unlocks (Voltfin or Oath ranks), caught totals or scored milestones. The Climb log adds a row with a <strong>Gauntlet</strong> tag and outcome “Gauntlet cleared” or “Gauntlet · N/3 Wardens”. Recap opens its run recap, Replay starts a fresh Gauntlet with the same starter, seed and deck, and Copy uses Gauntlet share text. The result screen shows rounds cleared, time, score breakdown, local bests, new-best badges, <strong>Run gauntlet again</strong> and the defeat timeline on a loss.</p>
+          </div>
+        </div>
+      </section>
+
+      <section className="help-section">
+        <h3>Signature perks</h3>
+        <p>
+          Every playable wildkin (the 4 starters and 12 recruitable wild species) has one small passive perk that applies
+          while it is the active party member. Trainer elites and Grove Wardens cannot join, so they have no perk. Each
+          perk triggers once per turn unless noted; battle-start actions trigger at the start of each battle. Perks show
+          on the species page in the Field Guide, in the Scout view, and as an active-perk chip in battle. Card previews
+          and lethal warnings include perk effects that change damage, Block, healing, Energy, statuses or draw.
+        </p>
+        <div className="help-grid">
+          <div className="help-card"><strong>Emberkit — Hearth Warmth</strong><p>The first time Emberkit switches in each turn, gain 4 Block.</p></div>
+          <div className="help-card"><strong>Tidepaw — Ripple Mark</strong><p>The first Water Attack you play each turn applies 1 Weak.</p></div>
+          <div className="help-card"><strong>Mossling — Dewdrop Guard</strong><p>The first Skill you play each turn grants 2 Block.</p></div>
+          <div className="help-card"><strong>Voltfin — Static Surge</strong><p>Start each battle with 1 extra Energy.</p></div>
+          <div className="help-card"><strong>Cindercub — Ember Puff</strong><p>The first card you play each turn that applies Burn applies 1 extra Burn.</p></div>
+          <div className="help-card"><strong>Bubblefin — Puffed Up</strong><p>The first time Bubblefin switches in each turn, gain 5 Block.</p></div>
+          <div className="help-card"><strong>Thistleback — Briar Guard</strong><p>The first Attack you play each turn grants 2 Block.</p></div>
+          <div className="help-card"><strong>Sparkit — Quick Entry</strong><p>The first time Sparkit switches in each turn, draw 1 card.</p></div>
+          <div className="help-card"><strong>Pebblit — Burrow</strong><p>Start each battle with 5 Block.</p></div>
+          <div className="help-card"><strong>Flurrin — Snow Cloak</strong><p>The first time Flurrin switches in each turn, gain 2 Block and heal 2 HP.</p></div>
+          <div className="help-card"><strong>Pyrelash — Cinder Coat</strong><p>The first Attack you play each turn applies 1 Burn.</p></div>
+          <div className="help-card"><strong>Coralisk — Tidal Poise</strong><p>The first time Coralisk switches in each turn, gain 2 Block and draw 1 card.</p></div>
+          <div className="help-card"><strong>Bloomoth — Moon Pollen</strong><p>At the start of each of your turns after the first, heal 1 HP.</p></div>
+          <div className="help-card"><strong>Zaprook — Storm Eye</strong><p>The first Skill you play each turn draws 1 card.</p></div>
+          <div className="help-card"><strong>Cragshell — Reinforced Shell</strong><p>The first card you play each turn that grants Block grants 2 extra Block.</p></div>
+          <div className="help-card"><strong>Frostlynx — Cold Pursuit</strong><p>The first Attack you play each turn deals +2 damage per hit.</p></div>
+        </div>
       </section>
 
       <section className="help-section">
@@ -436,7 +535,8 @@ export function HelpContent() {
         </p>
         <p className="help-note">
           Only fully cleared floors score, while a loss still records the floor where the climb ended. Abandoned runs
-          are not scored.
+          are not scored. The <strong>Warden Gauntlet</strong> uses its own score formula and separate local bests, and
+          never changes climb records, unlocks or scored milestones.
         </p>
       </section>
 
@@ -446,8 +546,8 @@ export function HelpContent() {
           Open the <strong>Field Guide</strong> from the title screen to see every wildkin in the Spire. A wildkin starts
           as unknown, shows as <strong>seen</strong> after you meet it in battle, and becomes <strong>caught</strong> once
           you recruit it. Faced trainer elites and the Warden are recorded too. Known wildkin show their signature cards
-          in full, including rules text and keyword tips. Catchable wildkin also show their bond level and Ascended look
-          when unlocked.
+          in full, including rules text and keyword tips, plus their signature perk. Catchable wildkin also show their
+          bond level and Ascended look when unlocked.
         </p>
         <p>
           Every species entry shows <strong>Where to find</strong> it: wild stops and its Wildkin encounter floors, or the
@@ -474,11 +574,16 @@ export function HelpContent() {
           every local milestone, its progress and unlock date, and lets you pick or clear your cosmetic profile title.
         </p>
         <p>
-          The Climb log keeps your last 30 finished runs. Each row shows the outcome, score, seed, Oath rank and Daily
-          date when they apply, plus <strong>Assisted</strong>, <strong>Daily archive</strong> or <strong>Practice</strong>{' '}
-          tags for unscored runs. <strong>Replay</strong> starts the same starter, seed and Oath rank in a free climb slot
-          (Daily rows do not change Daily results; if all 3 slots are full, the game asks before replacing a climb), and{' '}
-          <strong>Copy</strong> copies the result and play link. Below the log,
+          The Climb log keeps your last 30 finished runs. Each row shows the outcome (including Summit, Gauntlet and
+          clear results), score, seed, Oath rank (non-Gauntlet), and Daily date when they apply, plus tags for
+          <strong>Assisted</strong>, <strong>Daily archive</strong>, <strong>Practice</strong>, <strong>Gauntlet</strong>{' '}
+          (with clear time or rounds cleared), challenge name, alternate deck name and Summit notation. Each row has
+          three actions: <strong>Recap</strong> opens the read-only run recap (summary, party, held items, climb stats,
+          grouped final deck, route, Summit twist and the last 3 turns of the final battle; older entries without saved
+          detail show the basic summary and a note), <strong>Replay</strong> rebuilds the full setup (starter, seed,
+          Oath, challenge, opening deck and active assists for climbs; starter, seed and deck for Gauntlet) in a free
+          climb slot, and <strong>Copy</strong> copies the result and play link with all matching markers. Daily rows do
+          not change Daily results; if all 3 slots are full, the game asks before replacing a climb. Below the log,
           Daily Spire shows current and best streaks, days played and won, a 14-day UTC calendar, and recent results.
         </p>
       </section>

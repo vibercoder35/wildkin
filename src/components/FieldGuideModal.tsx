@@ -32,6 +32,10 @@ import { CARDS } from '../data/cards';
 import { BOSS_IDS, EARLY_WILD_IDS, ELITE_IDS, LATE_WILD_IDS, MONSTERS, STARTER_IDS } from '../data/monsters';
 import { ALL_RELIC_IDS, FORGED_RELIC_IDS, RELICS } from '../data/relics';
 import { getActiveOathRules, OATH_RULES, oathLabel, oathRoman } from '../game/oath';
+import { getChallenge } from '../game/challenges';
+import { getStarterLoadout } from '../game/loadouts';
+import { buildReplayOptions } from '../game/seed';
+import { buildGauntletReplayOptions, formatGauntletTime, GAUNTLET_ROUNDS } from '../game/gauntlet';
 import { getDailyGoal, isDailyGoalMet } from '../game/daily';
 import {
   formatLogOutcome,
@@ -56,6 +60,7 @@ import {
   type MilestoneIcon,
 } from '../game/milestones';
 import { getBattleNotes, getBondRoadmap, getWhereToFind } from '../game/fieldGuideInfo';
+import { getSpeciesPerk } from '../game/speciesPerks';
 import { ELEMENT_INFO, ELEMENT_ORDER, getCardStats } from '../game/rules';
 import { formatSeed, getUtcDateKey } from '../game/seed';
 import type {
@@ -76,9 +81,11 @@ import { MAX_OATH } from '../game/types';
 import { CardView } from './CardView';
 import { KeywordText } from './KeywordText';
 import { Modal } from './Modal';
+import { RunRecapModal } from './RunRecapModal';
 import '../styles/codex-extras.css';
 import '../styles/followup-guide.css';
 import '../styles/field-guide-notes.css';
+import '../styles/species-perks.css';
 
 export interface FieldGuideModalProps {
   meta: MetaState;
@@ -254,6 +261,7 @@ export function FieldGuideModal({ meta, onClose, onReplay, runs = [], onSetTitle
   const detailRef = useRef<HTMLElement>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [copyErrorId, setCopyErrorId] = useState<string | null>(null);
+  const [recapEntryId, setRecapEntryId] = useState<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -360,6 +368,7 @@ export function FieldGuideModal({ meta, onClose, onReplay, runs = [], onSetTitle
     : Math.max(0, Math.min(100, Math.round((selectedBond.current / Math.max(1, selectedBond.next ?? 1)) * 100)));
   const selectedBattleNotes = getBattleNotes(selectedDef.id);
   const selectedFindLines = getWhereToFind(selectedDef.id);
+  const selectedPerk = selectedKnown ? getSpeciesPerk(selectedDef.id) : null;
   const selectedIsFoe = selectedDef.role === 'elite' || selectedDef.role === 'boss';
 
   const switchTab = (next: Tab) => {
@@ -451,6 +460,7 @@ export function FieldGuideModal({ meta, onClose, onReplay, runs = [], onSetTitle
     .slice()
     .sort((a, b) => b.finishedAt - a.finishedAt)
     .slice(0, 30);
+  const recapEntry = recapEntryId ? runHistory.find((entry) => entry.id === recapEntryId) ?? null : null;
 
   const copyEntry = async (entry: RunLogEntry): Promise<void> => {
     const text = formatRunLogShareText(entry);
@@ -492,6 +502,7 @@ export function FieldGuideModal({ meta, onClose, onReplay, runs = [], onSetTitle
   };
 
   return (
+    <>
     <Modal title="Field Guide" onClose={onClose} className="modal-panel--field-guide">
       <div className="fg">
         <div className="fg-top">
@@ -730,6 +741,16 @@ export function FieldGuideModal({ meta, onClose, onReplay, runs = [], onSetTitle
               {selectedKnown ? (
                 <>
                   <p className="fg-detail__flavor">{selectedDef.flavor}</p>
+
+                  {selectedPerk ? (
+                    <section className="species-perk-card" aria-label={`Signature perk for ${selectedDef.name}`}>
+                      <h4 className="fg-info-title fg-info-title--small">
+                        <Sparkles size={13} aria-hidden="true" /> Signature perk
+                      </h4>
+                      <strong>{selectedPerk.name}</strong>
+                      <p>{selectedPerk.description}</p>
+                    </section>
+                  ) : null}
 
                   {selectedBondable ? (
                     <div className="fg-bond" aria-label={`Bond with ${selectedDef.name}`}>
@@ -1233,9 +1254,18 @@ export function FieldGuideModal({ meta, onClose, onReplay, runs = [], onSetTitle
                     const outcome = formatLogOutcome(entry);
                     const dateLabel = formatFinishedDate(entry.finishedAt);
                     const isCopied = copiedId === entry.id;
-                    const replayLabel = `Replay seed ${formatSeed(entry.seed)} with ${starterName}${
-                      entry.oath > 0 ? ` at ${oathLabel(entry.oath)}` : ''
-                    }`;
+                    const entryChallenge = getChallenge(entry.challengeId);
+                    const entryLoadout =
+                      entry.starterLoadout === 'alternate' ? getStarterLoadout(entry.starterId, 'alternate') : null;
+                    const isGauntletEntry = Boolean(entry.gauntlet);
+                    const replayLabel = isGauntletEntry
+                      ? `Replay gauntlet seed ${formatSeed(entry.seed)} with ${starterName}${
+                          entryLoadout ? ` with the ${entryLoadout.name} deck` : ''
+                        }`
+                      : `Replay seed ${formatSeed(entry.seed)} with ${starterName}${
+                          entry.oath > 0 ? ` at ${oathLabel(entry.oath)}` : ''
+                        }${entryChallenge ? ` with ${entryChallenge.name}` : ''}${
+                          entryLoadout ? ` with the ${entryLoadout.name} deck` : ''}`;
                     return (
                       <li key={entry.id} className="fg-log-row" data-run-id={entry.id}>
                         <span className="fg-log-row__art" style={spriteBackground(entry.starterId)} aria-hidden="true">
@@ -1251,7 +1281,15 @@ export function FieldGuideModal({ meta, onClose, onReplay, runs = [], onSetTitle
                             <span>
                               <Hash size={11} aria-hidden="true" /> Seed {formatSeed(entry.seed)}
                             </span>
-                            {entry.oath > 0 ? (
+                            {isGauntletEntry ? (
+                              <span className="fg-log-tag fg-log-tag--gauntlet">
+                                <Crown size={11} aria-hidden="true" /> Gauntlet
+                                {entry.gauntletTimeMs !== undefined
+                                  ? ` · ${formatGauntletTime(entry.gauntletTimeMs)}`
+                                  : ` · ${Math.max(0, Math.min(GAUNTLET_ROUNDS, entry.floor))}/${GAUNTLET_ROUNDS}`}
+                              </span>
+                            ) : null}
+                            {!isGauntletEntry && entry.oath > 0 ? (
                               <span>
                                 <Crown size={11} aria-hidden="true" /> {oathLabel(entry.oath)}
                               </span>
@@ -1268,6 +1306,14 @@ export function FieldGuideModal({ meta, onClose, onReplay, runs = [], onSetTitle
                             ) : entry.dailyPractice ? (
                               <span className="fg-log-tag">Practice</span>
                             ) : null}
+                            {entryChallenge ? (
+                              <span className="fg-log-tag">
+                                <Trophy size={11} aria-hidden="true" /> {entryChallenge.name}
+                              </span>
+                            ) : null}
+                            {entryLoadout ? (
+                              <span className="fg-log-tag">{entryLoadout.name} deck</span>
+                            ) : null}
                             {entry.assisted ? (
                               <span className="fg-log-tag fg-log-tag--assist">
                                 <Heart size={11} aria-hidden="true" /> Assisted
@@ -1279,11 +1325,25 @@ export function FieldGuideModal({ meta, onClose, onReplay, runs = [], onSetTitle
                         <div className="fg-log-row__actions">
                           <button
                             type="button"
+                            className="fg-log-btn fg-log-btn--recap"
+                            onClick={() => {
+                              sfx.play('click');
+                              setRecapEntryId(entry.id);
+                            }}
+                            aria-label={`Open recap for seed ${formatSeed(entry.seed)} with ${starterName}`}
+                          >
+                            <BookOpen size={13} aria-hidden="true" /> Recap
+                          </button>
+                          <button
+                            type="button"
                             className="fg-log-btn"
                             onClick={() => {
                               sfx.play('click');
                               onClose();
-                              onReplay(entry.starterId, { seed: entry.seed, oath: entry.oath });
+                              onReplay(
+                                entry.starterId,
+                                isGauntletEntry ? buildGauntletReplayOptions(entry) : buildReplayOptions(entry),
+                              );
                             }}
                             aria-label={replayLabel}
                           >
@@ -1836,6 +1896,8 @@ export function FieldGuideModal({ meta, onClose, onReplay, runs = [], onSetTitle
         )}
       </div>
     </Modal>
+    {recapEntry ? <RunRecapModal entry={recapEntry} onClose={() => setRecapEntryId(null)} /> : null}
+    </>
   );
 }
 

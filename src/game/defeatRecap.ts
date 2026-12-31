@@ -1,6 +1,7 @@
 import { MONSTERS } from '../data/monsters';
 import { getResultFloor } from './run';
-import type { RunState } from './types';
+import { buildFinalTurns } from './runRecap';
+import type { BattleLogEntry, RunRecapTurn, RunState } from './types';
 
 /**
  * Short recap shown on the result screen after a lost climb.
@@ -17,8 +18,18 @@ export interface DefeatRecap {
   damageTaken: number;
   /** Largest single hit taken this climb, when one was recorded. */
   biggestHit?: { amount: number; source: string };
+  /** Last few turns of the final battle, oldest first. Empty when no log was saved. */
+  timeline: RunRecapTurn[];
   /** Ready-to-show sentences in display order. */
   lines: string[];
+}
+
+/** Last few turns of the final battle from a saved battle log, oldest first. */
+export function buildDefeatTimeline(
+  log: readonly BattleLogEntry[] | undefined,
+  maxTurns = 3,
+): RunRecapTurn[] {
+  return buildFinalTurns(log, maxTurns);
 }
 
 function formatCount(value: number): string {
@@ -79,6 +90,7 @@ export function buildDefeatRecap(run: RunState): DefeatRecap | null {
     ...(fatalTurn !== undefined ? { fatalTurn } : {}),
     damageTaken,
     ...(biggestHit ? { biggestHit } : {}),
+    timeline: buildDefeatTimeline(battle?.log),
     lines,
   };
 }

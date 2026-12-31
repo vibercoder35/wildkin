@@ -3,6 +3,7 @@ import { ArrowRight, Check, Coins, ShoppingBag, Sparkles, Trash2 } from 'lucide-
 import { sfx } from '../audio/sound';
 import { RelicArt } from '../art/RelicArt';
 import { FORGE_RECIPES, getRecipeIngredients } from '../game/forging';
+import { getCardHelperInfo } from '../game/cardFit';
 import { getCardDef, getRelicDef, relicAmount } from '../game/rules';
 import {
   getForgeCheck,
@@ -17,12 +18,14 @@ import { Modal } from './Modal';
 import type { RunScreenProps } from './ScreenProps';
 import { RunHud } from './RunHud';
 import '../styles/followup-pacts-forge.css';
+import '../styles/card-helpers.css';
 
 /** The Wandering Shop: relics, cards, forging, and a one-time card removal service. */
 export function ShopScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu }: RunScreenProps) {
   const stock = run.shop;
   const [removing, setRemoving] = useState(false);
   const [removeUid, setRemoveUid] = useState<string | null>(null);
+  const [showUpgrades, setShowUpgrades] = useState(false);
 
   if (!stock) return null;
 
@@ -197,9 +200,23 @@ export function ShopScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu 
               <h2>Cards</h2>
               <p>New tricks for your deck. Each card can be bought once.</p>
             </div>
-            <span className="chip chip--gold hide-xs">
-              <Sparkles size={13} aria-hidden="true" /> {stock.cardIds.length} cards
-            </span>
+            <div className="card-helper-head">
+              <button
+                type="button"
+                className={`card-helper-toggle ${showUpgrades ? 'is-active' : ''}`}
+                aria-pressed={showUpgrades}
+                title="Preview the classic upgraded version of each card"
+                onClick={() => {
+                  setShowUpgrades((value) => !value);
+                  sfx.play('click');
+                }}
+              >
+                <Sparkles size={13} aria-hidden="true" /> {showUpgrades ? 'Showing upgrades' : 'Show upgrades'}
+              </button>
+              <span className="chip chip--gold hide-xs">
+                <Sparkles size={13} aria-hidden="true" /> {stock.cardIds.length} cards
+              </span>
+            </div>
           </div>
           <div className="shop-cards">
             {stock.cardIds.map((cardId) => {
@@ -207,15 +224,32 @@ export function ShopScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu 
               const sold = stock.soldCards.includes(cardId);
               const price = getShopCardPrice(run, cardId);
               const afford = run.gold >= price;
+              const helper = getCardHelperInfo(run, cardId, showUpgrades);
               return (
                 <article key={cardId} className={`shop-item shop-card-item surface ${sold ? 'is-sold' : ''}`}>
                   <div className="shop-card-item__card">
-                    <CardView cardId={cardId} />
+                    <CardView cardId={cardId} upgraded={showUpgrades} />
                     {sold ? (
                       <span className="shop-card-item__stamp">
                         <Check size={15} aria-hidden="true" /> Sold
                       </span>
                     ) : null}
+                  </div>
+                  <div className={`card-helper shop-card-helper ${showUpgrades ? 'is-upgrade-preview' : ''}`}>
+                    <div className="card-helper__row">
+                      <span className={`card-helper__owned ${helper.isNew ? 'is-new' : ''}`}>{helper.ownedLabel}</span>
+                      <span className={`card-helper__fit card-helper__fit--${helper.fit.kind}`} title={helper.fit.detail}>
+                        {helper.fit.label}
+                      </span>
+                    </div>
+                    <div className="card-helper__tags">
+                      {helper.tags.map((tag) => (
+                        <span key={tag} className="card-helper__tag">
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                    <p className="card-helper__note">{helper.fit.detail}</p>
                   </div>
                   <div className="shop-item__foot">
                     {sold ? (

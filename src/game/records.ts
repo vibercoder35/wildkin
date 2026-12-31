@@ -1,4 +1,7 @@
 import { MONSTERS } from '../data/monsters';
+import { getChallenge } from './challenges';
+import { GAUNTLET_ROUNDS, formatGauntletLogShareText } from './gauntlet';
+import { getStarterLoadout } from './loadouts';
 import { formatShareText, getUtcDateKey } from './seed';
 import type { DailyResult, RunLogEntry } from './types';
 
@@ -93,7 +96,11 @@ export function getDailyCalendar(
 }
 
 /** Short outcome label for a climb log row. */
-export function formatLogOutcome(entry: Pick<RunLogEntry, 'won' | 'floor' | 'summitLeg'>): string {
+export function formatLogOutcome(entry: Pick<RunLogEntry, 'won' | 'floor' | 'summitLeg' | 'gauntlet'>): string {
+  if (entry.gauntlet) {
+    const cleared = Math.max(0, Math.min(GAUNTLET_ROUNDS, entry.floor));
+    return entry.won ? 'Gauntlet cleared' : `Gauntlet · ${cleared}/${GAUNTLET_ROUNDS} Wardens`;
+  }
   const leg = entry.summitLeg ?? 0;
   if (leg > 0) return entry.won ? `Summit ${leg} cleared` : `Summit ${leg} · Floor ${entry.floor}`;
   return entry.won ? 'Victory' : `Floor ${entry.floor}`;
@@ -101,6 +108,7 @@ export function formatLogOutcome(entry: Pick<RunLogEntry, 'won' | 'floor' | 'sum
 
 /** Share text for a climb log row, matching the result screen format. */
 export function formatRunLogShareText(entry: RunLogEntry): string {
+  if (entry.gauntlet) return formatGauntletLogShareText(entry);
   return formatShareText({
     starterName: MONSTERS[entry.starterId]?.name ?? entry.starterId,
     seed: entry.seed,
@@ -113,5 +121,8 @@ export function formatRunLogShareText(entry: RunLogEntry): string {
     summitLeg: entry.summitLeg,
     assisted: entry.assisted,
     dailyPractice: entry.dailyPractice,
+    challengeName: getChallenge(entry.challengeId)?.name,
+    loadoutName:
+      entry.starterLoadout === 'alternate' ? getStarterLoadout(entry.starterId, 'alternate').name : undefined,
   });
 }

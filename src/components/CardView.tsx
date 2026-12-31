@@ -72,18 +72,28 @@ export function CardView({
     .join(' ');
 
   return (
-    <div className={classes} style={style} data-card-id={def.id} data-upgrade-path={upgraded ? upgradePath : undefined}>
+    <div
+      className={classes}
+      style={style}
+      data-card-id={def.id}
+      data-element={def.element}
+      data-upgrade-path={upgraded ? upgradePath : undefined}
+    >
       <div className="wk-card__inner">
         <div className="wk-card__head">
           <div className="wk-card__cost" aria-label={`Costs ${effectiveCost} Energy`}>
             {effectiveCost}
           </div>
           <div className="wk-card__name">{stats.name}</div>
-          <ElementIcon element={def.element} className="wk-card__el" />
+          <span className="wk-card__el-wrap" title={`${info.label} element`}>
+            <ElementIcon element={def.element} className="wk-card__el" />
+            <span className="sr-only">{info.label} element</span>
+          </span>
         </div>
         <div className="wk-card__art">
           <CardArt art={def.art} element={def.element} />
           <span className={`wk-card__type wk-card__type--${def.type}`}>{TYPE_LABEL[def.type]}</span>
+          {!playable ? <span className="wk-card__warning">Cannot play</span> : null}
         </div>
         <div className="wk-card__body">
           <p className="wk-card__text">
@@ -97,7 +107,8 @@ export function CardView({
             {RARITY_LABEL[def.rarity]}
           </span>
           <span className="wk-card__stamp">
-            {upgraded ? (altUpgrade ? `Upgraded · ${altUpgrade.label}` : 'Upgraded') : info.label}
+            {info.label}
+            {upgraded ? (altUpgrade ? ` · Upgraded ${altUpgrade.label}` : ' · Upgraded') : ''}
           </span>
         </div>
       </div>

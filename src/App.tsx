@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -17,29 +17,35 @@ import {
   X,
 } from 'lucide-react';
 import { sfx } from './audio/sound';
+import { music, selectMusicScene } from './audio/music';
 import { useGame } from './game/useGame';
-import { BattleScreen } from './components/BattleScreen';
-import { BagModal } from './components/BagModal';
-import { BackupModal } from './components/BackupModal';
-import { DeckModal } from './components/DeckModal';
-import { EventScreen } from './components/EventScreen';
-import { FieldGuideModal } from './components/FieldGuideModal';
-import { HelpContent } from './components/HelpContent';
 import { FirstTimeTip } from './components/FirstTimeTip';
-import { MapScreen } from './components/MapScreen';
+import { InlineLoading, OverlayLoading, ScreenLoading } from './components/LazyFallback';
 import { Modal } from './components/Modal';
-import { RestScreen } from './components/RestScreen';
-import { ResultScreen } from './components/ResultScreen';
-import { RewardScreen } from './components/RewardScreen';
-import { InstallHelp } from './components/InstallHelp';
-import { SettingsModal } from './components/SettingsModal';
-import { ShopScreen } from './components/ShopScreen';
 import { TitleScreen } from './components/TitleScreen';
-import { TutorialCoach } from './components/TutorialCoach';
-import { LandmarkScreen } from './components/LandmarkScreen';
-import { VictoryScreen } from './components/VictoryScreen';
 import { UpdateToast } from './components/UpdateToast';
 import './styles/shell-extras.css';
+import './styles/gauntlet.css';
+
+/* Non-initial screens and dialogs load on demand so the title screen stays light. */
+const BattleScreen = lazy(() => import('./components/BattleScreen').then((m) => ({ default: m.BattleScreen })));
+const BagModal = lazy(() => import('./components/BagModal').then((m) => ({ default: m.BagModal })));
+const BackupModal = lazy(() => import('./components/BackupModal').then((m) => ({ default: m.BackupModal })));
+const DeckModal = lazy(() => import('./components/DeckModal').then((m) => ({ default: m.DeckModal })));
+const EventScreen = lazy(() => import('./components/EventScreen').then((m) => ({ default: m.EventScreen })));
+const FieldGuideModal = lazy(() => import('./components/FieldGuideModal').then((m) => ({ default: m.FieldGuideModal })));
+const HelpContent = lazy(() => import('./components/HelpContent').then((m) => ({ default: m.HelpContent })));
+const MapScreen = lazy(() => import('./components/MapScreen').then((m) => ({ default: m.MapScreen })));
+const RestScreen = lazy(() => import('./components/RestScreen').then((m) => ({ default: m.RestScreen })));
+const ResultScreen = lazy(() => import('./components/ResultScreen').then((m) => ({ default: m.ResultScreen })));
+const RewardScreen = lazy(() => import('./components/RewardScreen').then((m) => ({ default: m.RewardScreen })));
+const InstallHelp = lazy(() => import('./components/InstallHelp').then((m) => ({ default: m.InstallHelp })));
+const SettingsModal = lazy(() => import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal })));
+const ShopScreen = lazy(() => import('./components/ShopScreen').then((m) => ({ default: m.ShopScreen })));
+const TutorialCoach = lazy(() => import('./components/TutorialCoach').then((m) => ({ default: m.TutorialCoach })));
+const LandmarkScreen = lazy(() => import('./components/LandmarkScreen').then((m) => ({ default: m.LandmarkScreen })));
+const SummitStopScreen = lazy(() => import('./components/SummitStopScreen').then((m) => ({ default: m.SummitStopScreen })));
+const VictoryScreen = lazy(() => import('./components/VictoryScreen').then((m) => ({ default: m.VictoryScreen })));
 
 import { formatSeed } from './game/seed';
 import {
@@ -54,12 +60,15 @@ import {
   reloadForUpdate,
 } from './pwa';
 import { getActiveOathRules, oathLabel } from './game/oath';
+import { getGauntletCleared } from './game/gauntlet';
 import { getChallenge } from './game/challenges';
+import { getStarterLoadout } from './game/loadouts';
 import { getDailyRule } from './game/daily';
 import { describeActiveAssists, isAssistedRun } from './game/assists';
 import { getRequestDef, getRequestOwnerName, getRequestProgressText } from './game/requests';
 import { getActiveStoryLeads } from './game/stories';
 import { describeActivePacts, getPactDef } from './game/pacts';
+import { getRunSummitModifier } from './game/summitModifiers';
 import { getContextTipIds, getTip } from './game/tips';
 import { MONSTERS } from './data/monsters';
 import type { StartRunOptions } from './game/types';
@@ -153,6 +162,23 @@ export default function App() {
       window.removeEventListener('keydown', unlock);
     };
   }, []);
+
+  /* Adaptive score follows the current screen and scene. */
+  const musicHasRun = Boolean(run);
+  const musicPhase = run?.phase ?? null;
+  const musicBattleKind = run?.battle?.kind ?? null;
+  useEffect(() => {
+    music.setScene(
+      selectMusicScene({
+        view,
+        hasRun: musicHasRun,
+        phase: musicPhase,
+        battleKind: musicBattleKind,
+      }),
+    );
+  }, [view, musicHasRun, musicPhase, musicBattleKind]);
+
+  useEffect(() => () => music.stop(), []);
 
   /* If the run disappears, always fall back to the title screen. */
   useEffect(() => {
@@ -279,6 +305,13 @@ export default function App() {
   const pendingReplayTarget = pendingReplay
     ? runs.find((item) => item.id === pendingReplay.replaceRunId) ?? activeRun ?? activeRuns[0] ?? null
     : null;
+  const pendingReplayChallenge = getChallenge(pendingReplay?.options?.challengeId);
+  const pendingReplayLoadout =
+    pendingReplay?.options?.loadout === 'alternate'
+      ? getStarterLoadout(pendingReplay.starterId, 'alternate')
+      : null;
+  const pendingReplayAssists = pendingReplay?.options?.assists;
+  const pendingReplayAssisted = Boolean(pendingReplayAssists?.extraHp || pendingReplayAssists?.softerEnemies);
 
   const handleSummitFromResult = () => {
     actions.continueSummit();
@@ -457,6 +490,19 @@ export default function App() {
           />
         );
         break;
+      case 'summit_stop':
+        content = (
+          <SummitStopScreen
+            run={run}
+            actions={actions}
+            muted={meta.muted}
+            onMute={actions.toggleMute}
+            onDeck={openDeck}
+            onBag={openBag}
+            onMenu={openMenu}
+          />
+        );
+        break;
       case 'won':
       case 'lost':
         content = (
@@ -477,7 +523,7 @@ export default function App() {
 
   return (
     <div
-      className={`app ${meta.settings.largeText ? 'game-large-text' : ''} ${meta.settings.reducedMotion ? 'game-reduced-motion' : ''}`.trim()}
+      className={`app ${meta.settings.largeText ? 'game-large-text' : ''} ${meta.settings.reducedMotion ? 'game-reduced-motion' : ''} ${meta.settings.highContrast ? 'game-high-contrast' : ''}`.trim()}
     >
       {!storageOk || (tabConflict && !tabNoticeDismissed) ? (
         <div className="shell-alerts">
@@ -509,7 +555,7 @@ export default function App() {
           ) : null}
         </div>
       ) : null}
-      {content}
+      <Suspense fallback={<ScreenLoading />}>{content}</Suspense>
 
       {currentTip ? (
         <FirstTimeTip
@@ -519,32 +565,46 @@ export default function App() {
         />
       ) : null}
 
-      {run && deckOpen ? <DeckModal run={run} onClose={() => setDeckOpen(false)} /> : null}
-      {run && bagOpen ? <BagModal run={run} onClose={() => setBagOpen(false)} /> : null}
+      {run && deckOpen ? (
+        <Suspense fallback={<OverlayLoading label="Loading deck…" />}>
+          <DeckModal run={run} onClose={() => setDeckOpen(false)} />
+        </Suspense>
+      ) : null}
+      {run && bagOpen ? (
+        <Suspense fallback={<OverlayLoading label="Loading pack…" />}>
+          <BagModal run={run} onClose={() => setBagOpen(false)} />
+        </Suspense>
+      ) : null}
 
       {helpOpen ? (
         <Modal title="How to play" onClose={() => setHelpOpen(false)} className="modal-panel--help">
-          <HelpContent />
+          <Suspense fallback={<InlineLoading label="Loading help…" />}>
+            <HelpContent />
+          </Suspense>
         </Modal>
       ) : null}
 
       {fieldGuideOpen ? (
-        <FieldGuideModal
-          meta={meta}
-          runs={runs}
-          onClose={() => setFieldGuideOpen(false)}
-          onReplay={handleReplayFromGuide}
-          onSetTitle={actions.setTitle}
-        />
+        <Suspense fallback={<OverlayLoading label="Loading Field Guide…" />}>
+          <FieldGuideModal
+            meta={meta}
+            runs={runs}
+            onClose={() => setFieldGuideOpen(false)}
+            onReplay={handleReplayFromGuide}
+            onSetTitle={actions.setTitle}
+          />
+        </Suspense>
       ) : null}
       {backupOpen ? (
-        <BackupModal
-          meta={meta}
-          runs={activeRuns}
-          onClose={() => setBackupOpen(false)}
-          onImport={actions.importSave}
-          onRestoreBackup={actions.restoreBackup}
-        />
+        <Suspense fallback={<OverlayLoading label="Loading backup…" />}>
+          <BackupModal
+            meta={meta}
+            runs={activeRuns}
+            onClose={() => setBackupOpen(false)}
+            onImport={actions.importSave}
+            onRestoreBackup={actions.restoreBackup}
+          />
+        </Suspense>
       ) : null}
 
       {run && menuOpen && activeRun ? (
@@ -558,6 +618,24 @@ export default function App() {
               between them on the title screen.
             </p>
           </div>
+          {activeRun.gauntlet ? (
+            <div className="menu-rules menu-rules--gauntlet" aria-label="Warden Gauntlet active">
+              <p className="menu-rules__title">
+                <Crown size={14} aria-hidden="true" /> Warden Gauntlet · Round {activeRun.gauntlet.round} of{' '}
+                {activeRun.gauntlet.totalRounds}
+              </p>
+              <p className="menu-rules__line">
+                Defeat all three Grove Wardens in a row. Living party members heal between rounds. No Oath, challenge,
+                assists or Daily rules apply.
+              </p>
+              <p className="menu-rules__line">
+                Wardens:{' '}
+                {activeRun.gauntlet.order
+                  .map((id, index) => `${index < getGauntletCleared(activeRun) ? '✓ ' : ''}${MONSTERS[id]?.name ?? id}`)
+                  .join(' → ')}
+              </p>
+            </div>
+          ) : null}
           {activeRun.oath > 0 ? (
             <div className="menu-rules" aria-label="Active Oath rules">
               <p className="menu-rules__title">
@@ -607,6 +685,14 @@ export default function App() {
               ) : activeRun.dailyPractice ? (
                 <p className="menu-rules__line">Practice run — today&apos;s first try was scored and records do not change.</p>
               ) : null}
+            </div>
+          ) : null}
+          {getRunSummitModifier(activeRun) ? (
+            <div className="menu-rules menu-rules--summit" aria-label="Summit twist active">
+              <p className="menu-rules__title">
+                <Sparkles size={14} aria-hidden="true" /> Summit twist · {getRunSummitModifier(activeRun)?.name}
+              </p>
+              <p className="menu-rules__line">{getRunSummitModifier(activeRun)?.description}</p>
             </div>
           ) : null}
           {getChallenge(activeRun.challengeId) ? (
@@ -692,7 +778,7 @@ export default function App() {
                 <Play size={18} aria-hidden="true" />
               </span>
               <span>
-                <strong>Resume climb</strong>
+                <strong>{activeRun.gauntlet ? 'Resume gauntlet' : 'Resume climb'}</strong>
                 <small>
                   Back to{' '}
                   {run.phase === 'battle'
@@ -701,7 +787,9 @@ export default function App() {
                       ? 'your victory'
                       : run.phase === 'landmark'
                         ? 'the landmark'
-                        : `the ${run.phase}`}
+                        : run.phase === 'summit_stop'
+                          ? 'the Warden’s Cache'
+                          : `the ${run.phase}`}
                 </small>
               </span>
             </button>
@@ -780,9 +868,11 @@ export default function App() {
               <span>
                 <strong>Abandon run</strong>
                 <small>
-                  {activeRun.summitLeg > 0
-                    ? 'End this climb now. Cleared legs stay scored.'
-                    : 'End this climb now. It will not be scored.'}
+                  {activeRun.gauntlet
+                    ? 'End this gauntlet run now. Best score and time stay saved.'
+                    : activeRun.summitLeg > 0
+                      ? 'End this climb now. Cleared legs stay scored.'
+                      : 'End this climb now. It will not be scored.'}
                 </small>
               </span>
             </button>
@@ -817,7 +907,12 @@ export default function App() {
           }
         >
           <p className="confirm-copy">
-            {activeRun.summitLeg > 0 ? (
+            {activeRun.gauntlet ? (
+              <>
+                This ends your Warden Gauntlet. <strong>The unfinished gauntlet will not be scored</strong>. Your best
+                gauntlet score, best time and all Spire records stay safe.
+              </>
+            ) : activeRun.summitLeg > 0 ? (
               <>
                 This ends your Summit leg. Your base victory and any cleared Summit legs stay recorded;{' '}
                 <strong>the unfinished leg will not be scored</strong>.
@@ -864,7 +959,8 @@ export default function App() {
             replaced by this replay. Your other climbs, records, starters and caught wildkin stay saved.
           </p>
           <p className="confirm-copy confirm-copy__options">
-            Replay: <strong>{MONSTERS[pendingReplay.starterId]?.name ?? pendingReplay.starterId}</strong>, seed{' '}
+            {pendingReplay.options?.gauntlet ? 'Warden Gauntlet' : 'Replay'}:{' '}
+            <strong>{MONSTERS[pendingReplay.starterId]?.name ?? pendingReplay.starterId}</strong>, seed{' '}
             <strong>
               {pendingReplay.options?.seed !== undefined && pendingReplay.options?.seed !== null
                 ? formatSeed(pendingReplay.options.seed)
@@ -876,28 +972,54 @@ export default function App() {
                 at <strong>{oathLabel(pendingReplay.options.oath)}</strong>
               </>
             ) : null}
+            {pendingReplayChallenge ? (
+              <>
+                {' '}
+                with <strong>{pendingReplayChallenge.name}</strong>
+              </>
+            ) : null}
+            {pendingReplayLoadout ? (
+              <>
+                {' '}
+                using the <strong>{pendingReplayLoadout.name}</strong> deck
+              </>
+            ) : null}
+            {pendingReplayAssisted ? (
+              <>
+                {' '}
+                · <strong>Assisted</strong>
+              </>
+            ) : null}
             .
           </p>
         </Modal>
       ) : null}
 
       {settingsOpen ? (
-        <SettingsModal
-          settings={meta.settings}
-          onChange={actions.updateSettings}
-          onClose={() => setSettingsOpen(false)}
-        />
+        <Suspense fallback={<OverlayLoading label="Loading settings…" />}>
+          <SettingsModal
+            settings={meta.settings}
+            onChange={actions.updateSettings}
+            onClose={() => setSettingsOpen(false)}
+          />
+        </Suspense>
       ) : null}
 
-      {installOpen ? <InstallHelp onClose={() => setInstallOpen(false)} /> : null}
+      {installOpen ? (
+        <Suspense fallback={<OverlayLoading label="Loading install help…" />}>
+          <InstallHelp onClose={() => setInstallOpen(false)} />
+        </Suspense>
+      ) : null}
 
       {tutorialVisible ? (
-        <TutorialCoach
-          key={tutorialOpen ? 'replay' : activeRun?.id ?? 'tutorial'}
-          initialStep={tutorialInitialStep}
-          onDone={finishTutorial}
-          onSkip={finishTutorial}
-        />
+        <Suspense fallback={null}>
+          <TutorialCoach
+            key={tutorialOpen ? 'replay' : activeRun?.id ?? 'tutorial'}
+            initialStep={tutorialInitialStep}
+            onDone={finishTutorial}
+            onSkip={finishTutorial}
+          />
+        </Suspense>
       ) : null}
 
       {updateReady && !updateDismissed ? <UpdateToast onUpdate={handleUpdateNow} onDismiss={handleDismissUpdate} /> : null}

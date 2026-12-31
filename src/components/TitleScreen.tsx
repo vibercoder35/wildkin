@@ -47,6 +47,7 @@ import {
   isLoadoutUnlocked,
 } from '../game/loadouts';
 import { getDailyArchive, getDailyArchiveOptions, type DailyArchiveEntry } from '../game/dailyArchive';
+import { formatGauntletTime } from '../game/gauntlet';
 import { getEquippedTitle } from '../game/milestones';
 import type {
   AssistOptions,
@@ -82,6 +83,7 @@ export interface TitleScreenProps {
 }
 
 function savedPlaceLabelFor(run: RunState): string {
+  if (run.gauntlet) return `Gauntlet · Round ${run.gauntlet.round}/${run.gauntlet.totalRounds}`;
   const summitLeg = run.summitLeg ?? 0;
   return summitLeg > 0
     ? `Summit ${summitLeg}, floor ${getTotalFloorNumber(run)}`
@@ -130,6 +132,7 @@ export function TitleScreen({
   const [selectedLoadout, setSelectedLoadout] = useState<StarterLoadoutId>('classic');
   const [assists, setAssists] = useState<AssistOptions>({ extraHp: false, softerEnemies: false });
   const [pendingArchiveEntry, setPendingArchiveEntry] = useState<DailyArchiveEntry | null>(null);
+  const [confirmGauntlet, setConfirmGauntlet] = useState(false);
   const [todayKey, setTodayKey] = useState(() => getUtcDateKey());
   const dailySetup = useMemo(() => getDailySetup(todayKey), [todayKey]);
   const today = useMemo(() => ({ dateKey: todayKey, seed: dailySetup.seed }), [todayKey, dailySetup.seed]);
@@ -371,6 +374,38 @@ export function TitleScreen({
     onStart(startStarterId, buildStartOptions(), replaceRunId);
   };
 
+  const buildGauntletOptions = (): StartRunOptions => ({
+    gauntlet: true,
+    seed: parsedSeed ?? undefined,
+    loadout: activeLoadoutId,
+    oath: 0,
+    challengeId: null,
+    isDaily: false,
+    assists: undefined,
+  });
+
+  const handleGauntletClick = () => {
+    if (dailyActive || seedError) {
+      sfx.play('error');
+      return;
+    }
+    if (slotsFull) {
+      sfx.play('click');
+      setConfirmGauntlet(true);
+      return;
+    }
+    sfx.play('card');
+    onStart(selectedId, buildGauntletOptions());
+  };
+
+  const confirmGauntletRun = () => {
+    if (dailyActive || seedError) return;
+    const replaceRunId = slotsFull ? selectedRun?.id ?? savedRuns[0]?.id : undefined;
+    setConfirmGauntlet(false);
+    sfx.play('card');
+    onStart(selectedId, buildGauntletOptions(), replaceRunId);
+  };
+
   const selectSlot = (runId: string) => {
     if (runId === selectedSlotId) return;
     sfx.play('select');
@@ -558,9 +593,11 @@ export function TitleScreen({
                 </span>
                 <h2>
                   {savedDef.name} ·{' '}
-                  {savedSummitLeg > 0
-                    ? `Summit ${savedSummitLeg} · Floor ${getTotalFloorNumber(selectedRun)}`
-                    : `Floor ${getFloorNumber(selectedRun)} of ${ACT_ROWS + 1}`}
+                  {selectedRun.gauntlet
+                    ? `Warden Gauntlet · Round ${selectedRun.gauntlet.round}/${selectedRun.gauntlet.totalRounds}`
+                    : savedSummitLeg > 0
+                      ? `Summit ${savedSummitLeg} · Floor ${getTotalFloorNumber(selectedRun)}`
+                      : `Floor ${getFloorNumber(selectedRun)} of ${ACT_ROWS + 1}`}
                 </h2>
                 <div className="title-continue__stats">
                   <span>
@@ -672,7 +709,7 @@ export function TitleScreen({
                     onContinue(selectedRun.id);
                   }}
                 >
-                  Continue climb
+                  {selectedRun.gauntlet ? 'Continue gauntlet' : 'Continue climb'}
                   <ArrowRight size={18} aria-hidden="true" />
                 </button>
               </div>
@@ -1176,6 +1213,50 @@ export function TitleScreen({
                       ? `Begin new run with ${selectedDef.name}${assistSuffix}`
                       : `Start with ${selectedDef.name}${assistSuffix}`}
             </button>
+            <div className="title-gauntlet" aria-label="Warden Gauntlet">
+              <div className="title-gauntlet__head">
+                <span className="title-gauntlet__icon" aria-hidden="true">
+                  <Crown size={16} />
+                </span>
+                <div>
+                  <strong>Warden Gauntlet</strong>
+                  <span>Three Grove Wardens in a row</span>
+                </div>
+              </div>
+              <p className="title-gauntlet__desc">
+                Fight all three Wardens back to back with {selectedDef.name} and two wild companions. A small reward comes
+                between rounds. Uses your chosen starter, deck and seed; Oath, challenge, assists and Daily do not apply.
+              </p>
+              {(meta.gauntletBestScore ?? 0) > 0 || meta.gauntletBestTimeMs !== undefined ? (
+                <p className="title-gauntlet__bests">
+                  Best score <strong>{(meta.gauntletBestScore ?? 0).toLocaleString('en-US')}</strong>
+                  {meta.gauntletBestTimeMs !== undefined ? (
+                    <>
+                      {' '}
+                      · Best clear <strong>{formatGauntletTime(meta.gauntletBestTimeMs)}</strong>
+                    </>
+                  ) : null}
+                </p>
+              ) : (
+                <p className="title-gauntlet__bests title-gauntlet__bests--none">
+                  No gauntlet clear yet. Set your first local best.
+                </p>
+              )}
+              <button
+                type="button"
+                className="btn btn-ghost btn-block title-gauntlet__btn"
+                onClick={handleGauntletClick}
+                disabled={dailyActive || seedError}
+                title={
+                  dailyActive
+                    ? 'Turn off Daily to start a Warden Gauntlet'
+                    : 'Fight all three Grove Wardens in a row'
+                }
+              >
+                <Crown size={17} aria-hidden="true" /> Start Warden Gauntlet
+              </button>
+              {dailyActive ? <p className="title-gauntlet__hint">Turn off Daily to start a Gauntlet.</p> : null}
+            </div>
             {savedRuns.length > 0 && !slotsFull ? (
               <p className="title-slots__note title-start-note">
                 Starts in a free climb slot. Your {savedRuns.length} saved climb{savedRuns.length === 1 ? '' : 's'} will be
@@ -1301,6 +1382,34 @@ export function TitleScreen({
               </div>
             </div>
           </div>
+        </Modal>
+      ) : null}
+
+      {confirmGauntlet && slotsFull && selectedRun && savedDef ? (
+        <Modal
+          title="All climb slots are full"
+          onClose={() => setConfirmGauntlet(false)}
+          narrow
+          footer={
+            <>
+              <button type="button" className="btn btn-ghost" onClick={() => setConfirmGauntlet(false)}>
+                Keep my climbs
+              </button>
+              <button type="button" className="btn btn-primary" onClick={confirmGauntletRun}>
+                Replace climb &amp; start gauntlet
+              </button>
+            </>
+          }
+        >
+          <p className="confirm-copy">
+            All {MAX_RUN_SLOTS} climb slots are full. Starting a Warden Gauntlet with <strong>{selectedDef.name}</strong>{' '}
+            will replace your selected climb with <strong>{savedDef.name}</strong> on {savedPlaceLabel}. Normal Spire
+            records, unlocks and caught wildkin stay saved.
+          </p>
+          <p className="confirm-copy confirm-copy__options">
+            Warden Gauntlet: <strong>{selectedDef.name}</strong> · {activeLoadout.name} deck · seed{' '}
+            <strong>{parsedSeed !== null ? formatSeed(parsedSeed) : 'random'}</strong>.
+          </p>
         </Modal>
       ) : null}
 

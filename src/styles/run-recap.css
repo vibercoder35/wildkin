@@ -1,0 +1,528 @@
+/* ================================================================== *
+ *  WILDKIN — Run recap modal and defeat timeline
+ * ================================================================== */
+
+.modal-panel--run-recap {
+  width: min(760px, 100%);
+}
+
+.run-recap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: rgba(245, 234, 208, 0.88);
+}
+
+.run-recap__hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 14px;
+  padding: 12px 13px;
+  border-radius: 16px;
+  border: 1px solid rgba(246, 196, 83, 0.24);
+  background: linear-gradient(155deg, rgba(246, 196, 83, 0.12), rgba(7, 22, 17, 0.42));
+}
+
+.run-recap__who {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 8px;
+}
+
+.run-recap__who .label {
+  flex: 1 0 100%;
+}
+
+.run-recap__who h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.45rem;
+  line-height: 1.05;
+  color: #fff3d8;
+}
+
+.run-recap__outcome {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(232, 122, 96, 0.4);
+  background: rgba(232, 122, 96, 0.16);
+  color: #ffd4c8;
+  font-size: 0.68rem;
+  font-weight: 900;
+  line-height: 1.35;
+}
+
+.run-recap__outcome.is-won {
+  border-color: rgba(246, 196, 83, 0.45);
+  background: rgba(246, 196, 83, 0.2);
+  color: #ffe3a0;
+}
+
+.run-recap__element {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: rgba(245, 234, 208, 0.62);
+}
+
+.run-recap__score {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  line-height: 1.05;
+}
+
+.run-recap__score strong {
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+  color: #ffe3a0;
+  font-variant-numeric: tabular-nums;
+}
+
+.run-recap__score span {
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(245, 234, 208, 0.56);
+}
+
+.run-recap__meta {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 0.7rem;
+  font-weight: 750;
+  color: rgba(245, 234, 208, 0.68);
+}
+
+.run-recap__meta > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-variant-numeric: tabular-nums;
+}
+
+.run-recap__chip {
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(245, 234, 208, 0.18);
+  background: rgba(245, 234, 208, 0.08);
+  color: rgba(245, 234, 208, 0.82);
+  font-size: 0.63rem;
+  font-weight: 850;
+  white-space: nowrap;
+}
+
+.run-recap__modifier {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding-top: 7px;
+  border-top: 1px solid rgba(245, 234, 208, 0.12);
+  font-size: 0.76rem;
+  font-weight: 650;
+  line-height: 1.4;
+  color: rgba(245, 234, 208, 0.82);
+}
+
+.run-recap__modifier strong {
+  color: #ffe3a0;
+}
+
+.run-recap__notice,
+.run-recap__empty {
+  margin: 0;
+  padding: 9px 11px;
+  border-radius: 12px;
+  border: 1px dashed rgba(245, 234, 208, 0.2);
+  background: rgba(245, 234, 208, 0.04);
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.45;
+  color: rgba(245, 234, 208, 0.68);
+}
+
+.run-recap__empty--timeline {
+  margin-top: 2px;
+}
+
+.run-recap__section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.run-recap__section-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: #ffe3a0;
+}
+
+.run-recap__section-head h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1rem;
+  line-height: 1.15;
+  color: #fff3d8;
+}
+
+.run-recap__section-head > span {
+  margin-left: auto;
+  font-size: 0.64rem;
+  font-weight: 800;
+  color: rgba(245, 234, 208, 0.5);
+  text-align: right;
+}
+
+.run-recap__two-col {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+}
+
+.run-recap__card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 11px;
+  border-radius: 14px;
+  border: 1px solid rgba(245, 234, 208, 0.12);
+  background: rgba(245, 234, 208, 0.045);
+}
+
+.run-recap__party,
+.run-recap__relics {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.run-recap__party li,
+.run-recap__relics li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 7px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.18);
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #f5ead0;
+}
+
+.run-recap__party small {
+  flex: none;
+  font-size: 0.63rem;
+  font-weight: 800;
+  color: rgba(245, 234, 208, 0.55);
+}
+
+.run-recap__stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 7px;
+}
+
+.run-recap__stats > div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 2px 8px;
+  padding: 8px 9px;
+  border-radius: 12px;
+  border: 1px solid rgba(245, 234, 208, 0.1);
+  background: rgba(0, 0, 0, 0.18);
+}
+
+.run-recap__stats svg {
+  grid-row: 1 / span 2;
+  color: #f6c453;
+}
+
+.run-recap__stats strong {
+  font-size: 0.86rem;
+  font-weight: 850;
+  line-height: 1.2;
+  color: #fff3d8;
+  overflow-wrap: anywhere;
+}
+
+.run-recap__stats span {
+  font-size: 0.64rem;
+  font-weight: 700;
+  color: rgba(245, 234, 208, 0.56);
+  overflow-wrap: anywhere;
+}
+
+.run-recap__deck {
+  list-style: none;
+  margin: 0;
+  padding: 3px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 5px;
+  max-height: 15rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.run-recap__deck li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 9px;
+  border: 1px solid rgba(245, 234, 208, 0.1);
+  background: rgba(245, 234, 208, 0.045);
+  font-size: 0.75rem;
+  font-weight: 750;
+  color: rgba(245, 234, 208, 0.88);
+}
+
+.run-recap__deck li.is-upgraded {
+  border-color: rgba(246, 196, 83, 0.28);
+  background: rgba(246, 196, 83, 0.08);
+}
+
+.run-recap__deck-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.run-recap__deck-name strong {
+  color: #ffe3a0;
+}
+
+.run-recap__deck-tag {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(246, 196, 83, 0.18);
+  color: #ffe3a0;
+  font-size: 0.56rem;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.run-recap__route {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.run-recap__route li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px 3px 4px;
+  border-radius: 999px;
+  border: 1px solid rgba(245, 234, 208, 0.14);
+  background: rgba(245, 234, 208, 0.055);
+  font-size: 0.64rem;
+  font-weight: 800;
+  color: rgba(245, 234, 208, 0.82);
+}
+
+.run-recap__route li span {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: rgba(246, 196, 83, 0.18);
+  color: #ffe3a0;
+  font-size: 0.55rem;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Timeline (shared by recap modal and result defeat recap) ---- */
+
+.recap-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.recap-timeline__turn {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 9px;
+  border-radius: 12px;
+  border: 1px solid rgba(245, 234, 208, 0.1);
+  background: rgba(0, 0, 0, 0.18);
+}
+
+.recap-timeline__turn-heading {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 0.82rem;
+  line-height: 1.15;
+  color: #ffe3a0;
+}
+
+.recap-timeline__entries {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.recap-timeline__entry {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 6px;
+  font-size: 0.74rem;
+  font-weight: 650;
+  line-height: 1.4;
+  color: rgba(245, 234, 208, 0.84);
+}
+
+.recap-timeline__kind {
+  margin-top: 1px;
+  padding: 1px 5px;
+  border-radius: 6px;
+  border: 1px solid rgba(245, 234, 208, 0.16);
+  background: rgba(245, 234, 208, 0.08);
+  color: rgba(245, 234, 208, 0.7);
+  font-size: 0.54rem;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.recap-timeline__entry--damage .recap-timeline__kind {
+  border-color: rgba(232, 122, 96, 0.4);
+  background: rgba(232, 122, 96, 0.16);
+  color: #ffc8b8;
+}
+
+.recap-timeline__entry--card .recap-timeline__kind,
+.recap-timeline__entry--block .recap-timeline__kind {
+  border-color: rgba(128, 194, 238, 0.34);
+  background: rgba(128, 194, 238, 0.12);
+  color: #cfe8ff;
+}
+
+.recap-timeline__body p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.recap-timeline__detail {
+  margin-top: 3px;
+  font-size: 0.68rem;
+  color: rgba(245, 234, 208, 0.62);
+}
+
+.recap-timeline__detail summary {
+  cursor: pointer;
+  font-weight: 800;
+  color: #ffe3a0;
+}
+
+.recap-timeline__detail p {
+  margin: 4px 0 0;
+  padding: 6px 7px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.24);
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+/* ---- Defeat timeline on the result screen ---- */
+
+.result-defeat-timeline {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(232, 122, 96, 0.22);
+}
+
+.result-defeat-timeline__title {
+  margin: 0 0 7px;
+  font-family: var(--font-display);
+  font-size: 0.98rem;
+  line-height: 1.15;
+  color: #ffe3a0;
+}
+
+/* ---- Field Guide Climb log actions ---- */
+
+.fg-log-row__actions .fg-log-btn--recap {
+  border-color: rgba(246, 196, 83, 0.32);
+  background: rgba(246, 196, 83, 0.1);
+  color: #ffe3a0;
+}
+
+.fg-log-row__actions .fg-log-btn--recap:hover {
+  background: rgba(246, 196, 83, 0.2);
+  border-color: rgba(246, 196, 83, 0.55);
+}
+
+/* ---- Responsive and high contrast ---- */
+
+@media (max-width: 560px) {
+  .run-recap__hero {
+    grid-template-columns: 1fr;
+  }
+  .run-recap__score {
+    align-items: flex-start;
+  }
+  .run-recap__two-col {
+    grid-template-columns: 1fr;
+  }
+  .run-recap__stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .run-recap__deck {
+    grid-template-columns: 1fr;
+    max-height: 13rem;
+  }
+  .fg-log-row__actions .fg-log-btn {
+    max-width: none;
+    padding: 6px 6px;
+    font-size: 0.66rem;
+  }
+}
+
+@media (max-width: 350px) {
+  .run-recap__stats {
+    grid-template-columns: 1fr;
+  }
+}
+
+.game-high-contrast .run-recap__hero,
+.game-high-contrast .run-recap__card,
+.game-high-contrast .run-recap__deck li,
+.game-high-contrast .recap-timeline__turn {
+  border: 2px solid rgba(245, 234, 208, 0.55);
+}
+
+.game-high-contrast .run-recap__outcome,
+.game-high-contrast .run-recap__chip,
+.game-high-contrast .run-recap__deck-tag {
+  border: 2px solid currentColor;
+}

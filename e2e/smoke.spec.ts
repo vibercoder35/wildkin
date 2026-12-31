@@ -12,6 +12,7 @@ interface SavedRun {
   eventChoices: Record<string, string>;
   phase: string;
   seenSpecies: string[];
+  gauntlet?: { round: number; totalRounds: number; cleared: number; order: string[] };
   map: unknown;
   battle: {
     enemies: Array<{ speciesId: string }>;
@@ -343,5 +344,132 @@ test('backup export and restore round trip', async ({ page }) => {
   await backup.locator('.backup-confirm-yes').click();
   await expect(backup.getByRole('alert')).toContainText('not a Wildkin save');
   expect((await readMeta(page))?.bestScore).toBe(777);
+  expect(errors).toEqual([]);
+});
+
+const RECAP_ENTRY = {
+  id: 'run-recap-smoke',
+  finishedAt: 1_700_000_000_000,
+  starterId: 'emberkit',
+  seed: 4242,
+  oath: 0,
+  isDaily: false,
+  won: false,
+  floor: 3,
+  score: 120,
+  caught: 0,
+  relics: ['ember_charm'],
+  party: ['emberkit', 'cindercub'],
+  summitLeg: 0,
+  recap: {
+    deck: [
+      { cardId: 'ember_pounce', upgraded: false },
+      { cardId: 'cinder_guard', upgraded: true },
+    ],
+    route: ['wild', 'shop', 'wild'],
+    stats: {
+      damageDealt: 72,
+      cardsPlayed: 11,
+      cardDamage: { ember_pounce: 44 },
+      bondEarned: 3,
+      damageTaken: 38,
+      biggestHitTaken: { amount: 14, source: 'Ember Nip' },
+    },
+    finalTurns: [
+      {
+        turn: 2,
+        entries: [
+          { kind: 'card', text: 'Played Ember Pounce.' },
+          { kind: 'damage', text: 'Dealt 8 damage to Cindercub.' },
+        ],
+      },
+      {
+        turn: 3,
+        entries: [{ kind: 'damage', text: 'Took 6 damage from Cindercub.' }],
+      },
+    ],
+  },
+};
+
+test('high contrast setting, Warden Gauntlet start, and run recap work', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+
+  await resetToTitle(page);
+  await expect(page.locator('.app')).not.toHaveClass(/game-high-contrast/);
+
+  // High contrast switches on from Settings, changes real control styles, and saves.
+  await page.locator('.title-settings').click();
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  await expect(settings).toBeVisible();
+  const contrast = settings.getByRole('switch', { name: 'High contrast' });
+  await expect(contrast).toHaveAttribute('aria-checked', 'false');
+  await contrast.click();
+  await expect(contrast).toHaveAttribute('aria-checked', 'true');
+  await expect(page.locator('.app')).toHaveClass(/game-high-contrast/);
+  await expect.poll(async () => (await readMeta(page))?.settings).toMatchObject({ highContrast: true });
+  const contrastBorder = await page
+    .locator('.title-gauntlet__btn')
+    .evaluate((el) => `${getComputedStyle(el).borderTopWidth} ${getComputedStyle(el).borderTopColor}`);
+  expect(contrastBorder).toBe('2px rgb(255, 243, 196)');
+  await page.keyboard.press('Escape');
+  await expect(settings).toBeHidden();
+
+  // Add one finished climb with a saved recap to the records, then reload to check persistence.
+  await page.evaluate(
+    ({ key, entry }) => {
+      const current = JSON.parse(localStorage.getItem(key) ?? 'null') as Record<string, unknown> | null;
+      localStorage.setItem(key, JSON.stringify({ ...(current ?? {}), tutorialDone: true, runHistory: [entry] }));
+    },
+    { key: META_KEY, entry: RECAP_ENTRY },
+  );
+  await page.reload();
+  await expect(page.locator('.title-screen')).toBeVisible();
+  await expect(page.locator('.app')).toHaveClass(/game-high-contrast/);
+
+  // The Field Guide Climb log opens a read-only recap with stats, deck and final turns.
+  await page.locator('.title-field-guide').click();
+  const guide = page.getByRole('dialog', { name: 'Field Guide' });
+  await expect(guide).toBeVisible();
+  await guide.getByRole('tab', { name: /Records/i }).click();
+  const row = guide.locator('.fg-log-row[data-run-id="run-recap-smoke"]');
+  await expect(row).toContainText('Emberkit');
+  await expect(row).toContainText('120 pts');
+  await row.locator('.fg-log-btn--recap').click();
+  const recap = page.getByRole('dialog', { name: 'Run recap · Emberkit' });
+  await expect(recap).toBeVisible();
+  await expect(recap.locator('.run-recap__hero')).toContainText('Emberkit');
+  await expect(recap.locator('.run-recap__score strong')).toHaveText('120');
+  await expect(recap.locator('.run-recap__stats')).toContainText('72');
+  await expect(recap.locator('.run-recap__stats')).toContainText('Damage dealt');
+  await expect(recap.locator('.run-recap__deck')).toContainText('Ember Pounce');
+  await expect(recap.locator('.run-recap__deck')).toContainText('Cinder Guard');
+  await expect(recap.getByRole('heading', { name: 'Last turns before the fall' })).toBeVisible();
+  await expect(recap.locator('.recap-timeline__turn')).toHaveCount(2);
+  await expect(recap.locator('.recap-timeline')).toContainText('Played Ember Pounce.');
+  await expect(recap.locator('.recap-timeline')).toContainText('Took 6 damage from Cindercub.');
+
+  // Escape closes only the recap, returning focus to its button; a second Escape closes the guide.
+  await page.keyboard.press('Escape');
+  await expect(recap).toBeHidden();
+  await expect(guide).toBeVisible();
+  await expect(row.locator('.fg-log-btn--recap')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(guide).toBeHidden();
+
+  // Starting a Warden Gauntlet opens the first Warden battle with the compact HUD labels.
+  await page.locator('.title-gauntlet__btn').click();
+  await expect(page.locator('.battle-screen')).toBeVisible();
+  await expect.poll(async () => (await readRun(page))?.gauntlet?.round).toBe(1);
+  const gauntletRun = await readRun(page);
+  expect(gauntletRun?.gauntlet).toMatchObject({ round: 1, totalRounds: 3, cleared: 0 });
+  expect(gauntletRun?.phase).toBe('battle');
+  expect(gauntletRun?.oath).toBe(0);
+  expect(gauntletRun?.isDaily).toBe(false);
+  expect(gauntletRun?.summitLeg).toBe(0);
+  await expect(page.locator('.run-hud__floor')).toContainText('Gauntlet 1/3');
+  await expect(page.locator('.run-hud__sub')).toContainText('Grove Warden');
+  await expect(page.locator('.hud-badge--gauntlet')).toContainText('Gauntlet 0/3');
+  await expect(page.locator('.app')).toHaveClass(/game-high-contrast/);
   expect(errors).toEqual([]);
 });

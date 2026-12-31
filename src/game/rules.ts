@@ -396,6 +396,8 @@ export function calcPlayerCardHit(input: {
   upgradedHitBonus: number;
   /** Flat damage added to each hit before multipliers (switch-bonus damage). */
   flatDamageBonus?: number;
+  /** Flat damage added to each hit from a species signature perk. */
+  perkDamageBonus?: number;
   activeStatus: CombatantStatus;
   enemyStatus: CombatantStatus;
   enemyElement: Element;
@@ -406,7 +408,7 @@ export function calcPlayerCardHit(input: {
   /** Active wildkin's element. When omitted (no active wildkin), the hit has no type-match change. */
   attackerElement?: Element;
   keenFangActive: boolean;
-}): DamageCalcResult & { base: number; typeMatch: TypeMatch; statusBonus: number } {
+}): DamageCalcResult & { base: number; typeMatch: TypeMatch; statusBonus: number; perkBonus: number } {
   const { run, cardDef, effects, activeStatus, enemyStatus, enemyElement, attackerElement } = input;
   let base = effects.damage ?? 0;
   if (effects.bonusVsStatus) {
@@ -420,6 +422,8 @@ export function calcPlayerCardHit(input: {
     base += statusBonus;
   }
   base += input.flatDamageBonus ?? 0;
+  const perkBonus = Math.max(0, input.perkDamageBonus ?? 0);
+  base += perkBonus;
   base += input.upgradedHitBonus;
   base += elementDamageBonus(run, cardDef.element);
   const calc = calcAttackDamage({
@@ -438,7 +442,7 @@ export function calcPlayerCardHit(input: {
     extraTraitSpeciesId: input.enemyExtraTraitSpeciesId,
   });
   const amount = armor && armor.amount > 0 ? Math.max(1, calc.amount - armor.amount) : calc.amount;
-  return { ...calc, amount, base, typeMatch, statusBonus };
+  return { ...calc, amount, base, typeMatch, statusBonus, perkBonus };
 }
 
 function buildEnemyIntent(

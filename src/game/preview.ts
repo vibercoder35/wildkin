@@ -16,6 +16,7 @@ import {
   elementDamageBonus,
 } from './rules';
 import { findNextLivingUid } from './combat';
+import { resolveFirstCardPerk, resolveSwitchInPerk } from './speciesPerks';
 import type {
   BattleEnemy,
   CardEffects,
@@ -55,6 +56,8 @@ export interface CardPlayPreview {
   block?: number;
   blockFromCard?: number;
   blockFromRelic?: number;
+  /** Block from a species signature perk (switch-in or first-card perk). */
+  blockFromPerk?: number;
   blockRecipient?: string;
   /** Real HP restored (capped by missing HP). */
   heal?: number;
@@ -209,6 +212,11 @@ export function previewCardPlay(run: RunState, instance: CardInstance): CardPlay
   const switchRelicBlock = postSwitch?.switched ? relicAmount(run, 'blockOnSwitch') : 0;
   const switchRelicDraw = postSwitch?.switched ? relicAmount(run, 'switchDraw') : 0;
   const switchRelicHeal = postSwitch?.switched ? relicAmount(run, 'switchHeal') : 0;
+  const switchPerk = postSwitch?.switched && activeMonster ? resolveSwitchInPerk(activeMonster.speciesId, battle) : null;
+  const switchPerkBlock = switchPerk?.effects.block ?? 0;
+  const switchPerkHeal = switchPerk?.effects.heal ?? 0;
+  const switchPerkDraw = switchPerk?.effects.draw ?? 0;
+  const switchPerkEnergy = switchPerk?.effects.energy ?? 0;
 
   /* ---- Status check bonus: checked before this card's own damage and statuses ---- */
   let triggerBlock = 0;
@@ -231,6 +239,23 @@ export function previewCardPlay(run: RunState, instance: CardInstance): CardPlay
       preview.triggerVsStatusMet = false;
     }
   }
+
+  /* ---- Signature perk for the first matching card this turn ---- */
+  const cardGrantsBlock = (effects.block ?? 0) > 0 || triggerBlock > 0 || switchBonusBlock > 0;
+  const firstCardPerk = activeMonster
+    ? resolveFirstCardPerk({
+        speciesId: activeMonster.speciesId,
+        battle,
+        cardDef: def,
+        effects,
+        cardGrantsBlock,
+      })
+    : null;
+  const firstPerkBlock = (firstCardPerk?.effects.selfBlock ?? 0) + (firstCardPerk?.effects.blockBonus ?? 0);
+  const perkFlatDamage = firstCardPerk?.effects.flatDamage ?? 0;
+  const perkExtraBurn = firstCardPerk?.effects.extraBurn ?? 0;
+  const perkDraw = firstCardPerk?.effects.draw ?? 0;
+  const perkTargetStatus = firstCardPerk?.effects.targetStatus;
 
   // Real remaining HP and Block of the target through the previewed card.
   let targetHpLeft = enemy.hp;
@@ -265,6 +290,7 @@ export function previewCardPlay(run: RunState, instance: CardInstance): CardPlay
         effects,
         upgradedHitBonus: keenFang,
         flatDamageBonus: switchBonusDamage,
+        perkDamageBonus: perkFlatDamage,
         activeStatus,
         enemyStatus: dmgTarget,
         enemyElement: dmgDef.element,
@@ -309,6 +335,7 @@ export function previewCardPlay(run: RunState, instance: CardInstance): CardPlay
         statusBonuses.push(`+${elementBonus} ${ELEMENT_INFO[def.element].label} relic`);
       }
       if (keenFang > 0) statusBonuses.push(`+${keenFang} Keen Fang first attack`);
+      if (perkFlatDamage > 0 && firstCardPerk) statusBonuses.push(`+${perkFlatDamage} ${firstCardPerk.perk.name}`);
       if (activeStatus.strength !== 0) {
         statusBonuses.push(`${activeStatus.strength > 0 ? '+' : ''}${activeStatus.strength} Strength`);
       }
@@ -378,6 +405,7 @@ export function previewCardPlay(run: RunState, instance: CardInstance): CardPlay
         if (primary.lethal) lines.push(`Lethal — defeats ${enemyDef.name}`);
       }
     }
+    if (perkFlatDamage > 0 && firstCardPerk) lines.push(`${firstCardPerk.perk.name}: +${perkFlatDamage} damage per hit`);
     // Only wiping every enemy ends the card here; a dead target in a pack lets later effects resolve.
     const battleContinues = effects.allEnemies
       ? sims.some((sim) => !sim.lethal)
@@ -424,19 +452,28 @@ export function previewCardPlay(run: RunState, instance: CardInstance): CardPlay
     }
   }
 
-  /* ---- Apply statuses to the enemy (skipped when the target is already down) ---- */
-  if (effects.applyEnemy && targetAlive) {
+  /* ---- Apply statuses to the enemy (including signature perk statuses) ---- */
+  if ((effects.applyEnemy || perkTargetStatus) && targetAlive) {
     let burnBonus = 0;
-    if (effects.applyEnemy.burn && effects.applyEnemy.burn > 0) {
+    if (effects.applyEnemy?.burn && effects.applyEnemy.burn > 0) {
       burnBonus = relicAmount(run, 'burnBonus');
     }
     const applied: StatusApplication = {};
     (['burn', 'weak', 'vulnerable'] as const).forEach((key) => {
       const base = effects.applyEnemy?.[key] ?? 0;
-      if (base > 0) applied[key] = key === 'burn' ? base + burnBonus : base;
+      if (base > 0) applied[key] = key === 'burn' ? base + burnBonus + perkExtraBurn : base;
     });
+    if (perkTargetStatus) {
+      (['burn', 'weak', 'vulnerable'] as const).forEach((key) => {
+        const add = perkTargetStatus[key] ?? 0;
+        if (add > 0) applied[key] = (applied[key] ?? 0) + add;
+      });
+    }
     if (Object.keys(applied).length > 0) {
       preview.applyEnemy = applied;
+      if (perkExtraBurn > 0 && (effects.applyEnemy?.burn ?? 0) > 0 && firstCardPerk) {
+        lines.push(`${firstCardPerk.perk.name}: +${perkExtraBurn} Burn`);
+      }
       addStatusLines(lines, 'enemy', applied);
     }
   }
@@ -468,49 +505,63 @@ export function previewCardPlay(run: RunState, instance: CardInstance): CardPlay
     }
   }
 
-  /* ---- Block (card Block, trigger/switch bonuses, and Swap Bell on a switch) ---- */
+  /* ---- Block (card Block, trigger/switch bonuses, Swap Bell and signature perks) ---- */
   const blockFromCard =
     (effects.block && effects.block > 0 ? effects.block : 0) + switchBonusBlock + triggerBlock;
   const blockFromRelic = switchRelicBlock;
-  if (blockFromCard > 0 || blockFromRelic > 0) {
+  const blockFromPerk = switchPerkBlock + firstPerkBlock;
+  if (blockFromCard > 0 || blockFromRelic > 0 || blockFromPerk > 0) {
     preview.blockFromCard = blockFromCard || undefined;
     preview.blockFromRelic = blockFromRelic || undefined;
-    preview.block = blockFromCard + blockFromRelic;
+    preview.blockFromPerk = blockFromPerk || undefined;
+    preview.block = blockFromCard + blockFromRelic + blockFromPerk;
     preview.blockRecipient = activeMonster ? getMonsterDef(activeMonster.speciesId).name : undefined;
     const parts: string[] = [];
     if (blockFromCard > 0) parts.push(`${blockFromCard} card`);
     if (blockFromRelic > 0) parts.push(`${blockFromRelic} Swap Bell`);
-    lines.push(`Gain ${preview.block} Block${postSwitch?.switched ? ` (${parts.join(' + ')})` : ''}`);
+    if (blockFromPerk > 0) parts.push(`${blockFromPerk} perk`);
+    lines.push(`Gain ${preview.block} Block${parts.length > 1 ? ` (${parts.join(' + ')})` : ''}`);
   }
+  if (switchPerkBlock > 0 && switchPerk) lines.push(`${switchPerk.perk.name}: +${switchPerkBlock} Block`);
+  if (firstPerkBlock > 0 && firstCardPerk) lines.push(`${firstCardPerk.perk.name}: +${firstPerkBlock} Block`);
 
-  /* ---- Heal active (card heal plus Mending Moss on a switch, capped by missing HP) ---- */
-  const healRequested = (effects.heal && effects.heal > 0 ? effects.heal : 0) + switchRelicHeal;
+  /* ---- Heal active (card heal, Mending Moss and switch-in perks, capped by missing HP) ---- */
+  const healRequested = (effects.heal && effects.heal > 0 ? effects.heal : 0) + switchRelicHeal + switchPerkHeal;
   if (healRequested > 0) {
     preview.healRaw = healRequested;
     preview.healTarget = activeMonster ? getMonsterDef(activeMonster.speciesId).name : undefined;
     if (activeMonster) {
       const healed = Math.max(0, Math.min(activeMonster.maxHp - activeMonster.hp, healRequested));
       preview.heal = healed;
+      if (switchPerkHeal > 0 && switchPerk) lines.push(`${switchPerk.perk.name}: heals up to ${switchPerkHeal} HP`);
       lines.push(healed > 0 ? `Heal ${healed} HP` : 'Heal 0 HP (already at full HP)');
     } else {
       preview.heal = 0;
     }
   }
 
-  /* ---- Energy (card Energy plus trigger/switch bonuses) ---- */
-  const energyTotal = (effects.energy && effects.energy > 0 ? effects.energy : 0) + switchBonusEnergy + triggerEnergy;
+  /* ---- Energy (card Energy plus trigger/switch/signature perk bonuses) ---- */
+  const energyTotal =
+    (effects.energy && effects.energy > 0 ? effects.energy : 0) + switchBonusEnergy + triggerEnergy + switchPerkEnergy;
   if (energyTotal > 0) {
     preview.energyGain = energyTotal;
     lines.push(`Gain ${energyTotal} Energy`);
   }
 
-  /* ---- Draw (card draw plus trigger/switch bonuses, capped by cards available) ---- */
+  /* ---- Draw (card draw, trigger/switch bonuses and signature perk draw, capped by cards available) ---- */
   const drawRequested =
-    (effects.draw && effects.draw > 0 ? effects.draw : 0) + switchBonusDraw + triggerDraw + switchRelicDraw;
+    (effects.draw && effects.draw > 0 ? effects.draw : 0) +
+    switchBonusDraw +
+    triggerDraw +
+    switchRelicDraw +
+    switchPerkDraw +
+    perkDraw;
   if (drawRequested > 0) {
     preview.drawRequested = drawRequested;
     const available = battle.drawPile.length + battle.discardPile.length;
     preview.draw = Math.min(drawRequested, available);
+    if (switchPerkDraw > 0 && switchPerk) lines.push(`${switchPerk.perk.name}: draw ${switchPerkDraw} card${switchPerkDraw === 1 ? '' : 's'}`);
+    if (perkDraw > 0 && firstCardPerk) lines.push(`${firstCardPerk.perk.name}: draw ${perkDraw} card${perkDraw === 1 ? '' : 's'}`);
     lines.push(preview.draw > 0 ? `Draw ${preview.draw} card${preview.draw === 1 ? '' : 's'}` : 'No cards left to draw');
   }
 

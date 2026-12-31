@@ -8,6 +8,7 @@ import {
   Crown,
   Egg,
   Flame,
+  Gift,
   Info,
   MapPin,
   PawPrint,
@@ -27,6 +28,7 @@ import {
   getTotalFloorNumber,
 } from '../game/map';
 import { getNodePreview } from '../game/nodePreview';
+import { getRunSummitModifier } from '../game/summitModifiers';
 import { getRequestDef, getRequestOwnerName, getRequestProgressText } from '../game/requests';
 import { getActiveStoryLeads } from '../game/stories';
 import { ELEMENT_INFO } from '../game/rules';
@@ -37,6 +39,7 @@ import { PartyPanel } from './PartyViews';
 import { RunHud } from './RunHud';
 import '../styles/followup-map.css';
 import '../styles/followup-landmarks.css';
+import '../styles/summit-modifiers.css';
 
 export interface MapScreenProps {
   run: RunState;
@@ -99,6 +102,7 @@ const NODE_SHORT: Record<NodeType, string> = {
   nest: 'Wildkin Nest',
   well: 'Star Well',
   shrine: 'Card Shrine',
+  cache: 'Warden’s Cache',
 };
 
 function NodeIcon({ type, size = 24 }: { type: NodeType; size?: number }) {
@@ -123,6 +127,8 @@ function NodeIcon({ type, size = 24 }: { type: NodeType; size?: number }) {
       return <Star size={size} strokeWidth={2.4} aria-hidden="true" />;
     case 'shrine':
       return <Copy size={size} strokeWidth={2.4} aria-hidden="true" />;
+    case 'cache':
+      return <Gift size={size} strokeWidth={2.4} aria-hidden="true" />;
   }
 }
 
@@ -253,6 +259,7 @@ export function MapScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu }
   const floor = getFloorNumber(run);
   const summitLeg = run.summitLeg ?? 0;
   const isSummit = summitLeg > 0;
+  const summitModifier = getRunSummitModifier(run);
   const totalFloor = getTotalFloorNumber(run);
   const route = routePreview?.reachable ? routePreview.route : [];
   const routeSummary = route
@@ -390,10 +397,24 @@ export function MapScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu }
             <span>
               <i className="legend-dot legend-dot--landmark" /> Landmark
             </span>
+            {isSummit ? (
+              <span>
+                <i className="legend-dot legend-dot--cache" /> Cache
+              </span>
+            ) : null}
           </div>
         </div>
 
         <aside className="map-aside">
+          {isSummit && summitModifier ? (
+            <section className="summit-modifier" aria-label="Summit twist">
+              <span className="summit-modifier__kicker">
+                <Sparkles size={12} aria-hidden="true" /> Summit {summitLeg} twist
+              </span>
+              <strong className="summit-modifier__name">{summitModifier.name}</strong>
+              <p className="summit-modifier__desc">{summitModifier.description}</p>
+            </section>
+          ) : null}
           <div className="map-stop surface">
             <div className="map-stop__head">
               <span className={`map-stop__badge map-stop__badge--${selectedNode ? selectedNode.type : 'wild'}`}>

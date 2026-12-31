@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { sfx } from '../audio/sound';
+import { music } from '../audio/music';
 import {
   loadActiveRunId,
   loadMeta,
@@ -27,11 +28,13 @@ import {
   forgeRelic,
   leaveEvent,
   leaveLandmark,
+  leaveSummitStop,
   leaveReward,
   leaveShop,
   playCardAction,
   resolveEnemyTurnAction,
   resolveLandmarkAction,
+  resolveSummitStopAction,
   restHeal,
   restUpgrade,
   selectNode,
@@ -45,6 +48,7 @@ import { evaluateMilestones, getMilestoneDef } from './milestones';
 import { getTip } from './tips';
 import { recordSaveBackup, restoreSaveBackup } from './backups';
 import { getUtcDateKey } from './seed';
+import { GAUNTLET_IDLE_GAP_MS } from './gauntlet';
 import type {
   BondLevelUp,
   CombatEvent,
@@ -110,6 +114,8 @@ export interface GameActions {
   leaveShop: () => GameResult;
   resolveLandmark: (optionId: string, cardUid?: string) => GameResult;
   leaveLandmark: () => GameResult;
+  resolveSummitStop: (boonId: string) => GameResult;
+  leaveSummitStop: () => GameResult;
   chooseSummitBoon: (boonId: string) => GameResult;
   continueSummit: () => GameResult;
 }
@@ -147,6 +153,76 @@ function loadInitialState(): GameState {
   return buildState(meta, runs, activeRunId);
 }
 
+/**
+ * Fold one action's events into bond progress, Field Guide codex, and Climb report stats,
+ * then finalize a newly finished run exactly once. Stats are applied before finalizeRun so
+ * the final action's events (such as a fatal enemy hit) are kept in the run and its recap.
+ * Exported for focused tests.
+ */
+export function settleRunAction(
+  prevMeta: MetaState,
+  raw: GameResult,
+  now: number = Date.now(),
+): { run: RunState | null; meta: MetaState } {
+  let run = raw.run;
+  let meta = prevMeta;
+  if (!run) return { run: null, meta };
+
+  // Gauntlet runs are separate short sessions: they do not change bond progress or codex discoveries.
+  const isGauntlet = Boolean(run.gauntlet);
+  // Count active gauntlet time between actions, but skip long idle or offline gaps.
+  if (isGauntlet && run.gauntlet && !run.resultRecorded) {
+    const g = run.gauntlet;
+    if (typeof g.elapsedMs === 'number' && typeof g.lastTickAt === 'number') {
+      const gap = now - g.lastTickAt;
+      const activeGap = gap > 0 && gap <= GAUNTLET_IDLE_GAP_MS ? gap : 0;
+      run = { ...run, gauntlet: { ...g, elapsedMs: g.elapsedMs + activeGap, lastTickAt: now } };
+    }
+  }
+  // Keep bond progress, Field Guide discoveries and codex live during the run.
+  const bondEvents = isGauntlet
+    ? []
+    : raw.events.filter((event): event is Extract<CombatEvent, { type: 'bond' }> => event.type === 'bond');
+  if (bondEvents.length > 0) {
+    const beforeLevels = new Map<string, number>();
+    for (const event of bondEvents) {
+      if (!beforeLevels.has(event.speciesId)) {
+        beforeLevels.set(event.speciesId, getBondLevel(meta.bonds?.[event.speciesId] ?? 0));
+      }
+    }
+    const previousBonds = meta.bonds;
+    meta = applyBondEvents(meta, raw.events);
+    if (meta.bonds !== previousBonds) {
+      const recent = { ...(run.recentBondGains ?? {}) };
+      const levelUps: BondLevelUp[] = [...(run.bondLevelUps ?? [])];
+      const seenSpecies = new Set<string>();
+      for (const event of bondEvents) {
+        const amount = Math.max(0, Math.floor(event.amount));
+        if (amount <= 0) continue;
+        recent[event.speciesId] = (recent[event.speciesId] ?? 0) + amount;
+        if (!seenSpecies.has(event.speciesId)) {
+          seenSpecies.add(event.speciesId);
+          const from = beforeLevels.get(event.speciesId) ?? 0;
+          const to = getBondLevel(meta.bonds?.[event.speciesId] ?? 0);
+          for (let level = from + 1; level <= to; level += 1) {
+            levelUps.push({ speciesId: event.speciesId, fromLevel: level - 1, toLevel: level });
+          }
+        }
+      }
+      run = { ...run, recentBondGains: recent, bondLevelUps: levelUps };
+    }
+  }
+  if (!isGauntlet) meta = mergeCodexDiscoveries(meta, run);
+  // Fold this action's events into the Climb report stats before finalizing.
+  run = applyRunStats(run, raw.events);
+  if (!isActiveRun(run) && !run.resultRecorded) {
+    const fin = finalizeRun(run, meta);
+    run = fin.run;
+    meta = fin.meta;
+  }
+  return { run, meta };
+}
+
 export function useGame(): { state: GameState; actions: GameActions } {
   const [state, setState] = useState<GameState>(loadInitialState);
   const stateRef = useRef<GameState>(state);
@@ -164,9 +240,21 @@ export function useGame(): { state: GameState; actions: GameActions } {
   }, [state.runs, state.activeRunId]);
 
   useEffect(() => {
-    sfx.setMuted(state.meta.muted || state.meta.settings.volume <= 0);
+    const sfxMuted = state.meta.muted || state.meta.settings.volume <= 0;
+    sfx.setMuted(sfxMuted);
     sfx.setVolume(state.meta.settings.volume);
-  }, [state.meta.muted, state.meta.settings.volume]);
+    music.sync({
+      enabled: state.meta.settings.musicEnabled !== false,
+      volume: state.meta.settings.musicVolume ?? 0.45,
+      // Music has its own toggle and volume; only the global mute silences it.
+      muted: state.meta.muted,
+    });
+  }, [
+    state.meta.muted,
+    state.meta.settings.volume,
+    state.meta.settings.musicEnabled,
+    state.meta.settings.musicVolume,
+  ]);
 
   /* ---- Rolling automatic backup while climbs are active (throttled in backups.ts) ---- */
   useEffect(() => {
@@ -188,52 +276,7 @@ export function useGame(): { state: GameState; actions: GameActions } {
       const prev = stateRef.current;
       if (!prev.run || !prev.activeRunId || prev.run.id !== prev.activeRunId) return EMPTY_RESULT;
       const raw = compute(prev.run, prev.meta);
-      let run = raw.run;
-      let meta = prev.meta;
-
-      if (run && !isActiveRun(run) && !run.resultRecorded) {
-        const fin = finalizeRun(run, meta);
-        run = fin.run;
-        meta = fin.meta;
-      }
-      if (run) {
-        // Keep bond progress, Field Guide discoveries and codex live during the run.
-        const bondEvents = raw.events.filter(
-          (event): event is Extract<CombatEvent, { type: 'bond' }> => event.type === 'bond',
-        );
-        if (bondEvents.length > 0) {
-          const beforeLevels = new Map<string, number>();
-          for (const event of bondEvents) {
-            if (!beforeLevels.has(event.speciesId)) {
-              beforeLevels.set(event.speciesId, getBondLevel(meta.bonds?.[event.speciesId] ?? 0));
-            }
-          }
-          const previousBonds = meta.bonds;
-          meta = applyBondEvents(meta, raw.events);
-          if (meta.bonds !== previousBonds) {
-            const recent = { ...(run.recentBondGains ?? {}) };
-            const levelUps: BondLevelUp[] = [...(run.bondLevelUps ?? [])];
-            const seenSpecies = new Set<string>();
-            for (const event of bondEvents) {
-              const amount = Math.max(0, Math.floor(event.amount));
-              if (amount <= 0) continue;
-              recent[event.speciesId] = (recent[event.speciesId] ?? 0) + amount;
-              if (!seenSpecies.has(event.speciesId)) {
-                seenSpecies.add(event.speciesId);
-                const from = beforeLevels.get(event.speciesId) ?? 0;
-                const to = getBondLevel(meta.bonds?.[event.speciesId] ?? 0);
-                for (let level = from + 1; level <= to; level += 1) {
-                  levelUps.push({ speciesId: event.speciesId, fromLevel: level - 1, toLevel: level });
-                }
-              }
-            }
-            run = { ...run, recentBondGains: recent, bondLevelUps: levelUps };
-          }
-        }
-        meta = mergeCodexDiscoveries(meta, run);
-        // Fold this action's events into the Climb report stats.
-        run = applyRunStats(run, raw.events);
-      }
+      const { run, meta } = settleRunAction(prev.meta, raw);
 
       const runs = prev.runs.map((item) => (item.id === prev.activeRunId && run ? run : item));
       const next = buildState(meta, runs, prev.activeRunId);
@@ -248,7 +291,16 @@ export function useGame(): { state: GameState; actions: GameActions } {
     const prev = stateRef.current;
     let meta: MetaState = { ...prev.meta, lastStarterId: starterId };
     const resolvedOptions: StartRunOptions = { ...options, bondLevels: getBondLevelsSnapshot(prev.meta.bonds) };
-    if (options?.isDaily) {
+    if (resolvedOptions.gauntlet) {
+      // Gauntlet runs are separate short sessions: no Daily, Oath, challenge or assists.
+      resolvedOptions.isDaily = false;
+      resolvedOptions.dailyDate = undefined;
+      resolvedOptions.dailyPractice = false;
+      resolvedOptions.dailyArchive = false;
+      resolvedOptions.challengeId = null;
+      resolvedOptions.oath = 0;
+      resolvedOptions.assists = undefined;
+    } else if (options?.isDaily) {
       const dateKey = options.dailyDate ?? getUtcDateKey();
       resolvedOptions.dailyDate = dateKey;
       resolvedOptions.challengeId = null;
@@ -474,6 +526,8 @@ export function useGame(): { state: GameState; actions: GameActions } {
     leaveShop: () => commit((run) => leaveShop(run)),
     resolveLandmark: (optionId, cardUid) => commit((run) => resolveLandmarkAction(run, optionId, cardUid)),
     leaveLandmark: () => commit((run) => leaveLandmark(run)),
+    resolveSummitStop: (boonId) => commit((run) => resolveSummitStopAction(run, boonId)),
+    leaveSummitStop: () => commit((run) => leaveSummitStop(run)),
     chooseSummitBoon: (boonId) => commit((run) => chooseSummitBoonAction(run, boonId)),
     continueSummit: () => commit((run) => continueSummit(run)),
   };

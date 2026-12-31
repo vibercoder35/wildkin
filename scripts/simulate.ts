@@ -7,7 +7,9 @@
  *
  * Usage:
  *   npx tsx scripts/simulate.ts [runs=200] [--oath=0..10] [--starters=base|all|a,b,c]
- *                               [--profile=balanced|cautious|greedy] [--seed=base] [--verbose]
+ *                               [--profile=balanced|cautious|greedy] [--seed=base]
+ *                               [--loadout=classic|alternate] [--challenge=ID|none] [--summit=N]
+ *                               [--verbose]
  *   npx tsx scripts/simulate.ts --write-baseline
  *   npx tsx scripts/simulate.ts --check-baseline
  *
@@ -15,11 +17,14 @@
  */
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { EVENTS } from '../src/data/events';
 import { CARDS } from '../src/data/cards';
-import { MONSTERS, STARTER_IDS } from '../src/data/monsters';
+import { BOSS_IDS, MONSTERS, STARTER_IDS } from '../src/data/monsters';
 import { RELICS } from '../src/data/relics';
+import { CHALLENGE_IDS, getChallenge } from '../src/game/challenges';
+import { getSummitBoonChoices } from '../src/game/summit';
 import {
   canPlayCard,
   findCaptureCardIndex,
@@ -51,7 +56,9 @@ import {
   chooseEventOption,
   chooseRewardCard,
   chooseRewardRelic,
+  chooseSummitBoonAction,
   continueFromVictory,
+  continueSummit,
   createRun,
   declinePacts,
   endTurnAction,
@@ -62,14 +69,18 @@ import {
   getShopCardPrice,
   getShopRelicPrice,
   getShopRemovalPrice,
+  getSummitLeg,
+  getSummitStopChoices,
   leaveEvent,
   leaveLandmark,
   leaveReward,
   leaveShop,
+  leaveSummitStop,
   forgeRelic,
   playCardAction,
   resolveEnemyTurnAction,
   resolveLandmarkAction,
+  resolveSummitStopAction,
   restHeal,
   restUpgrade,
   selectNode,
@@ -80,12 +91,19 @@ import { getLandmarkChoices } from '../src/game/landmarks';
 import { FORGE_RECIPES } from '../src/game/forging';
 import { getPactDef } from '../src/game/pacts';
 import { createDefaultMeta } from '../src/game/save';
-import type { Element, MysteryEventDef, MysteryOption, NodeType, RunState } from '../src/game/types';
+import type {
+  Element,
+  MysteryEventDef,
+  MysteryOption,
+  NodeType,
+  RunState,
+  StarterLoadoutId,
+} from '../src/game/types';
 import { MAX_OATH } from '../src/game/types';
 
 /* ----------------------------- Profiles --------------------------- */
 
-const PROFILE_NAMES = ['balanced', 'cautious', 'greedy'] as const;
+export const PROFILE_NAMES = ['balanced', 'cautious', 'greedy'] as const;
 type ProfileName = (typeof PROFILE_NAMES)[number];
 
 const PROFILE_NOTES: Record<ProfileName, string> = {
@@ -96,16 +114,25 @@ const PROFILE_NOTES: Record<ProfileName, string> = {
 
 /* ----------------------------- CLI options ------------------------ */
 
-interface CliOptions {
+export interface CliOptions {
   runs: number;
   oath: number;
   starters: string[];
   baseSeed: number;
   verbose: boolean;
   profile: ProfileName;
+  /** Starting deck for every run: classic or the bond-unlocked alternate. */
+  loadout: StarterLoadoutId;
+  /** Optional challenge id, or null for a standard climb. */
+  challengeId: string | null;
+  /** Number of Summit legs to keep climbing after the base Warden falls (0 = stop at base win). */
+  summitLegs: number;
   writeBaseline: boolean;
   checkBaseline: boolean;
 }
+
+/** Largest Summit depth the simulator CLI and baseline accept. */
+export const MAX_SIM_SUMMIT_LEGS = 3;
 
 const USAGE = `Usage: npx tsx scripts/simulate.ts [runs=200] [options]
        npx tsx scripts/simulate.ts --write-baseline
@@ -113,9 +140,12 @@ const USAGE = `Usage: npx tsx scripts/simulate.ts [runs=200] [options]
 
 Options:
   --oath=N           Warden's Oath rank, 0..10 (default 0)
-  --starters=LIST    base (default), all, or a comma list of starter ids
+  --starters=LIST    base (default), all (includes Voltfin), or a comma list of starter ids
   --profile=STYLE    balanced (default), cautious, or greedy
   --seed=N           Base seed, uint32 (default 1000)
+  --loadout=DECK     classic (default) or alternate (bond-unlocked opening deck)
+  --challenge=ID     none (default) or ${CHALLENGE_IDS.join(', ')}
+  --summit=N         Keep climbing this many Summit legs after a Warden win, 0..${MAX_SIM_SUMMIT_LEGS} (default 0)
   --verbose          Print one line per run
   -h, --help         Show this help
 
@@ -132,6 +162,8 @@ Baseline guard:
 Examples:
   npm run simulate -- 200
   npm run simulate -- 200 --oath=3 --seed=2000 --profile=cautious
+  npm run simulate -- 100 --starters=all --loadout=alternate
+  npm run simulate -- 100 --challenge=mono_element --summit=1
   npm run simulate:check`;
 
 function fail(message: string): never {
@@ -141,7 +173,7 @@ function fail(message: string): never {
   process.exit(1);
 }
 
-function parseStarterList(value: string): string[] {
+export function parseStarterList(value: string): string[] {
   const baseStarters = ['emberkit', 'tidepaw', 'mossling'];
   let ids: string[];
   const mode = value.trim().toLowerCase();
@@ -159,10 +191,32 @@ function parseStarterList(value: string): string[] {
   return unique;
 }
 
-function parseProfile(value: string): ProfileName {
+export function parseProfile(value: string): ProfileName {
   const normalized = value.trim().toLowerCase();
   if ((PROFILE_NAMES as readonly string[]).includes(normalized)) return normalized as ProfileName;
   fail(`unknown profile "${value}". Use balanced, cautious, or greedy.`);
+}
+
+export function parseLoadout(value: string): StarterLoadoutId {
+  const normalized = value.trim().toLowerCase();
+  if (normalized === 'classic' || normalized === 'alternate') return normalized;
+  fail(`unknown loadout "${value}". Use classic or alternate.`);
+}
+
+export function parseChallenge(value: string): string | null {
+  const normalized = value.trim().toLowerCase();
+  if (normalized === '' || normalized === 'none') return null;
+  if (CHALLENGE_IDS.includes(normalized)) return normalized;
+  fail(`unknown challenge "${value}". Use none or one of: ${CHALLENGE_IDS.join(', ')}.`);
+}
+
+export function parseSummitLegs(value: string): number {
+  if (!/^\d+$/.test(value.trim())) fail('--summit must be a whole number.');
+  const parsed = Number(value.trim());
+  if (!Number.isInteger(parsed) || parsed < 0 || parsed > MAX_SIM_SUMMIT_LEGS) {
+    fail(`--summit must be a whole number from 0 to ${MAX_SIM_SUMMIT_LEGS}.`);
+  }
+  return parsed;
 }
 
 function parseUint32(value: string, flag: string): number {
@@ -172,13 +226,16 @@ function parseUint32(value: string, flag: string): number {
   return parsed >>> 0;
 }
 
-function parseArgs(argv: string[]): CliOptions {
+export function parseArgs(argv: string[]): CliOptions {
   let runs = 200;
   let oath = 0;
   let starters = parseStarterList('base');
   let baseSeed = 1000;
   let verbose = false;
   let profile: ProfileName = 'balanced';
+  let loadout: StarterLoadoutId = 'classic';
+  let challengeId: string | null = null;
+  let summitLegs = 0;
   let writeBaseline = false;
   let checkBaseline = false;
   const explicitOptions = new Set<string>();
@@ -227,6 +284,15 @@ function parseArgs(argv: string[]): CliOptions {
     } else if (flag === '--profile' && (arg === '--profile' || arg.startsWith('--profile='))) {
       profile = parseProfile(takeValue());
       explicitOptions.add('profile');
+    } else if (flag === '--loadout' && (arg === '--loadout' || arg.startsWith('--loadout='))) {
+      loadout = parseLoadout(takeValue());
+      explicitOptions.add('loadout');
+    } else if (flag === '--challenge' && (arg === '--challenge' || arg.startsWith('--challenge='))) {
+      challengeId = parseChallenge(takeValue());
+      explicitOptions.add('challenge');
+    } else if (flag === '--summit' && (arg === '--summit' || arg.startsWith('--summit='))) {
+      summitLegs = parseSummitLegs(takeValue());
+      explicitOptions.add('summit');
     } else if (arg.startsWith('-')) {
       fail(`unknown option "${arg}".`);
     } else {
@@ -240,10 +306,24 @@ function parseArgs(argv: string[]): CliOptions {
 
   if (writeBaseline && checkBaseline) fail('use --write-baseline or --check-baseline, not both.');
   if ((writeBaseline || checkBaseline) && explicitOptions.size > 0) {
-    fail('baseline modes use a fixed matrix; do not pass runs, --oath, --starters, --seed, or --profile.');
+    fail(
+      'baseline modes use a fixed matrix; do not pass runs, --oath, --starters, --seed, --profile, --loadout, --challenge, or --summit.',
+    );
   }
 
-  return { runs, oath, starters, baseSeed, verbose, profile, writeBaseline, checkBaseline };
+  return {
+    runs,
+    oath,
+    starters,
+    baseSeed,
+    verbose,
+    profile,
+    loadout,
+    challengeId,
+    summitLegs,
+    writeBaseline,
+    checkBaseline,
+  };
 }
 
 /* ----------------------------- Helpers ---------------------------- */
@@ -856,6 +936,7 @@ interface SimContext {
   restHeals: number;
   restUpgrades: number;
   cardsUpgraded: Map<string, number>;
+  summitBoons: Map<string, number>;
 }
 
 function createSimContext(profile: ProfileName): SimContext {
@@ -880,7 +961,62 @@ function createSimContext(profile: ProfileName): SimContext {
     restHeals: 0,
     restUpgrades: 0,
     cardsUpgraded: new Map(),
+    summitBoons: new Map(),
   };
+}
+
+/** Pick the best boon from a Summit boon choice list using the profile heuristic. */
+function pickSummitBoon<T extends { id: string; effect: { type: string } }>(choices: T[], run: RunState, ctx: SimContext): T | null {
+  if (choices.length === 0) return null;
+  const ratio = averagePartyHp(run);
+  let best = choices[0];
+  let bestScore = -Infinity;
+  for (const boon of choices) {
+    let score = 0;
+    switch (boon.effect.type) {
+      case 'healPartyFlat':
+        score = ratio < 0.75 ? (ctx.profile === 'cautious' ? 12 : 9) : 2;
+        break;
+      case 'maxHpGain':
+        score = ctx.profile === 'cautious' ? 8 : 6;
+        break;
+      case 'gold':
+        score = ctx.profile === 'greedy' ? 11 : 3;
+        break;
+      case 'upgradeRandomCards':
+        score = ctx.profile === 'greedy' ? 5 : 7;
+        break;
+      case 'randomRelic':
+        score = ctx.profile === 'greedy' ? 8 : 6;
+        break;
+    }
+    // Ties keep the first offered boon so the choice stays deterministic.
+    if (score > bestScore) {
+      bestScore = score;
+      best = boon;
+    }
+  }
+  return best;
+}
+
+/** Choose one of the three Summit boons offered after a cleared leg. */
+function stepSummitBoon(run: RunState, ctx: SimContext): RunState {
+  const best = pickSummitBoon(getSummitBoonChoices(run), run, ctx);
+  if (!best) return run;
+  const next = chooseSummitBoonAction(run, best.id).run;
+  if (next !== run) increment(ctx.summitBoons, best.id);
+  return next;
+}
+
+/** Claim one gift at a Summit Warden's Cache stop, then return to the map. */
+function stepSummitStop(run: RunState, ctx: SimContext): RunState {
+  if (run.summitStop?.resolved) return leaveSummitStop(run).run;
+  const best = pickSummitBoon(getSummitStopChoices(run), run, ctx);
+  if (!best) return run;
+  const claimed = resolveSummitStopAction(run, best.id).run;
+  if (claimed === run) return run;
+  increment(ctx.summitBoons, best.id);
+  return leaveSummitStop(claimed).run;
 }
 
 /** Pick the best playable card for the current hand, or -1 to end the turn. */
@@ -1125,43 +1261,104 @@ function stepBattle(run: RunState, ctx: SimContext): RunState {
 
 /* ----------------------------- One run ---------------------------- */
 
-interface RunOutcome {
+export interface WardenFightOutcome {
+  speciesId: string;
+  stage: 'base' | 'summit';
+  won: boolean;
+}
+
+export interface RunOutcome {
   starterId: string;
   starter: string;
   seed: number;
+  /** True when the run cleared its target: the base Warden, or every requested Summit leg. */
   won: boolean;
-  /** Floors cleared (path length), matching the summary table. */
+  /** True when the base Spire Warden was defeated (even if the run later fell in the Summit). */
+  baseWon: boolean;
+  /** Floors cleared across the base Spire and Summit legs, matching the summary table. */
   floor: number;
-  /** Floor reached, counting the floor where a lost run ended (1..13). */
+  /** Floor reached, counting the floor where a lost run ended (1..13 base, higher in the Summit). */
   reachedFloor: number;
   score: number;
   caught: number;
   goldEarned: number;
   aborted: boolean;
   abortReason: string;
+  /** True when the run entered at least one Summit leg. */
+  summitReached: boolean;
+  /** Number of Summit legs entered (0 for a base-only run). */
+  summitLegsEntered: number;
+  /** Number of Summit legs cleared. */
+  summitLegsCleared: number;
+  /** Every Warden fight in this run, base and Summit, in order. */
+  wardenFights: WardenFightOutcome[];
 }
 
 const MAX_STEPS_PER_RUN = 3000;
+const FLOORS_PER_LEG = 13;
 
-function simulateRun(
-  starterId: string,
-  seed: number,
-  oath: number,
-  profile: ProfileName,
-): { outcome: RunOutcome; ctx: SimContext } {
+export interface SimRunOptions {
+  starterId: string;
+  seed: number;
+  oath: number;
+  profile: ProfileName;
+  loadout: StarterLoadoutId;
+  challengeId: string | null;
+  summitLegs: number;
+}
+
+function simulateRun(options: SimRunOptions): { outcome: RunOutcome; ctx: SimContext } {
+  const { starterId, seed, oath, profile, loadout, challengeId, summitLegs } = options;
   const ctx = createSimContext(profile);
 
-  let run = createRun(starterId, { seed, oath });
+  // Alternate loadouts unlock at Bond Lv 2, so pass that bond level for every starter.
+  const bondLevels =
+    loadout === 'alternate'
+      ? Object.fromEntries(STARTER_IDS.map((id) => [id, 2]))
+      : undefined;
+  let run = createRun(starterId, {
+    seed,
+    oath,
+    challengeId,
+    loadout,
+    ...(bondLevels ? { bondLevels } : {}),
+  });
   let aborted = false;
   let abortReason = '';
   let steps = 0;
+  const wardenFights: WardenFightOutcome[] = [];
+  const stepCap = MAX_STEPS_PER_RUN * (1 + summitLegs);
 
   try {
-    while (run.phase !== 'won' && run.phase !== 'lost') {
+    while (true) {
+      if (run.phase === 'lost') break;
+      if (run.phase === 'won') {
+        if (run.pendingSummitBoon) {
+          const next = stepSummitBoon(run, ctx);
+          if (next === run) {
+            aborted = true;
+            abortReason = 'no Summit boon could be picked';
+            break;
+          }
+          run = next;
+          continue;
+        }
+        if (getSummitLeg(run) < summitLegs) {
+          const next = continueSummit(run).run;
+          if (next === run) {
+            aborted = true;
+            abortReason = 'could not continue into the Summit';
+            break;
+          }
+          run = next;
+          continue;
+        }
+        break;
+      }
       steps += 1;
-      if (steps > MAX_STEPS_PER_RUN) {
+      if (steps > stepCap) {
         aborted = true;
-        abortReason = `step cap (${MAX_STEPS_PER_RUN})`;
+        abortReason = `step cap (${stepCap})`;
         break;
       }
       const phase = run.phase;
@@ -1191,6 +1388,9 @@ function simulateRun(
         case 'landmark':
           next = stepLandmark(run, ctx);
           break;
+        case 'summit_stop':
+          next = stepSummitStop(run, ctx);
+          break;
         default:
           break;
       }
@@ -1208,6 +1408,17 @@ function simulateRun(
         if (!run.relics.includes(relicId)) increment(ctx.relicsAcquired, relicId);
       }
       run = next;
+      // A boss fight just ended: log the Warden and whether the party won.
+      if (phase === 'battle' && run.phase !== 'battle' && run.battle?.kind === 'boss') {
+        const speciesId = run.battle.enemies[0]?.speciesId ?? run.map.bossSpeciesId;
+        if (speciesId) {
+          wardenFights.push({
+            speciesId,
+            stage: run.summitLeg > 0 ? 'summit' : 'base',
+            won: run.phase !== 'lost',
+          });
+        }
+      }
     }
   } catch (error) {
     aborted = true;
@@ -1225,19 +1436,30 @@ function simulateRun(
     }
   }
 
+  const finalWon = !aborted && run.phase === 'won';
+  const baseWon = wardenFights.some((fight) => fight.stage === 'base' && fight.won);
+  const summitLeg = getSummitLeg(run);
+  const summitLegsCleared = finalWon ? summitLeg : Math.max(0, summitLeg - 1);
+  const floor = summitLeg > 0 ? summitLeg * FLOORS_PER_LEG + run.path.length : run.path.length;
+
   return {
     outcome: {
-      starterId,
-      starter: starterName(starterId),
+      starterId: run.starterId,
+      starter: starterName(run.starterId),
       seed,
-      won: !aborted && run.phase === 'won',
-      floor: run.path.length,
+      won: finalWon,
+      baseWon,
+      floor,
       reachedFloor: getResultFloor(run),
       score,
       caught: run.totalCaught,
       goldEarned: run.goldEarned,
       aborted,
       abortReason,
+      summitReached: summitLeg > 0,
+      summitLegsEntered: summitLeg,
+      summitLegsCleared,
+      wardenFights,
     },
     ctx,
   };
@@ -1276,7 +1498,30 @@ interface FloorRow {
   lossRatePct: number;
 }
 
-interface BaselineMetrics {
+export interface WardenRow {
+  speciesId: string;
+  name: string;
+  baseFought: number;
+  baseWins: number;
+  baseLosses: number;
+  baseWinRatePct: number;
+  summitFought: number;
+  summitWins: number;
+  summitLosses: number;
+  summitWinRatePct: number;
+}
+
+export interface SummitStats {
+  runsReached: number;
+  runsClearedAny: number;
+  legsEntered: number;
+  legsCleared: number;
+  wardenFights: number;
+  wardenWins: number;
+  wardenLosses: number;
+}
+
+export interface BaselineMetrics {
   runs: number;
   wins: number;
   winRatePct: number;
@@ -1292,13 +1537,16 @@ interface BaselineMetrics {
   lossRateByFloorPct: number[];
 }
 
-interface SimReport {
+export interface SimReport {
   config: {
     profile: ProfileName;
     oath: number;
     runs: number;
     baseSeed: number;
     starters: string[];
+    loadout: StarterLoadoutId;
+    challengeId: string | null;
+    summitLegs: number;
   };
   outcomes: RunOutcome[];
   perStarter: Map<string, Aggregate>;
@@ -1307,6 +1555,9 @@ interface SimReport {
   bossReached: number;
   bossWins: number;
   bossWinRatePct: number;
+  wardenRows: WardenRow[];
+  summitStats: SummitStats;
+  summitBoons: Map<string, number>;
   offered: Map<string, number>;
   picked: Map<string, number>;
   played: Map<string, number>;
@@ -1326,19 +1577,25 @@ interface SimReport {
   metrics: BaselineMetrics;
 }
 
-interface SimulationOptions {
+export interface SimulationOptions {
   runs: number;
   oath: number;
   starters: string[];
   baseSeed: number;
   profile: ProfileName;
   verbose: boolean;
+  loadout?: StarterLoadoutId;
+  challengeId?: string | null;
+  summitLegs?: number;
 }
 
 const FLOORS_PER_CLIMB = 13;
 
-function runSimulation(options: SimulationOptions): SimReport {
+export function runSimulation(options: SimulationOptions): SimReport {
   const { runs, oath, starters, baseSeed, profile, verbose } = options;
+  const loadout = options.loadout ?? 'classic';
+  const challengeId = options.challengeId ?? null;
+  const summitLegs = options.summitLegs ?? 0;
 
   const perStarter = new Map<string, Aggregate>();
   for (const id of starters) perStarter.set(id, newAggregate());
@@ -1352,6 +1609,7 @@ function runSimulation(options: SimulationOptions): SimReport {
   const eventChoices = new Map<string, number>();
   const cardsUpgraded = new Map<string, number>();
   const abortReasons = new Map<string, number>();
+  const summitBoons = new Map<string, number>();
   const outcomes: RunOutcome[] = [];
 
   let shopVisits = 0;
@@ -1365,12 +1623,17 @@ function runSimulation(options: SimulationOptions): SimReport {
   for (let i = 0; i < runs; i += 1) {
     const starterId = starters[i % starters.length];
     const seed = (baseSeed + Math.imul(i, 2654435761)) >>> 0;
-    const { outcome, ctx } = simulateRun(starterId, seed, oath, profile);
+    const { outcome, ctx } = simulateRun({ starterId, seed, oath, profile, loadout, challengeId, summitLegs });
 
     outcomes.push(outcome);
     addOutcome(overall, outcome);
-    const starterAgg = perStarter.get(starterId);
-    if (starterAgg) addOutcome(starterAgg, outcome);
+    // Wild Card picks its starter from the seed, so key the per-starter table by the real starter.
+    let starterAgg = perStarter.get(outcome.starterId);
+    if (!starterAgg) {
+      starterAgg = newAggregate();
+      perStarter.set(outcome.starterId, starterAgg);
+    }
+    addOutcome(starterAgg, outcome);
 
     for (const [key, count] of ctx.offered) increment(offered, key, count);
     for (const [key, count] of ctx.picked) increment(picked, key, count);
@@ -1380,6 +1643,7 @@ function runSimulation(options: SimulationOptions): SimReport {
     for (const [key, count] of ctx.eventVisits) increment(eventVisits, key, count);
     for (const [key, count] of ctx.eventChoices) increment(eventChoices, key, count);
     for (const [key, count] of ctx.cardsUpgraded) increment(cardsUpgraded, key, count);
+    for (const [key, count] of ctx.summitBoons) increment(summitBoons, key, count);
     shopVisits += ctx.shopVisits;
     shopRelicsBought += ctx.shopRelicsBought;
     shopCardsBought += ctx.shopCardsBought;
@@ -1405,9 +1669,80 @@ function runSimulation(options: SimulationOptions): SimReport {
   }
 
   const finished = outcomes.filter((outcome) => !outcome.aborted);
-  const bossWins = finished.filter((outcome) => outcome.won).length;
+  const bossWins = finished.filter((outcome) => outcome.baseWon).length;
   const bossReached = finished.filter((outcome) => outcome.reachedFloor >= FLOORS_PER_CLIMB).length;
   const bossWinRatePct = bossReached > 0 ? round2((bossWins / bossReached) * 100) : 0;
+
+  const wardenMap = new Map<string, WardenRow>();
+  for (const speciesId of BOSS_IDS) {
+    wardenMap.set(speciesId, {
+      speciesId,
+      name: MONSTERS[speciesId]?.name ?? speciesId,
+      baseFought: 0,
+      baseWins: 0,
+      baseLosses: 0,
+      baseWinRatePct: 0,
+      summitFought: 0,
+      summitWins: 0,
+      summitLosses: 0,
+      summitWinRatePct: 0,
+    });
+  }
+  for (const outcome of finished) {
+    for (const fight of outcome.wardenFights) {
+      let row = wardenMap.get(fight.speciesId);
+      if (!row) {
+        row = {
+          speciesId: fight.speciesId,
+          name: MONSTERS[fight.speciesId]?.name ?? fight.speciesId,
+          baseFought: 0,
+          baseWins: 0,
+          baseLosses: 0,
+          baseWinRatePct: 0,
+          summitFought: 0,
+          summitWins: 0,
+          summitLosses: 0,
+          summitWinRatePct: 0,
+        };
+        wardenMap.set(fight.speciesId, row);
+      }
+      if (fight.stage === 'base') {
+        row.baseFought += 1;
+        if (fight.won) row.baseWins += 1;
+        else row.baseLosses += 1;
+      } else {
+        row.summitFought += 1;
+        if (fight.won) row.summitWins += 1;
+        else row.summitLosses += 1;
+      }
+    }
+  }
+  const wardenRows = [...wardenMap.values()].map((row) => ({
+    ...row,
+    baseWinRatePct: row.baseFought > 0 ? round2((row.baseWins / row.baseFought) * 100) : 0,
+    summitWinRatePct: row.summitFought > 0 ? round2((row.summitWins / row.summitFought) * 100) : 0,
+  }));
+
+  const summitStats: SummitStats = {
+    runsReached: finished.filter((outcome) => outcome.summitReached).length,
+    runsClearedAny: finished.filter((outcome) => outcome.summitLegsCleared > 0).length,
+    legsEntered: finished.reduce((sum, outcome) => sum + outcome.summitLegsEntered, 0),
+    legsCleared: finished.reduce((sum, outcome) => sum + outcome.summitLegsCleared, 0),
+    wardenFights: finished.reduce(
+      (sum, outcome) => sum + outcome.wardenFights.filter((fight) => fight.stage === 'summit').length,
+      0,
+    ),
+    wardenWins: finished.reduce(
+      (sum, outcome) =>
+        sum + outcome.wardenFights.filter((fight) => fight.stage === 'summit' && fight.won).length,
+      0,
+    ),
+    wardenLosses: finished.reduce(
+      (sum, outcome) =>
+        sum + outcome.wardenFights.filter((fight) => fight.stage === 'summit' && !fight.won).length,
+      0,
+    ),
+  };
 
   const floorRows: FloorRow[] = [];
   for (let floor = 1; floor <= FLOORS_PER_CLIMB; floor += 1) {
@@ -1439,7 +1774,7 @@ function runSimulation(options: SimulationOptions): SimReport {
   };
 
   return {
-    config: { profile, oath, runs, baseSeed, starters },
+    config: { profile, oath, runs, baseSeed, starters, loadout, challengeId, summitLegs },
     outcomes,
     perStarter,
     overall,
@@ -1447,6 +1782,9 @@ function runSimulation(options: SimulationOptions): SimReport {
     bossReached,
     bossWins,
     bossWinRatePct,
+    wardenRows,
+    summitStats,
+    summitBoons,
     offered,
     picked,
     played,
@@ -1573,6 +1911,59 @@ function printFloorReport(report: SimReport): void {
   );
 }
 
+function printWardenReport(report: SimReport): void {
+  console.log('');
+  console.log('Warden report (per Warden, base Spire and Summit)');
+  const header = [
+    padRight('Warden', 12),
+    padLeft('Base', 6),
+    padLeft('Won', 5),
+    padLeft('Lost', 5),
+    padLeft('Win %', 7),
+    padLeft('Summit', 7),
+    padLeft('Won', 5),
+    padLeft('Lost', 5),
+    padLeft('Win %', 7),
+  ].join('  ');
+  console.log(header);
+  console.log('-'.repeat(header.length));
+  for (const row of report.wardenRows) {
+    console.log(
+      [
+        padRight(row.name, 12),
+        padLeft(row.baseFought, 6),
+        padLeft(row.baseWins, 5),
+        padLeft(row.baseLosses, 5),
+        padLeft(row.baseFought > 0 ? `${row.baseWinRatePct.toFixed(1)}%` : '-', 7),
+        padLeft(row.summitFought, 7),
+        padLeft(row.summitWins, 5),
+        padLeft(row.summitLosses, 5),
+        padLeft(row.summitFought > 0 ? `${row.summitWinRatePct.toFixed(1)}%` : '-', 7),
+      ].join('  '),
+    );
+  }
+}
+
+function printSummitReport(report: SimReport): void {
+  if (report.config.summitLegs <= 0 && report.summitStats.runsReached === 0) return;
+  const stats = report.summitStats;
+  const winRate = stats.wardenFights > 0 ? `${((stats.wardenWins / stats.wardenFights) * 100).toFixed(1)}%` : '-';
+  console.log('');
+  console.log('Summit report');
+  console.log(
+    `  Runs reached: ${stats.runsReached}/${report.overall.runs} | Cleared 1+ leg: ${stats.runsClearedAny} | ` +
+      `Legs entered: ${stats.legsEntered} | Legs cleared: ${stats.legsCleared}`,
+  );
+  console.log(
+    `  Summit Warden fights: ${stats.wardenFights} | Won: ${stats.wardenWins} | Lost: ${stats.wardenLosses} | ` +
+      `Win rate: ${winRate}`,
+  );
+  const boons = [...report.summitBoons.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  console.log(
+    `  Boons picked: ${boons.length > 0 ? boons.map(([id, count]) => `${id} x${count}`).join(', ') : '(none)'}`,
+  );
+}
+
 function printRelicReport(report: SimReport): void {
   console.log('');
   console.log('Relic report (offered / acquired)');
@@ -1681,7 +2072,7 @@ function printCoverage(report: SimReport): void {
 }
 
 function printReport(report: SimReport): void {
-  const { runs, oath, profile, baseSeed, starters } = report.config;
+  const { runs, oath, profile, baseSeed, starters, loadout, challengeId, summitLegs } = report.config;
   const header = [
     padRight('Starter', 10),
     padLeft('Runs', 5),
@@ -1701,12 +2092,17 @@ function printReport(report: SimReport): void {
       .join(', ')}`,
   );
   console.log(`Policy (${profile}): ${PROFILE_NOTES[profile]}.`);
+  const extras: string[] = [];
+  if (loadout !== 'classic') extras.push(`Loadout: ${loadout}`);
+  if (challengeId) extras.push(`Challenge: ${getChallenge(challengeId)?.name ?? challengeId}`);
+  if (summitLegs > 0) extras.push(`Summit legs: ${summitLegs}`);
+  if (extras.length > 0) console.log(extras.join(' | '));
   console.log('');
   console.log(header);
   console.log(divider);
-  for (const id of starters) {
-    const agg = report.perStarter.get(id);
-    if (agg) console.log(formatAggregateRow(starterName(id), agg));
+  for (const [id, agg] of report.perStarter) {
+    if (agg.runs === 0) continue;
+    console.log(formatAggregateRow(starterName(id), agg));
   }
   console.log(divider);
   console.log(formatAggregateRow('Overall', report.overall));
@@ -1723,6 +2119,8 @@ function printReport(report: SimReport): void {
   }
 
   printFloorReport(report);
+  printWardenReport(report);
+  printSummitReport(report);
   printCardReport(report);
   printRelicReport(report);
   printEconomyReport(report);
@@ -1737,23 +2135,40 @@ const BASELINE_VERSION = 1;
 const BASELINE_PATH = fileURLToPath(new URL('./balance-baseline.json', import.meta.url));
 const BASELINE_DISPLAY_PATH = 'scripts/balance-baseline.json';
 
-interface BaselineConfigSpec {
+export interface BaselineConfigSpec {
   name: string;
   profile: ProfileName;
   oath: number;
   runs: number;
   baseSeed: number;
-  starters: 'base';
+  starters: 'base' | 'all';
+  loadout: StarterLoadoutId;
+  challengeId: string | null;
+  summitLegs: number;
 }
 
-const BASELINE_CONFIGS: BaselineConfigSpec[] = [
-  { name: 'balanced-oath0', profile: 'balanced', oath: 0, runs: 200, baseSeed: 1000, starters: 'base' },
-  { name: 'cautious-oath0', profile: 'cautious', oath: 0, runs: 200, baseSeed: 1000, starters: 'base' },
-  { name: 'greedy-oath0', profile: 'greedy', oath: 0, runs: 200, baseSeed: 1000, starters: 'base' },
-  { name: 'balanced-oath3', profile: 'balanced', oath: 3, runs: 150, baseSeed: 2000, starters: 'base' },
+export const BASELINE_CONFIGS: BaselineConfigSpec[] = [
+  // Base profiles and Oath baseline (kept from the original matrix).
+  { name: 'balanced-oath0', profile: 'balanced', oath: 0, runs: 200, baseSeed: 1000, starters: 'base', loadout: 'classic', challengeId: null, summitLegs: 0 },
+  { name: 'cautious-oath0', profile: 'cautious', oath: 0, runs: 200, baseSeed: 1000, starters: 'base', loadout: 'classic', challengeId: null, summitLegs: 0 },
+  { name: 'greedy-oath0', profile: 'greedy', oath: 0, runs: 200, baseSeed: 1000, starters: 'base', loadout: 'classic', challengeId: null, summitLegs: 0 },
+  { name: 'balanced-oath3', profile: 'balanced', oath: 3, runs: 150, baseSeed: 2000, starters: 'base', loadout: 'classic', challengeId: null, summitLegs: 0 },
+  // Whole-roster coverage including Voltfin, plus bond-unlocked alternate loadouts.
+  { name: 'all-starters-oath0', profile: 'balanced', oath: 0, runs: 120, baseSeed: 3000, starters: 'all', loadout: 'classic', challengeId: null, summitLegs: 0 },
+  { name: 'alt-loadouts-oath0', profile: 'balanced', oath: 0, runs: 120, baseSeed: 4000, starters: 'all', loadout: 'alternate', challengeId: null, summitLegs: 0 },
+  // High Oath ranks: VII adds a starting Pact burden; X adds the second Warden habit.
+  { name: 'balanced-oath7', profile: 'balanced', oath: 7, runs: 80, baseSeed: 5000, starters: 'base', loadout: 'classic', challengeId: null, summitLegs: 0 },
+  { name: 'balanced-oath10', profile: 'balanced', oath: 10, runs: 80, baseSeed: 6000, starters: 'base', loadout: 'classic', challengeId: null, summitLegs: 0 },
+  // Every challenge twist.
+  { name: 'challenge-wildcard', profile: 'balanced', oath: 0, runs: 80, baseSeed: 7000, starters: 'all', loadout: 'classic', challengeId: 'random_starter', summitLegs: 0 },
+  { name: 'challenge-empty-paws', profile: 'balanced', oath: 0, runs: 80, baseSeed: 8000, starters: 'all', loadout: 'classic', challengeId: 'no_relics', summitLegs: 0 },
+  { name: 'challenge-one-note', profile: 'balanced', oath: 0, runs: 80, baseSeed: 9000, starters: 'all', loadout: 'classic', challengeId: 'mono_element', summitLegs: 0 },
+  { name: 'challenge-iron-champions', profile: 'balanced', oath: 0, runs: 80, baseSeed: 10000, starters: 'all', loadout: 'classic', challengeId: 'strong_elites', summitLegs: 0 },
+  // Endgame: climb one Summit leg after a base Warden win, including a Summit boon pick.
+  { name: 'balanced-summit1', profile: 'balanced', oath: 0, runs: 100, baseSeed: 11000, starters: 'all', loadout: 'classic', challengeId: null, summitLegs: 1 },
 ];
 
-const BASELINE_TOLERANCES = {
+export const BASELINE_TOLERANCES = {
   winRatePct: 4.0,
   avgFloor: 0.4,
   avgScorePct: 5.0,
@@ -1768,11 +2183,11 @@ const BASELINE_TOLERANCES = {
 type BaselineTolerances = typeof BASELINE_TOLERANCES;
 const TOLERANCE_KEYS = Object.keys(BASELINE_TOLERANCES) as Array<keyof BaselineTolerances>;
 
-interface BaselineConfigEntry extends BaselineConfigSpec {
+export interface BaselineConfigEntry extends BaselineConfigSpec {
   metrics: BaselineMetrics;
 }
 
-interface BaselineFile {
+export interface BaselineFile {
   format: string;
   version: number;
   tolerances: BaselineTolerances;
@@ -1783,20 +2198,34 @@ function cloneMetrics(metrics: BaselineMetrics): BaselineMetrics {
   return { ...metrics, lossRateByFloorPct: [...metrics.lossRateByFloorPct] };
 }
 
+function describeBaselineConfig(config: BaselineConfigSpec): string {
+  const extras: string[] = [];
+  if (config.starters !== 'base') extras.push(`starters=${config.starters}`);
+  if (config.loadout !== 'classic') extras.push(`loadout=${config.loadout}`);
+  if (config.challengeId) extras.push(`challenge=${config.challengeId}`);
+  if (config.summitLegs > 0) extras.push(`summit=${config.summitLegs}`);
+  return extras.length > 0 ? `, ${extras.join(', ')}` : '';
+}
+
 function runBaselineConfig(config: BaselineConfigSpec): BaselineConfigEntry {
-  console.log(`[baseline] ${config.name}: ${config.runs} runs, profile=${config.profile}, Oath=${config.oath}, seed=${config.baseSeed}`);
+  console.log(
+    `[baseline] ${config.name}: ${config.runs} runs, profile=${config.profile}, Oath=${config.oath}, seed=${config.baseSeed}${describeBaselineConfig(config)}`,
+  );
   const report = runSimulation({
     runs: config.runs,
     oath: config.oath,
     starters: parseStarterList(config.starters),
     baseSeed: config.baseSeed,
     profile: config.profile,
+    loadout: config.loadout,
+    challengeId: config.challengeId,
+    summitLegs: config.summitLegs,
     verbose: false,
   });
   return { ...config, metrics: cloneMetrics(report.metrics) };
 }
 
-function runBaselineConfigs(): BaselineConfigEntry[] {
+export function runBaselineConfigs(): BaselineConfigEntry[] {
   return BASELINE_CONFIGS.map((config) => runBaselineConfig(config));
 }
 
@@ -1813,10 +2242,11 @@ function writeBaseline(): void {
   writeFileSync(BASELINE_PATH, `${JSON.stringify(file, null, 2)}\n`, 'utf8');
   console.log('');
   console.log(`Wrote ${BASELINE_DISPLAY_PATH}`);
+  const nameWidth = Math.max(16, ...entries.map((entry) => entry.name.length));
   for (const entry of entries) {
     const m = entry.metrics;
     console.log(
-      `  ${padRight(entry.name, 16)} win ${padLeft(m.winRatePct.toFixed(2), 6)}%  avg floor ${padLeft(m.avgFloor.toFixed(2), 5)}  ` +
+      `  ${padRight(entry.name, nameWidth)} win ${padLeft(m.winRatePct.toFixed(2), 6)}%  avg floor ${padLeft(m.avgFloor.toFixed(2), 5)}  ` +
         `avg score ${padLeft(m.avgScore.toFixed(2), 7)}  boss ${padLeft(m.bossWinRatePct.toFixed(2), 6)}%`,
     );
   }
@@ -1854,7 +2284,7 @@ function validateBaselineMetrics(raw: unknown, context: string): BaselineMetrics
   };
 }
 
-function parseBaselineFile(raw: string): BaselineFile {
+export function parseBaselineFile(raw: string): BaselineFile {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -1895,14 +2325,37 @@ function parseBaselineFile(raw: string): BaselineFile {
     if (typeof entry.baseSeed !== 'number' || !Number.isInteger(entry.baseSeed) || entry.baseSeed < 0 || entry.baseSeed > 0xffffffff) {
       throw new Error(`${context} has an invalid base seed.`);
     }
-    if (entry.starters !== 'base') throw new Error(`${context} must use starters="base".`);
+    const starters = entry.starters === undefined ? 'base' : entry.starters;
+    if (starters !== 'base' && starters !== 'all') {
+      throw new Error(`${context} must use starters="base" or "all".`);
+    }
+    const loadout = entry.loadout === undefined ? 'classic' : entry.loadout;
+    if (loadout !== 'classic' && loadout !== 'alternate') {
+      throw new Error(`${context} has an invalid loadout.`);
+    }
+    const challengeId = entry.challengeId === undefined ? null : entry.challengeId;
+    if (challengeId !== null && (typeof challengeId !== 'string' || !CHALLENGE_IDS.includes(challengeId))) {
+      throw new Error(`${context} has an invalid challenge id.`);
+    }
+    const summitLegs = entry.summitLegs === undefined ? 0 : entry.summitLegs;
+    if (
+      typeof summitLegs !== 'number' ||
+      !Number.isInteger(summitLegs) ||
+      summitLegs < 0 ||
+      summitLegs > MAX_SIM_SUMMIT_LEGS
+    ) {
+      throw new Error(`${context} has an invalid Summit leg count.`);
+    }
     return {
       name: entry.name,
       profile: entry.profile,
       oath: entry.oath,
       runs: entry.runs,
       baseSeed: entry.baseSeed,
-      starters: 'base',
+      starters,
+      loadout,
+      challengeId,
+      summitLegs,
       metrics: validateBaselineMetrics(entry.metrics, context),
     };
   });
@@ -2112,7 +2565,10 @@ function checkBaseline(): boolean {
       stored.oath !== spec.oath ||
       stored.runs !== spec.runs ||
       stored.baseSeed !== spec.baseSeed ||
-      stored.starters !== spec.starters
+      stored.starters !== spec.starters ||
+      stored.loadout !== spec.loadout ||
+      stored.challengeId !== spec.challengeId ||
+      stored.summitLegs !== spec.summitLegs
     ) {
       console.error(
         `Error: ${BASELINE_DISPLAY_PATH} config "${spec.name}" does not match the simulator matrix. ` +
@@ -2174,9 +2630,14 @@ function main(): void {
     starters: options.starters,
     baseSeed: options.baseSeed,
     profile: options.profile,
+    loadout: options.loadout,
+    challengeId: options.challengeId,
+    summitLegs: options.summitLegs,
     verbose: options.verbose,
   });
   printReport(report);
 }
 
-main();
+const isDirectRun =
+  process.argv[1] !== undefined && fileURLToPath(import.meta.url) === resolve(process.argv[1]);
+if (isDirectRun) main();

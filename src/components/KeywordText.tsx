@@ -223,6 +223,7 @@ function Keyword({ word, tip, interactive }: KeywordProps) {
           ref={setAnchor}
           type="button"
           className="kw"
+          aria-label={`${word} keyword. Show explanation`}
           aria-expanded={visible}
           aria-describedby={visible ? tipId : undefined}
           onPointerEnter={onPointerEnter}

@@ -25,24 +25,81 @@ import {
   getRequestProgressText,
 } from '../game/requests';
 import { getPactDef } from '../game/pacts';
-import type { MetaState } from '../game/types';
+import { getCardHelperInfo } from '../game/cardFit';
+import {
+  GAUNTLET_BETWEEN_HEAL_PERCENT,
+  getGauntletCleared,
+  getGauntletWarden,
+} from '../game/gauntlet';
+import type { MetaState, RunState } from '../game/types';
 import type { RunScreenProps } from './ScreenProps';
 import { CardView } from './CardView';
 import { keywordHelpSuffix } from './KeywordText';
 import { RunHud } from './RunHud';
 import '../styles/followup-pacts-forge.css';
 import '../styles/reward-relic-choice.css';
+import '../styles/card-helpers.css';
 
 export interface RewardScreenProps extends RunScreenProps {
   /** Meta bond totals, used to show live bond progress on the reward screen. */
   meta?: MetaState;
 }
 
+export interface GauntletRewardWording {
+  round: number;
+  total: number;
+  final: boolean;
+  kicker: string;
+  title: string;
+  description: string;
+  healNote: string;
+  buttonLabel: string;
+  nextWardenName: string;
+}
+
+/** Gauntlet-aware wording for the reward screen between Warden rounds. Null for normal climbs. */
+export function getGauntletRewardWording(run: RunState): GauntletRewardWording | null {
+  const g = run.gauntlet;
+  if (!g) return null;
+  const total = Math.max(1, g.totalRounds);
+  const round = Math.max(1, Math.min(total, g.round));
+  const cleared = Math.max(getGauntletCleared(run), round);
+  const final = cleared >= total;
+  const wardenId = getGauntletWarden(run);
+  const wardenName = wardenId ? getMonsterDef(wardenId).name : 'The Warden';
+  const nextId = g.order?.[round];
+  const nextWardenName = !final && nextId ? getMonsterDef(nextId).name : '';
+  const healPct = Math.round(GAUNTLET_BETWEEN_HEAL_PERCENT * 100);
+  const nextRound = round + 1;
+  const description = final
+    ? 'All three Grove Wardens are beaten. Gather your spoils, then see your gauntlet result.'
+    : `One Warden down. Pick your spoils; each living party member heals ${healPct}% max HP before Round ${nextRound}${nextWardenName ? ` against ${nextWardenName}` : ''}.`;
+  const healNote = final
+    ? 'All three Wardens are defeated. Finish your picks to see your result.'
+    : `Between rounds: each living party member heals ${healPct}% max HP. Then Round ${nextRound} of ${total}${nextWardenName ? ` begins against ${nextWardenName}` : ''}.`;
+  return {
+    round,
+    total,
+    final,
+    kicker: `Warden Gauntlet · Round ${round}/${total}`,
+    title: final ? 'The Gauntlet Is Cleared' : `${wardenName} Yields`,
+    description,
+    healNote,
+    buttonLabel: final ? 'See your results' : 'Next Warden',
+    nextWardenName,
+  };
+}
+
 /** Post-battle rewards: plunder, new bonds, relic drops and a 3-card draft. */
 export function RewardScreen({ run, actions, muted, onMute, onDeck, onBag, onMenu, meta }: RewardScreenProps) {
   const reward = run.reward;
   const [picked, setPicked] = useState<string | null>(null);
+  const [showUpgrades, setShowUpgrades] = useState(false);
   const rewardNodeId = reward?.nodeId ?? '';
+
+  useEffect(() => {
+    setShowUpgrades(false);
+  }, [rewardNodeId]);
 
   useEffect(() => {
     if (!reward) return;
@@ -61,6 +118,8 @@ export function RewardScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
 
   if (!reward) return null;
 
+  const gauntletWording = getGauntletRewardWording(run);
+  const isGauntlet = Boolean(gauntletWording);
   const isBoss = reward.nodeType === 'boss';
   const isGatekeeper = reward.nodeType === 'gatekeeper';
   const relicChoices = (reward.relicChoices ?? []).filter((id) => Boolean(RELICS[id]));
@@ -236,31 +295,51 @@ export function RewardScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
   return (
     <div className="sub-screen reward-screen">
       <div className="sub-glow sub-glow--gold" aria-hidden="true" />
-      <RunHud run={run} subtitle="Battle spoils" onDeck={onDeck} onBag={onBag} onMenu={onMenu} muted={muted} onMute={onMute} />
+      <RunHud
+        run={run}
+        subtitle={gauntletWording ? `Round ${gauntletWording.round} spoils` : 'Battle spoils'}
+        onDeck={onDeck}
+        onBag={onBag}
+        onMenu={onMenu}
+        muted={muted}
+        onMute={onMute}
+      />
 
       <main className="sub-content reward-content">
         <header className="sub-hero reward-hero">
           <div>
             <span className="sub-kicker">
-              {reward.caught ? 'A new bond' : isBoss ? 'The crown is quiet' : isGatekeeper ? 'The gate stands open' : 'Battle won'}
+              {gauntletWording
+                ? gauntletWording.kicker
+                : reward.caught
+                  ? 'A new bond'
+                  : isBoss
+                    ? 'The crown is quiet'
+                    : isGatekeeper
+                      ? 'The gate stands open'
+                      : 'Battle won'}
             </span>
             <h1>
-              {isBoss
-                ? 'The Warden Yields'
-                : isGatekeeper
-                  ? 'The Gatekeeper Falls'
-                  : reward.caught
-                    ? 'Caught in the Act'
-                    : 'Spoils of the Wild'}
+              {gauntletWording
+                ? gauntletWording.title
+                : isBoss
+                  ? 'The Warden Yields'
+                  : isGatekeeper
+                    ? 'The Gatekeeper Falls'
+                    : reward.caught
+                      ? 'Caught in the Act'
+                      : 'Spoils of the Wild'}
             </h1>
             <p>
-              {isBoss
-                ? 'The Grove Warden rests at last. The Verdant Spire takes a long, deep breath.'
-                : isGatekeeper
-                  ? 'The trial is passed. Choose one held item from the gatekeeper’s cache before the road climbs on.'
-                  : reward.caught
-                    ? 'Your new ally is already chattering about the road ahead.'
-                    : 'The brush settles. Gather what the Spire left behind and pick a card for the climb.'}
+              {gauntletWording
+                ? gauntletWording.description
+                : isBoss
+                  ? 'The Grove Warden rests at last. The Verdant Spire takes a long, deep breath.'
+                  : isGatekeeper
+                    ? 'The trial is passed. Choose one held item from the gatekeeper’s cache before the road climbs on.'
+                    : reward.caught
+                      ? 'Your new ally is already chattering about the road ahead.'
+                      : 'The brush settles. Gather what the Spire left behind and pick a card for the climb.'}
             </p>
           </div>
           <div className="reward-gold paper" aria-label={`Earned ${reward.gold} gold`}>
@@ -271,6 +350,13 @@ export function RewardScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
             </div>
           </div>
         </header>
+
+        {gauntletWording ? (
+          <p className="reward-heal-note reward-gauntlet-note">
+            <Heart size={15} aria-hidden="true" />
+            {gauntletWording.healNote}
+          </p>
+        ) : null}
 
         {relicChoices.length > 0 ? (
           <section
@@ -683,21 +769,39 @@ export function RewardScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
               <div className="sub-section-head">
                 <div>
                   <h2>Choose a card</h2>
-                  <p>One of these joins your deck for the rest of the run.</p>
+                  <p>
+                    One of these joins your deck for the rest of {isGauntlet ? 'the gauntlet' : 'the run'}.
+                  </p>
                 </div>
-                <span className="chip chip--gold hide-xs">
-                  <Sparkles size={14} aria-hidden="true" /> Draft reward
-                </span>
+                <div className="card-helper-head">
+                  <button
+                    type="button"
+                    className={`card-helper-toggle ${showUpgrades ? 'is-active' : ''}`}
+                    aria-pressed={showUpgrades}
+                    title="Preview the classic upgraded version of each card"
+                    onClick={() => {
+                      setShowUpgrades((value) => !value);
+                      sfx.play('click');
+                    }}
+                  >
+                    <Sparkles size={13} aria-hidden="true" /> {showUpgrades ? 'Showing upgrades' : 'Show upgrades'}
+                  </button>
+                  <span className="chip chip--gold hide-xs">
+                    <Sparkles size={14} aria-hidden="true" /> Draft reward
+                  </span>
+                </div>
               </div>
               <div className="reward-cards" role="group" aria-label="Card choices">
                 {reward.cardChoices.map((cardId) => {
                   const def = getCardDef(cardId);
                   const selected = picked === cardId;
+                  const helper = getCardHelperInfo(run, cardId, showUpgrades);
+                  const previewStats = getCardStats(def, showUpgrades, 'a');
                   return (
                     <button
                       key={cardId}
                       type="button"
-                      className={`card-btn reward-card-btn ${selected ? 'is-chosen' : ''}`}
+                      className={`card-btn reward-card-btn ${selected ? 'is-chosen' : ''} ${showUpgrades ? 'is-upgrade-preview' : ''}`}
                       onClick={() => {
                         if (picked !== cardId) {
                           setPicked(cardId);
@@ -705,14 +809,30 @@ export function RewardScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
                         }
                       }}
                       aria-pressed={selected}
-                      aria-label={`${def.name}, ${def.element}. ${def.text}${keywordHelpSuffix(def.text)}`}
+                      aria-label={`${showUpgrades ? 'Upgraded preview. ' : ''}${previewStats.name}, ${def.element}. ${previewStats.text}${keywordHelpSuffix(previewStats.text)} ${helper.ownedLabel}. Tags: ${helper.tags.join(', ')}. ${helper.fit.detail}`}
                     >
-                      <CardView cardId={cardId} keywordsInButton />
+                      <CardView cardId={cardId} upgraded={showUpgrades} keywordsInButton />
                       {selected ? (
                         <span className="reward-card-check" aria-hidden="true">
                           <Check size={16} strokeWidth={3.2} />
                         </span>
                       ) : null}
+                      <div className={`card-helper reward-card-helper ${showUpgrades ? 'is-upgrade-preview' : ''}`}>
+                        <div className="card-helper__row">
+                          <span className={`card-helper__owned ${helper.isNew ? 'is-new' : ''}`}>{helper.ownedLabel}</span>
+                          <span className={`card-helper__fit card-helper__fit--${helper.fit.kind}`} title={helper.fit.detail}>
+                            {helper.fit.label}
+                          </span>
+                        </div>
+                        <div className="card-helper__tags">
+                          {helper.tags.map((tag) => (
+                            <span key={tag} className="card-helper__tag">
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                        <p className="card-helper__note">{helper.fit.detail}</p>
+                      </div>
                     </button>
                   );
                 })}
@@ -770,10 +890,16 @@ export function RewardScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
           ) : (
             <>
               <span className="sticky-actions__note hide-xs">
-                {chosenDef ? `Added ${chosenDef.name}` : 'No card added'}
+                {gauntletWording
+                  ? gauntletWording.final
+                    ? 'Gauntlet complete'
+                    : `Next: Round ${gauntletWording.round + 1}${gauntletWording.nextWardenName ? ` · ${gauntletWording.nextWardenName}` : ''}`
+                  : chosenDef
+                    ? `Added ${chosenDef.name}`
+                    : 'No card added'}
               </span>
               <button type="button" className="btn btn-gold" onClick={handleContinue}>
-                {isBoss ? 'See your results' : 'Continue climb'}
+                {gauntletWording ? gauntletWording.buttonLabel : isBoss ? 'See your results' : 'Continue climb'}
                 <ArrowRight size={17} aria-hidden="true" />
               </button>
             </>

@@ -19,9 +19,18 @@ import { sfx, type SfxName } from '../audio/sound';
 import { ArenaBackdrop } from '../art/ArenaBackdrop';
 import { ElementIcon } from '../art/ElementIcon';
 import { MonsterArt } from '../art/MonsterArt';
+import { BattleAnnouncer } from './BattleAnnouncer';
 import { BattleLogModal } from './BattleLogModal';
 import { CatchBurst } from './CatchBurst';
 import { BattlePileModal, type BattlePileKind } from './BattlePileModal';
+import {
+  enqueueAnnouncement,
+  formatCombatEvents,
+  formatTurnEnd,
+  formatTurnStart,
+  joinAnnouncements,
+  takeAnnouncementBatch,
+} from '../game/a11y';
 import { CardView } from './CardView';
 import { HpBar, type HpBarMark } from './HpBar';
 import { KeywordText, keywordHelpSuffix, keywordTipsIn } from './KeywordText';
@@ -49,11 +58,13 @@ import {
 } from '../game/rules';
 import { getCardDef, getCardStats, getEffectiveCardCost } from '../game/rules';
 import { getFoeTrait } from '../game/foeTraits';
+import { getSpeciesPerk } from '../game/speciesPerks';
 import { oathWardenEnrageThreshold } from '../game/oath';
 import { getRequestDef, getRequestOwnerName, getRequestProgressText } from '../game/requests';
 import type { GameActions, GameResult } from '../game/useGame';
 import type { CardInstance, CombatEvent, GameSettings, MonsterInstance, RunState } from '../game/types';
 import '../styles/battle-extras.css';
+import '../styles/species-perks.css';
 
 export interface BattleScreenProps {
   run: RunState;
@@ -244,6 +255,40 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
   const enemyTurnDelay = battleSpeed === 'instant' ? 0 : battleSpeed === 'fast' ? 300 : 900;
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
+  const runRef = useRef(run);
+  runRef.current = run;
+  const battleRef = useRef(battle);
+  battleRef.current = battle;
+  const announcedTurnRef = useRef<string | null>(null);
+
+  const [announcement, setAnnouncement] = useState<{ message: string; nonce: number }>({ message: '', nonce: 0 });
+  const announcementQueueRef = useRef<string[]>([]);
+  const announceTimerRef = useRef<number | null>(null);
+  const flushAnnouncementsRef = useRef<() => void>(() => {});
+  // Short batching window keeps enemy-turn events and the next turn start in one ordered update.
+  const ANNOUNCE_BATCH_MS = 80;
+  const ANNOUNCE_NEXT_BATCH_MS = 1200;
+  const flushAnnouncements = useCallback(() => {
+    announceTimerRef.current = null;
+    if (announcementQueueRef.current.length === 0) return;
+    const batch = takeAnnouncementBatch(announcementQueueRef.current);
+    announcementQueueRef.current = batch.remaining;
+    if (batch.message) {
+      setAnnouncement((prev) => ({ message: batch.message, nonce: prev.nonce + 1 }));
+    }
+    if (announcementQueueRef.current.length > 0) {
+      announceTimerRef.current = window.setTimeout(() => flushAnnouncementsRef.current(), ANNOUNCE_NEXT_BATCH_MS);
+    }
+  }, []);
+  flushAnnouncementsRef.current = flushAnnouncements;
+  const announceMessage = useCallback((message: string) => {
+    const next = enqueueAnnouncement(announcementQueueRef.current, message);
+    if (next.length === announcementQueueRef.current.length) return;
+    announcementQueueRef.current = next;
+    if (announceTimerRef.current === null) {
+      announceTimerRef.current = window.setTimeout(() => flushAnnouncementsRef.current(), ANNOUNCE_BATCH_MS);
+    }
+  }, []);
 
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
   const [floats, setFloats] = useState<{ enemy: FloatFx[]; player: FloatFx[] }>({ enemy: [], player: [] });
@@ -289,6 +334,9 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
     return () => {
       for (const timer of timersRef.current) window.clearTimeout(timer);
       timersRef.current = [];
+      if (announceTimerRef.current !== null) window.clearTimeout(announceTimerRef.current);
+      announceTimerRef.current = null;
+      announcementQueueRef.current = [];
     };
   }, []);
 
@@ -302,8 +350,11 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
 
   /* ---- Process combat events into sounds, floats, banners and hit shakes ---- */
   const processEvents = useCallback(
-    (events: CombatEvent[]) => {
-      if (!events || events.length === 0) return;
+    (events: CombatEvent[], options?: { energyAfter?: number; prefix?: string; runAfter?: RunState | null }) => {
+      if (!events || events.length === 0) {
+        if (options?.prefix) announceMessage(options.prefix);
+        return;
+      }
       const createdEnemy: FloatFx[] = [];
       const createdPlayer: FloatFx[] = [];
       let enemySlot = 0;
@@ -501,12 +552,25 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
 
       /* ---- Play sounds after computing them so priority is deterministic ---- */
       sounds.forEach((name) => sfx.play(name));
+
+      /* ---- Screen-reader narration for this batch ---- */
+      const latestRun = options?.runAfter ?? runRef.current;
+      const latestBattle = latestRun?.battle ?? battleRef.current;
+      const activeMember = latestBattle
+        ? latestRun.party.find((member) => member.uid === latestBattle.activeUid)
+        : undefined;
+      const playerName = activeMember ? getMonsterDef(activeMember.speciesId).name : undefined;
+      const enemyName = latestBattle ? getMonsterDef(getTargetEnemy(latestBattle).speciesId).name : undefined;
+      const eventText = formatCombatEvents(events, {
+        playerName,
+        enemyName,
+        energyAfter: options?.energyAfter,
+      });
+      announceMessage(joinAnnouncements([options?.prefix, eventText]));
     },
-    [schedule],
+    [schedule, announceMessage],
   );
 
-  const battleRef = useRef(battle);
-  battleRef.current = battle;
   const bossIntroKey = battle && battle.kind === 'boss' && battle.turn === 1 ? `${run.id}:${battle.nodeId}` : null;
 
   /* ---- Boss entrance plays once when a Warden battle opens ---- */
@@ -525,7 +589,7 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
     if (phase !== 'enemy' || modalOpen || localModalOpen) return;
     const timer = window.setTimeout(() => {
       const res = actionsRef.current.resolveEnemyTurn();
-      processEvents(res.events);
+      processEvents(res.events, { energyAfter: res.run?.battle?.energy, runAfter: res.run });
     }, enemyTurnDelay);
     return () => window.clearTimeout(timer);
   }, [phase, turn, modalOpen, localModalOpen, processEvents, enemyTurnDelay]);
@@ -593,6 +657,27 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
     return () => window.removeEventListener('keydown', onKey);
   }, [keysOpen]);
 
+  /* ---- Announce each new player turn once ---- */
+  const turnAnnounceKey = battle ? `${run.id}:${run.summitLeg ?? 0}:${battle.nodeId ?? ''}:${battle.turn}` : null;
+  useEffect(() => {
+    if (!battle || !turnAnnounceKey || battle.phase !== 'player') return;
+    if (announcedTurnRef.current === turnAnnounceKey) return;
+    announcedTurnRef.current = turnAnnounceKey;
+    const active = getActiveMonster(run);
+    const target = getTargetEnemy(battle);
+    const localActiveDef = active ? getMonsterDef(active.speciesId) : null;
+    const enemyName = getMonsterDef(target.speciesId).name;
+    const localStatus = active ? battle.partyStatus[active.uid] ?? emptyStatus() : emptyStatus();
+    const intent = localActiveDef ? getEnemyIntent(target, localActiveDef, localStatus) : null;
+    announceMessage(
+      formatTurnStart(battle.turn, battle.energy, {
+        playerName: localActiveDef?.name,
+        enemyName,
+        intentText: intent?.text,
+      }),
+    );
+  }, [battle, run, turnAnnounceKey, announceMessage]);
+
   if (!battle || !activeMonster || !enemyDef) return null;
 
   const enemy = getTargetEnemy(battle);
@@ -608,6 +693,7 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
   const enragePct = Math.round(enrageThreshold * 100);
   const activeDef = getMonsterDef(activeMonster.speciesId);
   const activeInfo = ELEMENT_INFO[activeDef.element];
+  const activePerk = getSpeciesPerk(activeMonster.speciesId);
   const activeStatus = battle.partyStatus[activeMonster.uid] ?? emptyStatus();
   const intent = getEnemyIntent(enemy, activeDef, activeStatus);
   const upcomingIntents = getUpcomingEnemyIntents(enemy, activeDef, activeStatus, 2);
@@ -688,7 +774,7 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
     const res: GameResult = actionsRef.current.playCard(index);
     setSelectedUid(null);
     setHint(null);
-    processEvents(res.events);
+    processEvents(res.events, { energyAfter: res.run?.battle?.energy, runAfter: res.run });
   };
 
   const handleCardClick = (index: number) => {
@@ -717,7 +803,7 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
     const res = actionsRef.current.switchActive(target.uid);
     setSelectedUid(null);
     setHint(null);
-    processEvents(res.events);
+    processEvents(res.events, { energyAfter: res.run?.battle?.energy, runAfter: res.run });
   };
 
   const handleCatch = () => {
@@ -742,7 +828,7 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
     }
     sfx.play('select');
     const res = actionsRef.current.catchMonster();
-    processEvents(res.events);
+    processEvents(res.events, { energyAfter: res.run?.battle?.energy, runAfter: res.run });
   };
 
   const handleSwitchNext = () => {
@@ -787,7 +873,11 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
     setHint(null);
     sfx.play('click');
     const res = actionsRef.current.endTurn();
-    processEvents(res.events);
+    processEvents(res.events, {
+      energyAfter: res.run?.battle?.energy,
+      runAfter: res.run,
+      prefix: formatTurnEnd(enemyDef?.name),
+    });
   };
 
   /* ------------------------- Keyboard shortcuts ---------------------- */
@@ -960,7 +1050,7 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
                   aria-label={
                     dead
                       ? `${slotDef.name}, defeated`
-                      : `${slotDef.name}, ${slotEnemy.hp} of ${slotEnemy.maxHp} HP${isTarget ? ', targeted' : ', tap to target'}. Next move: ${slotIntent?.text ?? ''}`
+                      : `${slotDef.name}, ${ELEMENT_INFO[slotDef.element].label} element, ${slotEnemy.hp} of ${slotEnemy.maxHp} HP${isTarget ? ', targeted' : ', tap to target'}. Next move: ${slotIntent?.text ?? ''}`
                   }
                 >
                   <span className="enemy-pack__art" aria-hidden="true">
@@ -1092,6 +1182,11 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
                   <span className="intent-next__step">{idx === 0 ? 'Then' : 'After'}</span>
                   <strong>{next.moveName}</strong>
                   <span className="intent-next__text">{next.text}</span>
+                  {next.effectiveness === 'super' ? (
+                    <span className="intent-next__eff intent-next__eff--danger">Strong</span>
+                  ) : next.effectiveness === 'resisted' ? (
+                    <span className="intent-next__eff intent-next__eff--safe">Resist</span>
+                  ) : null}
                 </span>
               ))}
             </div>
@@ -1164,7 +1259,7 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
         </div>
 
         {battle.phase === 'enemy' ? (
-          <div className="enemy-turn-veil" aria-live="polite">
+          <div className="enemy-turn-veil">
             <span className="enemy-turn-kicker">Enemy turn</span>
             <strong>
               {isPack ? 'Enemies act…' : `${enemyDef.name} uses ${intent.moveName}`}
@@ -1209,6 +1304,18 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
           </div>
           <HpBar value={activeMonster.hp} max={activeMonster.maxHp} />
           <StatusChips status={activeStatus} />
+          {activePerk ? (
+            <div
+              className="species-perk species-perk--battle"
+              title={`${activePerk.name} — ${activePerk.description}`}
+              aria-label={`Signature perk: ${activePerk.name}. ${activePerk.description}`}
+            >
+              <Sparkles size={12} aria-hidden="true" />
+              <span className="species-perk__text">
+                <strong>{activePerk.name}</strong> · {activePerk.description}
+              </span>
+            </div>
+          ) : null}
           {activeRequest && activeRequestDef ? (
             <div
               className="battle-request"
@@ -1434,7 +1541,7 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
                         } as CSSProperties
                       }
                       onClick={() => handleCardClick(idx)}
-                      aria-label={`${stats.name}, costs ${cost} Energy. ${stats.text}${keywordHelpSuffix(stats.text)}${playable ? '' : ` (${unplayableReason(run, inst)})`}`}
+                      aria-label={`${stats.name}${inst.upgraded ? ', upgraded' : ''}, ${ELEMENT_INFO[def.element].label} ${def.type}, costs ${cost} Energy. ${stats.text}${keywordHelpSuffix(stats.text)}${playable ? '' : ` (${unplayableReason(run, inst)})`}`}
                       aria-pressed={isSelected}
                       disabled={!isPlayerTurn}
                     >
@@ -1468,8 +1575,10 @@ export function BattleScreen({ run, actions, muted, onMute, onDeck, onBag, onMen
         </div>
       </section>
 
+      <BattleAnnouncer message={announcement.message} nonce={announcement.nonce} />
+
       {banner ? (
-        <div key={banner.id} className={`battle-banner battle-banner--${banner.tone}`} role="status">
+        <div key={banner.id} className={`battle-banner battle-banner--${banner.tone}`} aria-hidden="true">
           {banner.text}
         </div>
       ) : null}

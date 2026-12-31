@@ -520,6 +520,7 @@ svg {
   display: flex;
   align-items: center;
   gap: 0.55rem;
+  flex: 0 1 auto;
   min-width: 0;
 }
 .run-hud__mark {
@@ -549,6 +550,9 @@ svg {
   font-size: 1rem;
   color: #fff3d8;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
 }
 .run-hud__sub {
   font-size: 0.72rem;
@@ -596,32 +600,45 @@ button.hud-chip:hover {
 
 @media (max-width: 520px) {
   .run-hud {
+    gap: 0.25rem;
+    padding-inline: 0.45rem;
+  }
+  .run-hud__brand {
     gap: 0.35rem;
-    padding-inline: 0.55rem;
   }
   .run-hud__mark {
-    width: 32px;
-    height: 32px;
-    border-radius: 10px;
-    font-size: 1.05rem;
+    width: 28px;
+    height: 28px;
+    border-radius: 9px;
+    font-size: 0.95rem;
   }
   .run-hud__floor {
-    font-size: 0.9rem;
+    font-size: 0.82rem;
   }
   .run-hud__sub {
     display: none;
   }
-  .hud-chip {
+  /* The HUD floor label already shows the round; the badge would crowd it out. */
+  .run-hud .hud-badge--gauntlet {
+    display: none;
+  }
+  .run-hud__floor-detail {
+    display: none;
+  }
+  .run-hud .hud-chip {
     height: 34px;
-    padding: 0 0.5rem;
+    padding: 0 0.4rem;
     font-size: 0.78rem;
   }
   .run-hud .hide-xs {
     display: none;
   }
+  .run-hud__actions {
+    gap: 0.2rem;
+  }
   .run-hud .icon-btn {
-    width: 38px;
-    height: 38px;
+    width: 36px;
+    height: 36px;
   }
 }
 

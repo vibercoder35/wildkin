@@ -71,19 +71,29 @@ function ensureContext(): AudioContext | null {
   }
 }
 
-function getNoiseBuffer(c: AudioContext): AudioBuffer {
-  if (noiseBuffer) return noiseBuffer;
-  const length = Math.floor(c.sampleRate * NOISE_SECONDS);
-  const buffer = c.createBuffer(1, length, c.sampleRate);
-  const data = buffer.getChannelData(0);
-  for (let i = 0; i < length; i += 1) {
-    data[i] = Math.random() * 2 - 1;
-  }
-  noiseBuffer = buffer;
-  return buffer;
+/** Shared AudioContext for sound effects and the adaptive music score. */
+export function getSharedAudioContext(): AudioContext | null {
+  return ensureContext();
 }
 
-function disconnectAll(nodes: AudioNode[]): void {
+/** Shared noise buffer so the score and sound effects do not allocate duplicates. */
+export function getSharedNoiseBuffer(c: AudioContext): AudioBuffer | null {
+  if (noiseBuffer) return noiseBuffer;
+  try {
+    const length = Math.floor(c.sampleRate * NOISE_SECONDS);
+    const buffer = c.createBuffer(1, length, c.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < length; i += 1) {
+      data[i] = Math.random() * 2 - 1;
+    }
+    noiseBuffer = buffer;
+    return buffer;
+  } catch {
+    return null;
+  }
+}
+
+export function disconnectAudioNodes(nodes: AudioNode[]): void {
   for (const node of nodes) {
     try {
       node.disconnect();
@@ -148,7 +158,7 @@ function tone(c: AudioContext, baseTime: number, o: ToneOptions): void {
     }
     gain.connect(bus);
 
-    osc.onended = () => disconnectAll(filter ? [osc, filter, gain] : [osc, gain]);
+    osc.onended = () => disconnectAudioNodes(filter ? [osc, filter, gain] : [osc, gain]);
     osc.start(t0);
     osc.stop(t1 + 0.03);
   } catch {
@@ -179,8 +189,10 @@ function noise(c: AudioContext, baseTime: number, o: NoiseOptions): void {
   const t1 = t0 + duration;
 
   try {
+    const buffer = getSharedNoiseBuffer(c);
+    if (!buffer) return;
     const source = c.createBufferSource();
-    source.buffer = getNoiseBuffer(c);
+    source.buffer = buffer;
     const filter = c.createBiquadFilter();
     filter.type = o.filterType ?? 'bandpass';
     const from = Math.max(40, o.fromFreq ?? 1200);
@@ -199,7 +211,7 @@ function noise(c: AudioContext, baseTime: number, o: NoiseOptions): void {
     filter.connect(gain);
     gain.connect(bus);
 
-    source.onended = () => disconnectAll([source, filter, gain]);
+    source.onended = () => disconnectAudioNodes([source, filter, gain]);
     source.start(t0, Math.random() * 0.4, duration + 0.06);
   } catch {
     /* Audio failures must never break gameplay. */

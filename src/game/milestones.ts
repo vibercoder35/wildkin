@@ -125,7 +125,7 @@ export function getMilestoneDef(id: string | null | undefined): MilestoneDef | n
 
 /** True for finished-run log entries that count toward scored milestones. */
 export function isScoredHistoryEntry(entry: RunLogEntry): boolean {
-  return !entry.dailyPractice && !entry.dailyArchive && !entry.assisted;
+  return !entry.dailyPractice && !entry.dailyArchive && !entry.assisted && !entry.gauntlet;
 }
 
 function scoredCaught(meta: MetaState): string[] {

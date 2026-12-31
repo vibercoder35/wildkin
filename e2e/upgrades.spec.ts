@@ -100,7 +100,7 @@ test('Daily Spire uses the fixed setup, scores the first try, and marks later tr
   expect(errors).toEqual([]);
 });
 
-test('Field Guide lists all 66 cards and 20 held items with seen/owned/unknown states and the Ascended bond look', async ({ page }) => {
+test('Field Guide lists all 75 cards and 29 held items with seen/owned/unknown states and the Ascended bond look', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await loadState(page, {
@@ -117,7 +117,7 @@ test('Field Guide lists all 66 cards and 20 held items with seen/owned/unknown s
   await expect(guide).toBeVisible();
 
   await guide.getByRole('tab', { name: /Cards/ }).click();
-  await expect(guide.locator('.fg-codex-row')).toHaveCount(66);
+  await expect(guide.locator('.fg-codex-row')).toHaveCount(75);
   await expect(guide.locator('.fg-codex-row[data-card-id="ember_pounce"]')).toHaveAttribute('data-state', 'seen');
   await expect(guide.locator('.fg-codex-row[data-state="unknown"]').first()).toBeVisible();
   const unknownCards = await guide.locator('.fg-codex-row[data-state="unknown"]').count();
@@ -130,7 +130,7 @@ test('Field Guide lists all 66 cards and 20 held items with seen/owned/unknown s
   await expect(cardDetail.locator('.wk-card.is-upgraded')).toBeVisible();
 
   await guide.getByRole('tab', { name: /Held Items/ }).click();
-  await expect(guide.locator('.fg-codex-row')).toHaveCount(20);
+  await expect(guide.locator('.fg-codex-row')).toHaveCount(29);
   await expect(guide.locator('.fg-codex-row[data-relic-id="ember_charm"]')).toHaveAttribute('data-state', 'seen');
   await guide.locator('.fg-codex-row[data-relic-id="ember_charm"]').click();
   const relicDetail = guide.getByLabel('Held item entry');
@@ -159,7 +159,7 @@ test('settings apply battle speed, large text, reduced motion and volume; skippa
   await settings.getByRole('button', { name: /Fast/ }).click();
   await settings.getByRole('switch').nth(0).click();
   await settings.getByRole('switch').nth(1).click();
-  await settings.locator('input[type="range"]').fill('40');
+  await settings.locator('input[type="range"]').first().fill('40');
   await page.keyboard.press('Escape');
   await expect(settings).toBeHidden();
 
@@ -175,6 +175,10 @@ test('settings apply battle speed, large text, reduced motion and volume; skippa
   // Settings survive a reload, then the first-run tutorial shows on the first climb and can be skipped.
   await page.reload();
   await expect(page.locator('.app')).toHaveClass(/game-large-text/);
+  // Wait for web fonts before clicking so a late font swap cannot move Start under the pointer.
+  await page.evaluate(async () => {
+    if (document.fonts?.ready) await document.fonts.ready;
+  });
   await page.locator('.title-start').click();
   await expect(page.locator('.map-screen')).toBeVisible();
   const coach = page.locator('.tutorial-coach');

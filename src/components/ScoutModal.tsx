@@ -2,10 +2,12 @@ import { ArrowRight, Heart, Home, Sparkles, Swords } from 'lucide-react';
 import { ElementIcon } from '../art/ElementIcon';
 import { MonsterArt } from '../art/MonsterArt';
 import { canCaptureEnemy, ELEMENT_INFO, getCaptureThresholdHp, getMonsterDef, getTargetEnemy } from '../game/rules';
+import { getSpeciesPerk } from '../game/speciesPerks';
 import type { RunState } from '../game/types';
 import { CardView } from './CardView';
 import { HpBar } from './HpBar';
 import { Modal } from './Modal';
+import '../styles/species-perks.css';
 
 export interface ScoutModalProps {
   run: RunState;
@@ -32,6 +34,7 @@ export function ScoutModal({ run, onClose }: ScoutModalProps) {
   const destinationLabel = joinsParty ? 'Your party' : 'Your reserve';
   const caughtHp = Math.max(1, Math.round((def.maxHp * 50) / 100));
   const catchCards = def.signatureCards;
+  const perk = getSpeciesPerk(def.id);
 
   return (
     <Modal title={`Scout · ${def.name}`} onClose={onClose} className="modal-panel--scout">
@@ -49,6 +52,13 @@ export function ScoutModal({ run, onClose }: ScoutModalProps) {
               {def.name} <small>{def.title}</small>
             </h3>
             <p className="scout-flavor">{def.flavor}</p>
+            {perk ? (
+              <div className="species-perk species-perk--scout" aria-label={`Signature perk: ${perk.name}. ${perk.description}`}>
+                <span className="species-perk__label">Signature perk</span>
+                <strong>{perk.name}</strong>
+                <span>{perk.description}</span>
+              </div>
+            ) : null}
             <div className="scout-hp">
               <HpBar
                 value={enemy.hp}

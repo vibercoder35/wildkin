@@ -309,7 +309,17 @@ export interface MysteryEventDef {
 /* --------------------------- Run / Map ---------------------------- */
 
 export type LandmarkKind = 'nest' | 'well' | 'shrine';
-export type NodeType = 'wild' | 'elite' | 'rest' | 'shop' | 'event' | 'boss' | 'gatekeeper' | LandmarkKind;
+/** Seeded twist applied to one Summit leg. */
+export type SummitModifierId =
+  | 'ashen_sky'
+  | 'gilded_trail'
+  | 'predator_wind'
+  | 'quiet_hearth'
+  | 'open_sky'
+  | 'moonlit_road';
+/** Summit-only stop type. It never appears on base Spire maps. */
+export type SummitStopType = 'cache';
+export type NodeType = 'wild' | 'elite' | 'rest' | 'shop' | 'event' | 'boss' | 'gatekeeper' | SummitStopType | LandmarkKind;
 export type RunPhase =
   | 'map'
   | 'battle'
@@ -319,6 +329,7 @@ export type RunPhase =
   | 'shop'
   | 'event'
   | 'landmark'
+  | 'summit_stop'
   | 'won'
   | 'lost';
 
@@ -334,6 +345,14 @@ export interface LandmarkVisit {
   wildkinOptions?: string[];
   /** Card id produced by transforming a card at a Card Shrine. */
   rewardCardId?: string;
+  resultText?: string;
+}
+
+/** State of a Summit-only Warden's Cache stop. */
+export interface SummitStopVisit {
+  nodeId: string;
+  resolved: boolean;
+  chosenBoonId?: string;
   resultText?: string;
 }
 
@@ -373,6 +392,12 @@ export interface GameSettings {
   largeText: boolean;
   reducedMotion: boolean;
   volume: number;
+  /** Play the synthesized background score. */
+  musicEnabled: boolean;
+  /** Loudness of the background score, separate from sound effects. */
+  musicVolume: number;
+  /** Use stronger outlines and contrast across screens. */
+  highContrast: boolean;
   /** Show short first-time tips when a new rule appears. */
   tipsEnabled: boolean;
 }
@@ -491,6 +516,8 @@ export interface BattleState {
   foeTurn?: FoeTurnState;
   /** Per-turn bookkeeping for player-side rule hooks (relic discounts, switch cards). */
   turnFlags?: PlayerTurnFlags;
+  /** Perk trigger keys already used this turn (species signature perks). Optional for older saves. */
+  perkTriggers?: string[];
   /** Name of the enemy (or hazard) that ended the battle in defeat. Optional for older saves. */
   defeatedBy?: string;
 }
@@ -555,12 +582,12 @@ export type CombatEvent =
       source: 'attack' | 'burn' | 'self';
       label?: string;
     }
-  | { type: 'block'; target: 'enemy' | 'player'; amount: number }
-  | { type: 'heal'; target: 'enemy' | 'player'; amount: number }
-  | { type: 'status'; target: 'enemy' | 'player'; status: StatusName; amount: number }
-  | { type: 'draw'; count: number }
-  | { type: 'discard'; count: number }
-  | { type: 'energy'; amount: number }
+  | { type: 'block'; target: 'enemy' | 'player'; amount: number; perkName?: string }
+  | { type: 'heal'; target: 'enemy' | 'player'; amount: number; perkName?: string }
+  | { type: 'status'; target: 'enemy' | 'player'; status: StatusName; amount: number; perkName?: string }
+  | { type: 'draw'; count: number; perkName?: string }
+  | { type: 'discard'; count: number; perkName?: string }
+  | { type: 'energy'; amount: number; perkName?: string }
   | { type: 'switch'; toUid: string; toName: string; automatic: boolean }
   | { type: 'faint'; name: string }
   | { type: 'capture'; success: boolean; name: string; speciesId: string }
@@ -673,6 +700,26 @@ export interface EventVisit {
   resultText?: string;
 }
 
+/** Compact state of a short Warden Gauntlet run (three Warden fights in a row). */
+export interface GauntletState {
+  /** 1-based round currently being fought. */
+  round: number;
+  /** Total Warden rounds in this gauntlet (always 3 for now). */
+  totalRounds: number;
+  /** Seeded Warden species order, one per round. */
+  order: string[];
+  /** Timestamp (epoch ms) when the gauntlet started, for the best-time record. */
+  startedAt: number;
+  /** Active play time accumulated between actions; long idle/offline gaps are skipped. */
+  elapsedMs?: number;
+  /** Timestamp of the last settled action, used to add active time. */
+  lastTickAt?: number;
+  /** Wardens defeated so far. */
+  cleared: number;
+  /** HP restored per living party member between the last two rounds, for the battle log. */
+  lastHeal?: number;
+}
+
 export interface RunState {
   version: number;
   id: string;
@@ -714,8 +761,14 @@ export interface RunState {
   /** Cards and relics seen during this run (merged into Field Guide codex). */
   seenCards?: string[];
   seenRelics?: string[];
+  /** Present only for a Warden Gauntlet run. Such runs never enter the Spire map or Summit. */
+  gauntlet?: GauntletState;
   /** Extra Summit climbs started after beating the Warden (0 = base Spire). */
   summitLeg: number;
+  /** Seeded twist active during the current Summit leg. Optional for older saves. */
+  summitModifierId?: SummitModifierId;
+  /** Open Warden's Cache stop on a Summit map, if any. */
+  summitStop?: SummitStopVisit | null;
   /** Chosen option per event id, so later events can react to earlier choices. */
   eventChoices: Record<string, string>;
   /** Active Spire Pact ids accepted during this climb. */
@@ -747,6 +800,8 @@ export interface RunState {
   currentNodeId: string | null;
   phase: RunPhase;
   battle: BattleState | null;
+  /** Last turns of the final battle, kept after leaveReward clears `battle` so won-run recaps keep them. */
+  finalBattleTurns?: RunRecapTurn[];
   reward: RewardState | null;
   shop: ShopStock | null;
   eventVisit: EventVisit | null;
@@ -802,6 +857,40 @@ export interface SeedRecord {
   at: number;
 }
 
+/** One line in a stored final-battle recap timeline. */
+export interface RunRecapTurnEntry {
+  kind: BattleLogKind;
+  text: string;
+  detail?: string;
+}
+
+/** One turn of a stored final-battle recap timeline. */
+export interface RunRecapTurn {
+  turn: number;
+  entries: RunRecapTurnEntry[];
+}
+
+/** One deck card kept in a stored climb recap. */
+export interface RunRecapDeckCard {
+  cardId: string;
+  upgraded: boolean;
+  upgradePath?: UpgradePathId;
+}
+
+/** Compact saved recap for one finished climb, shown from the Climb log. */
+export interface RunRecap {
+  /** Deck cards at the end of the climb, capped. */
+  deck: RunRecapDeckCard[];
+  /** Node types completed on the final climb leg, in order. */
+  route: NodeType[];
+  /** Last few turns of the final battle, oldest first. */
+  finalTurns: RunRecapTurn[];
+  /** Climb report stats when the run tracked them. */
+  stats?: RunStats;
+  /** Active Summit twist when the climb ended on a Summit leg. */
+  summitModifierId?: SummitModifierId;
+}
+
 /** One finished run in the local climb log. */
 export interface RunLogEntry {
   /** Run id. A Summit continuation updates the entry from the base run. */
@@ -815,7 +904,7 @@ export interface RunLogEntry {
   dailyDate?: string;
   /** True when the last climb leg ended in victory. */
   won: boolean;
-  /** Total floors reached (13 = base Warden; higher in the Summit). */
+  /** Total floors reached (13 = base Warden; higher in the Summit). Gauntlet entries store Wardens defeated (0–3). */
   floor: number;
   score: number;
   caught: number;
@@ -825,6 +914,10 @@ export interface RunLogEntry {
   summitLeg: number;
   /** Challenge run id, when this climb used an optional challenge. */
   challengeId?: string | null;
+  /** Opening deck choice for the starter, so Replay can rebuild the same setup. */
+  starterLoadout?: StarterLoadoutId;
+  /** Active help toggles for an Assisted run, so Replay can rebuild the same setup. */
+  assists?: AssistOptions;
   /** True for an unscored Daily practice attempt. */
   dailyPractice?: boolean;
   /** True when this Daily practice replayed a date from the Daily archive. */
@@ -835,6 +928,12 @@ export interface RunLogEntry {
   deckSize?: number;
   /** Wildkin in the active party when the climb ended (for milestones). */
   partySize?: number;
+  /** Compact deck, route, stats and final-battle turns for the recap viewer. Missing in older saves. */
+  recap?: RunRecap;
+  /** True for a Warden Gauntlet entry. */
+  gauntlet?: boolean;
+  /** Elapsed gauntlet time in milliseconds (cleared runs only) for the Climb log and recap. */
+  gauntletTimeMs?: number;
 }
 
 export interface MetaState {
@@ -866,6 +965,14 @@ export interface MetaState {
   runHistory: RunLogEntry[];
   /** Deepest total floor reached after entering the Summit (0 if never entered). */
   bestSummitFloor: number;
+  /** Best Warden Gauntlet score on this device. Omitted until a gauntlet finishes. */
+  gauntletBestScore?: number;
+  /** Fastest fully cleared Warden Gauntlet time in milliseconds. Omitted until a clear. */
+  gauntletBestTimeMs?: number;
+  /** Gauntlet runs finished on this device. */
+  gauntletRuns?: number;
+  /** Gauntlet runs cleared on this device. */
+  gauntletClears?: number;
   /** Comfort and audio preferences. */
   settings: GameSettings;
   /** True after the first-run tutorial is finished or skipped. */
@@ -904,6 +1011,8 @@ export interface StartRunOptions {
   assists?: AssistOptions;
   /** Bond levels snapshot from meta, used for improved signature cards. */
   bondLevels?: Record<string, number>;
+  /** Start a short Warden Gauntlet run instead of a Spire climb. */
+  gauntlet?: boolean;
 }
 
 /** Data version written inside saves and exports. Storage key names stay v1 for compatibility. */

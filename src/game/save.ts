@@ -5,11 +5,21 @@ import { FORGED_RELIC_IDS, RELICS } from '../data/relics';
 import { mixSeed } from './rng';
 import { isValidSeed } from './seed';
 import { getBossSpeciesForSeed, summitMapSeed } from './map';
+import { getSummitBoon } from './summit';
+import { getSummitModifierForLeg, isSummitModifierId } from './summitModifiers';
 import { MAX_BATTLE_LOG } from './battleLog';
 import { DAILY_HISTORY_LIMIT, RUN_HISTORY_LIMIT, SEED_RECORD_LIMIT, dateKeyToMs } from './records';
 import { MILESTONE_IDS } from './milestones';
 import { MAX_BOND_LEVEL, isBondableSpecies } from './progression';
 import { RUN_STAT_MAX, sanitizeRunStats } from './runStats';
+import {
+  RECAP_DETAIL_MAX,
+  RECAP_MAX_DECK,
+  RECAP_MAX_ROUTE,
+  RECAP_MAX_TURN_ENTRIES,
+  RECAP_MAX_TURNS,
+  RECAP_TEXT_MAX,
+} from './runRecap';
 import { REQUEST_IDS, getRequestDef } from './requests';
 import { TIP_IDS } from './tips';
 import { PACT_IDS } from './pacts';
@@ -20,6 +30,10 @@ import type {
   NodeType,
   OathRecord,
   RunLogEntry,
+  RunRecap,
+  RunRecapDeckCard,
+  RunRecapTurn,
+  RunRecapTurnEntry,
   RunState,
   SeedRecord,
   StarterRecord,
@@ -42,8 +56,8 @@ import {
 export const SAVE_EXPORT_FORMAT = 'wildkin-save';
 
 const DEFAULT_STARTERS = ['emberkit', 'tidepaw', 'mossling'];
-const ACTIVE_PHASES = ['map', 'battle', 'victory', 'reward', 'rest', 'shop', 'event', 'landmark'];
-const NODE_TYPES: readonly NodeType[] = ['wild', 'elite', 'rest', 'shop', 'event', 'boss', 'gatekeeper', 'nest', 'well', 'shrine'];
+const ACTIVE_PHASES = ['map', 'battle', 'victory', 'reward', 'rest', 'shop', 'event', 'landmark', 'summit_stop'];
+const NODE_TYPES: readonly NodeType[] = ['wild', 'elite', 'rest', 'shop', 'event', 'boss', 'gatekeeper', 'nest', 'well', 'shrine', 'cache'];
 const LANDMARK_KINDS = ['nest', 'well', 'shrine'] as const;
 const BATTLE_KINDS = ['wild', 'elite', 'boss'] as const;
 const BATTLE_PHASES = ['player', 'enemy', 'won', 'lost'] as const;
@@ -211,6 +225,9 @@ export const DEFAULT_SETTINGS: GameSettings = {
   largeText: false,
   reducedMotion: false,
   volume: 0.75,
+  musicEnabled: true,
+  musicVolume: 0.45,
+  highContrast: false,
   tipsEnabled: true,
 };
 
@@ -218,11 +235,18 @@ export function normalizeSettings(raw: unknown): GameSettings {
   const record = isRecord(raw) ? raw : {};
   const speed = record.battleSpeed;
   const volume = typeof record.volume === 'number' && Number.isFinite(record.volume) ? Math.max(0, Math.min(1, record.volume)) : DEFAULT_SETTINGS.volume;
+  const musicVolume =
+    typeof record.musicVolume === 'number' && Number.isFinite(record.musicVolume)
+      ? Math.max(0, Math.min(1, record.musicVolume))
+      : DEFAULT_SETTINGS.musicVolume;
   return {
     battleSpeed: speed === 'fast' || speed === 'instant' || speed === 'normal' ? speed : DEFAULT_SETTINGS.battleSpeed,
     largeText: Boolean(record.largeText),
     reducedMotion: Boolean(record.reducedMotion),
     volume,
+    musicEnabled: typeof record.musicEnabled === 'boolean' ? record.musicEnabled : DEFAULT_SETTINGS.musicEnabled,
+    musicVolume,
+    highContrast: typeof record.highContrast === 'boolean' ? record.highContrast : DEFAULT_SETTINGS.highContrast,
     tipsEnabled: typeof record.tipsEnabled === 'boolean' ? record.tipsEnabled : DEFAULT_SETTINGS.tipsEnabled,
   };
 }
@@ -268,6 +292,65 @@ function readRecord(raw: unknown): StarterRecord {
   };
 }
 
+function normalizeRunRecapTurns(raw: unknown): RunRecapTurn[] {
+  if (!Array.isArray(raw)) return [];
+  const turns: RunRecapTurn[] = [];
+  let keptEntries = 0;
+  for (const item of raw) {
+    if (turns.length >= RECAP_MAX_TURNS) break;
+    if (!isRecord(item) || !isNonNegInt(item.turn, 1_000_000) || !Array.isArray(item.entries)) continue;
+    const entries: RunRecapTurnEntry[] = [];
+    for (const entry of item.entries) {
+      if (keptEntries >= RECAP_MAX_TURN_ENTRIES) break;
+      if (!isRecord(entry)) continue;
+      if (typeof entry.kind !== 'string' || !isOneOf(entry.kind, BATTLE_LOG_KINDS)) continue;
+      if (typeof entry.text !== 'string') continue;
+      const text = entry.text.trim().slice(0, RECAP_TEXT_MAX);
+      if (!text) continue;
+      const turnEntry: RunRecapTurnEntry = { kind: entry.kind, text };
+      if (typeof entry.detail === 'string') {
+        const detail = entry.detail.trim().slice(0, RECAP_DETAIL_MAX);
+        if (detail) turnEntry.detail = detail;
+      }
+      entries.push(turnEntry);
+      keptEntries += 1;
+    }
+    if (entries.length > 0) turns.push({ turn: item.turn, entries });
+  }
+  return turns;
+}
+
+/** Clean a stored climb recap. Returns undefined when damaged, so the log entry still loads. */
+function normalizeRunRecap(raw: unknown): RunRecap | undefined {
+  if (!isRecord(raw) || !Array.isArray(raw.deck)) return undefined;
+  const deck: RunRecapDeckCard[] = [];
+  for (const item of raw.deck) {
+    if (deck.length >= RECAP_MAX_DECK) break;
+    if (!isRecord(item) || !isCardId(item.cardId) || typeof item.upgraded !== 'boolean') continue;
+    const card: RunRecapDeckCard = { cardId: item.cardId, upgraded: item.upgraded };
+    if (item.upgraded && item.upgradePath === 'b') card.upgradePath = 'b';
+    deck.push(card);
+  }
+  if (deck.length === 0) return undefined;
+  const route: NodeType[] = [];
+  if (Array.isArray(raw.route)) {
+    for (const item of raw.route) {
+      if (route.length >= RECAP_MAX_ROUTE) break;
+      if (isOneOf(item, NODE_TYPES)) route.push(item);
+    }
+  }
+  const finalTurns = normalizeRunRecapTurns(raw.finalTurns);
+  const stats = sanitizeRunStats(raw.stats);
+  const summitModifierId = isSummitModifierId(raw.summitModifierId) ? raw.summitModifierId : undefined;
+  return {
+    deck,
+    route,
+    finalTurns,
+    ...(stats ? { stats } : {}),
+    ...(summitModifierId ? { summitModifierId } : {}),
+  };
+}
+
 function normalizeRunLogEntry(raw: unknown): RunLogEntry | null {
   if (!isRecord(raw)) return null;
   if (!isNonEmptyString(raw.id) || !isFiniteNumber(raw.finishedAt) || raw.finishedAt < 0) return null;
@@ -302,11 +385,28 @@ function normalizeRunLogEntry(raw: unknown): RunLogEntry | null {
   if (raw.challengeId === null || isNonEmptyString(raw.challengeId)) {
     entry.challengeId = raw.challengeId as string | null;
   }
+  if (raw.starterLoadout === 'classic' || raw.starterLoadout === 'alternate') {
+    entry.starterLoadout = raw.starterLoadout;
+  }
+  if (
+    isRecord(raw.assists) &&
+    typeof raw.assists.extraHp === 'boolean' &&
+    typeof raw.assists.softerEnemies === 'boolean'
+  ) {
+    entry.assists = { extraHp: raw.assists.extraHp, softerEnemies: raw.assists.softerEnemies };
+  }
   if (raw.dailyPractice === true) entry.dailyPractice = true;
   if (raw.dailyArchive === true) entry.dailyArchive = true;
   if (raw.assisted === true) entry.assisted = true;
   if (isNonNegInt(raw.deckSize)) entry.deckSize = raw.deckSize;
   if (isNonNegInt(raw.partySize)) entry.partySize = raw.partySize;
+  const recap = normalizeRunRecap(raw.recap);
+  if (recap) entry.recap = recap;
+  if (raw.gauntlet === true) {
+    if (raw.floor > 3) return null;
+    entry.gauntlet = true;
+    if (isNonNegInt(raw.gauntletTimeMs)) entry.gauntletTimeMs = raw.gauntletTimeMs;
+  }
   return entry;
 }
 
@@ -451,6 +551,10 @@ export function normalizeMeta(value: unknown): MetaState {
     typeof value.equippedMilestone === 'string' && milestones[value.equippedMilestone] !== undefined
       ? value.equippedMilestone
       : undefined;
+  const gauntletBestScore = isNonNegInt(value.gauntletBestScore) ? value.gauntletBestScore : undefined;
+  const gauntletBestTimeMs = isNonNegInt(value.gauntletBestTimeMs) ? value.gauntletBestTimeMs : undefined;
+  const gauntletRuns = isNonNegInt(value.gauntletRuns) ? value.gauntletRuns : undefined;
+  const gauntletClears = isNonNegInt(value.gauntletClears) ? value.gauntletClears : undefined;
 
   return {
     unlockedStarters,
@@ -471,6 +575,10 @@ export function normalizeMeta(value: unknown): MetaState {
     seedRecords,
     runHistory,
     bestSummitFloor: nonNegativeInt(value.bestSummitFloor, base.bestSummitFloor),
+    ...(gauntletBestScore !== undefined ? { gauntletBestScore } : {}),
+    ...(gauntletBestTimeMs !== undefined ? { gauntletBestTimeMs } : {}),
+    ...(gauntletRuns !== undefined ? { gauntletRuns } : {}),
+    ...(gauntletClears !== undefined ? { gauntletClears } : {}),
     settings: normalizeSettings(value.settings),
     tutorialDone: Boolean(value.tutorialDone),
     seenTips,
@@ -675,6 +783,15 @@ function isBattle(value: unknown, partyUids: Set<string>, map: ValidMap): boolea
       return false;
     }
   }
+  if (value.perkTriggers !== undefined) {
+    if (
+      !Array.isArray(value.perkTriggers) ||
+      value.perkTriggers.length > 40 ||
+      !value.perkTriggers.every((key) => typeof key === 'string' && key.length <= 80)
+    ) {
+      return false;
+    }
+  }
   if (value.defeatedBy !== undefined) {
     if (typeof value.defeatedBy !== 'string' || value.defeatedBy.length === 0 || value.defeatedBy.length > 80) {
       return false;
@@ -821,6 +938,22 @@ function isLandmarkVisit(value: unknown, map?: ValidMap, deckUids?: Set<string>)
   return true;
 }
 
+function isSummitStopVisit(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  if (!isNonEmptyString(value.nodeId)) return false;
+  if (typeof value.resolved !== 'boolean') return false;
+  if (value.chosenBoonId !== undefined && (typeof value.chosenBoonId !== 'string' || !getSummitBoon(value.chosenBoonId))) {
+    return false;
+  }
+  if (value.resultText !== undefined && typeof value.resultText !== 'string') return false;
+  if (value.resolved) {
+    if (!isNonEmptyString(value.chosenBoonId) || !isNonEmptyString(value.resultText)) return false;
+  } else if (value.chosenBoonId !== undefined || value.resultText !== undefined) {
+    return false;
+  }
+  return true;
+}
+
 function isEventVisit(value: unknown): boolean {
   if (!isRecord(value) || !isEventId(value.eventId) || typeof value.resolved !== 'boolean') return false;
   if (value.chosenOptionId !== undefined && typeof value.chosenOptionId !== 'string') return false;
@@ -861,6 +994,25 @@ function validateRun(run: Record<string, unknown>): boolean {
   if (run.dailyPractice !== undefined && typeof run.dailyPractice !== 'boolean') return false;
   if (run.dailyArchive !== undefined && typeof run.dailyArchive !== 'boolean') return false;
   if (run.starterLoadout !== undefined && run.starterLoadout !== 'classic' && run.starterLoadout !== 'alternate') return false;
+  if (run.gauntlet !== undefined) {
+    const g = run.gauntlet;
+    if (!isRecord(g)) return false;
+    if (!isNonNegInt(g.round, 3) || g.round < 1) return false;
+    if (g.totalRounds !== 3) return false;
+    if (!Array.isArray(g.order) || g.order.length !== 3 || new Set(g.order).size !== 3) return false;
+    if (!g.order.every((id) => typeof id === 'string' && BOSS_IDS.includes(id))) return false;
+    if (!isFiniteNumber(g.startedAt) || g.startedAt < 0) return false;
+    if (g.elapsedMs !== undefined && (!isFiniteNumber(g.elapsedMs) || g.elapsedMs < 0 || g.elapsedMs > 24 * 60 * 60 * 1000)) return false;
+    if (g.lastTickAt !== undefined && (!isFiniteNumber(g.lastTickAt) || g.lastTickAt < 0)) return false;
+    if (!isNonNegInt(g.cleared, 3)) return false;
+    if (g.lastHeal !== undefined && !isNonNegInt(g.lastHeal)) return false;
+    if (run.oath !== 0 || run.isDaily || run.summitLeg !== 0) return false;
+    if (run.challengeId !== null && run.challengeId !== undefined) return false;
+    if (Array.isArray(run.pacts) && run.pacts.length > 0) return false;
+    if (!['battle', 'victory', 'reward', 'won', 'lost'].includes(run.phase as string)) return false;
+    if (run.currentNodeId !== null) return false;
+    if (Array.isArray(run.path) && run.path.length > 0) return false;
+  }
   if (run.assists !== undefined) {
     if (!isRecord(run.assists) || typeof run.assists.extraHp !== 'boolean' || typeof run.assists.softerEnemies !== 'boolean') {
       return false;
@@ -885,6 +1037,8 @@ function validateRun(run: Record<string, unknown>): boolean {
   }
   if (run.pendingSummitBoon !== undefined && typeof run.pendingSummitBoon !== 'boolean') return false;
   if (run.summitBoons !== undefined && (!Array.isArray(run.summitBoons) || !run.summitBoons.every((id) => typeof id === 'string' && id.length <= 40))) return false;
+  if (run.summitModifierId !== undefined && !isSummitModifierId(run.summitModifierId)) return false;
+  if (run.summitStop !== undefined && run.summitStop !== null && !isSummitStopVisit(run.summitStop)) return false;
   if (run.bondLevels !== undefined) {
     if (!isRecord(run.bondLevels)) return false;
     for (const [id, level] of Object.entries(run.bondLevels)) {
@@ -950,6 +1104,13 @@ function validateRun(run: Record<string, unknown>): boolean {
   if (run.phase === 'landmark') {
     if (!isRecord(run.landmarkVisit) || run.currentNodeId !== run.landmarkVisit.nodeId) return false;
   } else if (run.landmarkVisit !== null) {
+    return false;
+  }
+  if (run.phase === 'summit_stop') {
+    if (!isRecord(run.summitStop) || run.currentNodeId !== run.summitStop.nodeId) return false;
+    const stopNode = map.nodes[run.summitStop.nodeId as string];
+    if (!stopNode || stopNode.type !== 'cache') return false;
+  } else if (run.summitStop !== null && run.summitStop !== undefined) {
     return false;
   }
   const offer = isRecord(run.reward) && isRecord(run.reward.pactOffer) ? run.reward.pactOffer : null;
@@ -1087,6 +1248,30 @@ export function migrateRun(value: unknown): RunState | null {
   if (run.forgedRelics === undefined) run.forgedRelics = [];
   if (run.forgeUsed === undefined) run.forgeUsed = false;
   if (run.landmarkVisit === undefined) run.landmarkVisit = null;
+  if (run.summitStop === undefined) run.summitStop = null;
+  if (run.finalBattleTurns !== undefined) {
+    const turns = normalizeRunRecapTurns(run.finalBattleTurns);
+    if (turns.length > 0) run.finalBattleTurns = turns;
+    else delete run.finalBattleTurns;
+  }
+  if (isRecord(run.gauntlet)) {
+    const g = run.gauntlet;
+    if (g.elapsedMs !== undefined && (!isFiniteNumber(g.elapsedMs) || g.elapsedMs < 0 || g.elapsedMs > 24 * 60 * 60 * 1000)) {
+      delete g.elapsedMs;
+    }
+    if (g.lastTickAt !== undefined && (!isFiniteNumber(g.lastTickAt) || g.lastTickAt < 0)) {
+      delete g.lastTickAt;
+    }
+  }
+  if (run.summitModifierId !== undefined && !isSummitModifierId(run.summitModifierId)) {
+    delete run.summitModifierId;
+  }
+  if (run.summitModifierId === undefined) {
+    const seed = typeof run.seed === 'number' && Number.isFinite(run.seed) ? run.seed : 0;
+    const leg = typeof run.summitLeg === 'number' && Number.isFinite(run.summitLeg) ? run.summitLeg : 0;
+    const modifier = leg > 0 ? getSummitModifierForLeg(seed, leg) : null;
+    if (modifier) run.summitModifierId = modifier.id;
+  }
 
   // Maps record which Grove Warden waits at the crown. Older maps pick one from the seed that built them.
   if (isRecord(run.map) && run.map.bossSpeciesId === undefined) {
@@ -1124,6 +1309,15 @@ export function migrateRun(value: unknown): RunState | null {
     if (Array.isArray(battle.enemies)) {
       if (typeof battle.targetIndex !== 'number' || !Number.isFinite(battle.targetIndex)) battle.targetIndex = 0;
       if (battle.turnFlags === undefined) battle.turnFlags = { cardsPlayed: 0, skillsPlayed: 0, switched: false };
+      // Perk trigger bookkeeping is optional. Old saves stay without it; damaged lists are dropped.
+      if (
+        battle.perkTriggers !== undefined &&
+        (!Array.isArray(battle.perkTriggers) ||
+          battle.perkTriggers.length > 40 ||
+          !battle.perkTriggers.every((key) => typeof key === 'string' && key.length <= 80))
+      ) {
+        delete battle.perkTriggers;
+      }
     }
   }
 

@@ -11,6 +11,7 @@ import './styles/field-guide.css';
 import './styles/backup.css';
 import './styles/run-extras.css';
 import './styles/art-upgrade.css';
+import './styles/accessibility.css';
 import App from './App';
 import { registerServiceWorker } from './pwa';
 

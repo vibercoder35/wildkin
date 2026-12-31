@@ -1334,10 +1334,19 @@
   }
 }
 
+@media (max-width: 480px) {
+  .map-legend {
+    gap: 5px;
+    font-size: 0.56rem;
+    letter-spacing: -0.01em;
+  }
+}
+
 @media (max-width: 360px) {
   .map-legend {
-    gap: 6px;
-    font-size: 0.59rem;
+    gap: 4px;
+    font-size: 0.53rem;
+    letter-spacing: -0.01em;
   }
   .map-node {
     width: max(42px, 13.4%);

@@ -5,6 +5,7 @@ import {
 } from '../data/cards';
 import { EVENTS } from '../data/events';
 import {
+  BOSS_IDS,
   ELITE_IDS,
   MONSTERS,
   STARTER_IDS,
@@ -21,11 +22,24 @@ import {
   type ActionResult,
 } from './combat';
 import {
+  BOSS_NODE_ID,
   generateMap,
+  generateSummitMap,
   getAvailableNodes,
   getMapBossSpecies,
   summitMapSeed,
 } from './map';
+import { appendBattleLog } from './battleLog';
+import {
+  GAUNTLET_BETWEEN_HEAL_PERCENT,
+  GAUNTLET_ROUNDS,
+  computeGauntletScore,
+  getGauntletCleared,
+  getGauntletCompanions,
+  getGauntletOrder,
+  getGauntletRoundHpMult,
+  getGauntletTimeMs,
+} from './gauntlet';
 import {
   mixSeed,
   nextRandom,
@@ -57,7 +71,14 @@ import {
   dailyShopDiscount,
   getDailySetup,
 } from './daily';
-import { getEnemyVariant, getSummitBoon, getSummitBoonChoices } from './summit';
+import {
+  getEnemyVariant,
+  getSummitBoon,
+  getSummitBoonChoices,
+  getSummitCacheBoonChoices,
+  type SummitBoonDef,
+} from './summit';
+import { getRunSummitModifier, getSummitModifierForLeg } from './summitModifiers';
 import { isSignatureCardBondUpgraded } from './progression';
 import { getUpgradeVariants } from './cardUpgrades';
 import { isStoryContinuation } from './stories';
@@ -106,6 +127,7 @@ import {
   relicAmount,
 } from './rules';
 import { RUN_HISTORY_LIMIT, SEED_RECORD_LIMIT } from './records';
+import { buildFinalTurns, buildRunRecap } from './runRecap';
 import type {
   CardDef,
   CardInstance,
@@ -176,14 +198,22 @@ function buildRunEnemy(
   trainerName?: string,
   hpMult?: number,
 ) {
+  const modifier = getRunSummitModifier(run);
+  let modifierHpMult = 1;
+  if (modifier) {
+    modifierHpMult *= modifier.enemyHpMult ?? 1;
+    if (kind === 'elite' || kind === 'boss') modifierHpMult *= modifier.eliteHpMult ?? 1;
+    if (kind === 'boss') modifierHpMult *= modifier.wardenHpMult ?? 1;
+  }
   const enemy = buildEnemy(kind, floorRow, speciesId, trainerName, run.oath, {
     challengeId: run.challengeId,
     dailyEnemyHpMultiplier: dailyEnemyHpMultiplier(run) * pactEnemyHpMultiplier(run),
     variant: getEnemyVariant(run, speciesId, kind),
     assistDamageMult: assistEnemyDamageMultiplier(run.assists),
-    hpMult,
+    hpMult: (hpMult ?? 1) * modifierHpMult,
   });
-  enemy.strength += pactEnemyStartStrength(run);
+  enemy.strength += pactEnemyStartStrength(run) + (modifier?.enemyStartStrength ?? 0);
+  enemy.burn += modifier?.enemyStartBurn ?? 0;
   if (kind === 'boss') {
     const extraTrait = oathExtraWardenTrait(run.oath ?? 0, run.seed, speciesId);
     if (extraTrait) enemy.extraTraitSpeciesId = extraTrait;
@@ -200,29 +230,58 @@ function addMonster(run: RunState, speciesId: string, hpRatio = 1): MonsterInsta
   return inst;
 }
 
+/** Enter one Warden fight of a gauntlet run on the reused boss map node. */
+function startGauntletRound(run: RunState, round: number): void {
+  const state = run.gauntlet;
+  if (!state) return;
+  const safeRound = Math.max(1, Math.min(state.totalRounds, Math.floor(round)));
+  const warden = state.order[safeRound - 1] ?? BOSS_IDS[0] ?? 'gloomstag';
+  run.gauntlet = { ...state, round: safeRound };
+  markSeenSpecies(run, warden);
+  const enemy = buildRunEnemy(run, 'boss', ACT_ROWS, warden, undefined, getGauntletRoundHpMult(safeRound));
+  run.currentNodeId = null;
+  run.reward = null;
+  run.battle = createBattle(run, [enemy], BOSS_NODE_ID);
+  run.phase = 'battle';
+  appendBattleLog(run.battle, {
+    turn: 1,
+    kind: 'system',
+    text: `Warden Gauntlet — Round ${safeRound} of ${state.totalRounds}: ${getMonsterDef(warden).name}.`,
+  });
+  if (state.lastHeal && state.lastHeal > 0) {
+    appendBattleLog(run.battle, {
+      turn: 1,
+      kind: 'heal',
+      text: `Gauntlet rest — the party healed up to ${state.lastHeal} HP before Round ${safeRound}.`,
+    });
+  }
+}
+
 /* ----------------------------- New run ---------------------------- */
 
 export function createRun(starterId: string, options: StartRunOptions = {}): RunState {
-  const isDaily = Boolean(options.isDaily);
+  const isGauntlet = Boolean(options.gauntlet);
+  const isDaily = !isGauntlet && Boolean(options.isDaily);
   const dailyDate = isDaily ? options.dailyDate ?? getUtcDateKey() : undefined;
   const dailySetup = dailyDate ? getDailySetup(dailyDate) : null;
-  const challengeId = clampChallengeId(options.challengeId);
+  const challengeId = isGauntlet ? null : clampChallengeId(options.challengeId);
   let safeStarter = STARTER_IDS.includes(starterId) ? starterId : 'emberkit';
   const seed = isValidSeed(options.seed) ? options.seed : dailySetup?.seed ?? randomSeed();
-  if (challengeId === 'random_starter') safeStarter = pickChallengeStarter(seed);
-  const oath = clampOath(options.oath ?? dailySetup?.oath ?? 0);
+  if (!isGauntlet && challengeId === 'random_starter') safeStarter = pickChallengeStarter(seed);
+  const oath = isGauntlet ? 0 : clampOath(options.oath ?? dailySetup?.oath ?? 0);
   const map = generateMap(seed);
   const starterLoadout = resolveStarterLoadout({
     starterId: safeStarter,
     requested: options.loadout,
     bondLevel: options.bondLevels?.[safeStarter] ?? 0,
-    forcedClassic: isDaily || challengeId === 'random_starter',
+    forcedClassic: isDaily || (!isGauntlet && challengeId === 'random_starter'),
   });
-  const assists = isDaily ? normalizeAssists(undefined) : normalizeAssists(options.assists);
+  const assists = isDaily || isGauntlet ? normalizeAssists(undefined) : normalizeAssists(options.assists);
+  const startedAt = Date.now();
 
   const run: RunState = {
     version: SAVE_VERSION,
-    id: `run-${Date.now().toString(36)}-${seed.toString(36)}-${oath}`,
+    id: `run-${startedAt.toString(36)}-${seed.toString(36)}-${oath}${isGauntlet ? '-g' : ''}`,
     seed,
     oath,
     isDaily,
@@ -237,8 +296,22 @@ export function createRun(starterId: string, options: StartRunOptions = {}): Run
     recentBondGains: {},
     bondLevelUps: [],
     bondLevels: { ...(options.bondLevels ?? {}) },
+    ...(isGauntlet
+      ? {
+          gauntlet: {
+            round: 1,
+            totalRounds: GAUNTLET_ROUNDS,
+            order: getGauntletOrder(seed),
+            startedAt,
+            elapsedMs: 0,
+            lastTickAt: startedAt,
+            cleared: 0,
+          },
+        }
+      : {}),
     summitLeg: 0,
     summitBoons: [],
+    summitStop: null,
     pendingSummitBoon: false,
     eventChoices: {},
     pacts: [],
@@ -269,7 +342,7 @@ export function createRun(starterId: string, options: StartRunOptions = {}): Run
     totalCaught: 0,
     battlesWon: 0,
     goldEarned: 0,
-    startedAt: Date.now(),
+    startedAt,
     resultRecorded: false,
     nextUid: 1,
   };
@@ -284,6 +357,20 @@ export function createRun(starterId: string, options: StartRunOptions = {}): Run
       }
     }
   }
+  if (isGauntlet) {
+    for (const speciesId of getGauntletCompanions(seed)) {
+      const def = MONSTERS[speciesId];
+      if (!def) continue;
+      run.party.push(addMonster(run, speciesId, 1));
+      markSeenSpecies(run, speciesId);
+      for (const cardId of def.signatureCards) {
+        if (CARDS[cardId]) addCardToDeck(run, cardId, isSignatureCardBondUpgraded(run, cardId));
+      }
+    }
+    startGauntletRound(run, 1);
+    return run;
+  }
+
   const startPactId = oathStartPactId(seed, oath);
   if (startPactId) run.pacts = [startPactId];
   ensureActiveRequest(run);
@@ -324,6 +411,7 @@ function createShopStock(run: RunState, nodeId: string): ShopStock {
 
 /** Enter an available map node. Invalid choices return the run unchanged. */
 export function selectNode(run: RunState, nodeId: string): ActionResult {
+  if (run.gauntlet) return { run, events: [] };
   if (run.phase !== 'map') return { run, events: [] };
   const available = getAvailableNodes(run);
   if (!available.some((n) => n.id === nodeId)) return { run, events: [] };
@@ -405,6 +493,11 @@ export function selectNode(run: RunState, nodeId: string): ActionResult {
     case 'shrine': {
       next.landmarkVisit = createLandmarkVisit(next, nodeId, node.type);
       next.phase = 'landmark';
+      break;
+    }
+    case 'cache': {
+      next.summitStop = { nodeId, resolved: false };
+      next.phase = 'summit_stop';
       break;
     }
   }
@@ -492,9 +585,19 @@ function grantBattleRewards(run: RunState, events: CombatEvent[]): void {
   const b = run.battle;
   if (!b) return;
   const node = run.map.nodes[b.nodeId];
-  const nodeType: NodeType = node?.type ?? (b.kind === 'wild' ? 'wild' : b.kind === 'elite' ? 'elite' : 'boss');
   const kind = b.kind;
   const row = b.floorRow;
+  const isGauntlet = Boolean(run.gauntlet);
+  let nodeType: NodeType = node?.type ?? (b.kind === 'wild' ? 'wild' : b.kind === 'elite' ? 'elite' : 'boss');
+  let gauntletFinalRound = false;
+  if (isGauntlet && run.gauntlet) {
+    // A Warden win counts toward the gauntlet immediately, before the reward screen opens.
+    const cleared = Math.max(run.gauntlet.cleared, run.gauntlet.round);
+    run.gauntlet = { ...run.gauntlet, cleared };
+    gauntletFinalRound = cleared >= run.gauntlet.totalRounds;
+    // Intermediate round rewards use the normal reward look; the final round keeps the Warden result look.
+    nodeType = gauntletFinalRound ? 'boss' : 'wild';
+  }
 
   /* ---- Gold ---- */
   let baseGold: number;
@@ -502,12 +605,14 @@ function grantBattleRewards(run: RunState, events: CombatEvent[]): void {
   else if (kind === 'elite') baseGold = 34 + row * 3 + randomRange(run, 0, 8);
   else baseGold = 60;
   const goldBonus = relicAmount(run, 'goldBonusPercent');
+  const summitModifier = getRunSummitModifier(run);
   const gold = Math.round(
     baseGold *
       (1 + goldBonus / 100) *
       oathGoldMultiplier(run.oath ?? 0) *
       dailyGoldMultiplier(run) *
-      pactBattleGoldMultiplier(run),
+      pactBattleGoldMultiplier(run) *
+      (summitModifier?.goldMult ?? 1),
   );
   run.gold += gold;
   run.goldEarned += gold;
@@ -542,7 +647,10 @@ function grantBattleRewards(run: RunState, events: CombatEvent[]): void {
   /* ---- Card choices ---- */
   const cardChoiceCount = Math.max(
     1,
-    oathRewardCardChoices(run.oath ?? 0) + relicAmount(run, 'extraCardChoice') + dailyExtraCardChoice(run),
+    oathRewardCardChoices(run.oath ?? 0) +
+      relicAmount(run, 'extraCardChoice') +
+      dailyExtraCardChoice(run) +
+      (getRunSummitModifier(run)?.extraCardChoice ?? 0),
   );
   const cardChoices = rollRewardCardChoices(run, kind, cardChoiceCount, caught?.speciesId);
 
@@ -627,6 +735,7 @@ function canDeliverPactReward(run: RunState, def: SpirePactDef): boolean {
 
 /** Offer pacts after battle 2, then every third battle while fewer than MAX_PACTS are active. */
 function rollPactOffer(run: RunState): PactOffer | undefined {
+  if (run.gauntlet) return undefined;
   if (run.battlesWon < 2 || (run.battlesWon - 2) % 3 !== 0) return undefined;
   const active = run.pacts ?? [];
   if (active.length >= MAX_PACTS) return undefined;
@@ -806,9 +915,38 @@ export function leaveReward(run: RunState): ActionResult {
   const next = structuredClone(run);
   const { nodeId } = next.reward!;
   const node = next.map.nodes[nodeId];
+  // Keep the final battle's last turns before clearing the battle for the result screen.
+  const finalTurns = buildFinalTurns(next.battle?.log);
   next.reward = null;
   next.battle = null;
+  if (finalTurns.length > 0) next.finalBattleTurns = finalTurns;
+  else delete next.finalBattleTurns;
   if (next.requests) next.requests.lastResult = null;
+
+  if (next.gauntlet) {
+    const g = next.gauntlet;
+    const cleared = Math.max(g.cleared, g.round);
+    if (cleared >= g.totalRounds) {
+      next.gauntlet = { ...g, cleared };
+      next.currentNodeId = null;
+      next.phase = 'won';
+      next.endedAt = Date.now();
+      next.pendingSummitBoon = false;
+    } else {
+      let maxHealed = 0;
+      for (const m of next.party) {
+        if (m.hp <= 0) continue;
+        const heal = Math.max(1, Math.round(m.maxHp * GAUNTLET_BETWEEN_HEAL_PERCENT));
+        const before = m.hp;
+        m.hp = Math.min(m.maxHp, m.hp + heal);
+        maxHealed = Math.max(maxHealed, m.hp - before);
+      }
+      const nextRound = Math.min(g.totalRounds, g.round + 1);
+      next.gauntlet = { ...g, cleared, round: nextRound, lastHeal: maxHealed };
+      startGauntletRound(next, nextRound);
+    }
+    return { run: next, events: [] };
+  }
 
   if (node?.type === 'boss') {
     next.path.push(nodeId);
@@ -826,7 +964,7 @@ export function leaveReward(run: RunState): ActionResult {
 /* ------------------------------ Rest ------------------------------ */
 
 export function getRestHealPercent(run: RunState): number {
-  return Math.max(
+  const base = Math.max(
     0.05,
     Math.min(
       1,
@@ -836,6 +974,7 @@ export function getRestHealPercent(run: RunState): number {
         pactRestHealPenalty(run),
     ),
   );
+  return Math.max(0.05, Math.min(1, base * (getRunSummitModifier(run)?.restHealMult ?? 1)));
 }
 
 export function restHeal(run: RunState): ActionResult {
@@ -875,7 +1014,10 @@ const CARD_BASE_PRICES: Record<Rarity, number> = {
 
 export function getShopPrice(run: RunState, basePrice: number): number {
   const discount = relicAmount(run, 'shopDiscountPercent') + dailyShopDiscount(run) * 100;
-  return Math.max(1, Math.round(basePrice * (1 - discount / 100) * pactShopPriceMultiplier(run)));
+  return Math.max(
+    1,
+    Math.round(basePrice * (1 - discount / 100) * pactShopPriceMultiplier(run) * (getRunSummitModifier(run)?.shopPriceMult ?? 1)),
+  );
 }
 
 export function getShopRelicPrice(run: RunState, relicId: string): number {
@@ -1215,6 +1357,7 @@ function completeNodeInternal(next: RunState): void {
   next.shop = null;
   next.eventVisit = null;
   next.landmarkVisit = null;
+  next.summitStop = null;
 }
 
 /* --------------------------- Relic pickup ------------------------- */
@@ -1244,11 +1387,13 @@ export function getSummitLeg(run: RunState): number {
 
 /** Total fully cleared floors across the base Spire and any Summit legs. */
 export function getClearedFloors(run: RunState): number {
+  if (run.gauntlet) return getGauntletCleared(run);
   return getSummitLeg(run) * (ACT_ROWS + 1) + run.path.length;
 }
 
-/** Warden defeats counted for the score bonus: base Spire plus each cleared Summit leg. */
+/** Warden defeats counted for the score bonus. In a gauntlet, the Wardens cleared. */
 export function getWardenDefeats(run: RunState): number {
+  if (run.gauntlet) return getGauntletCleared(run);
   return getSummitLeg(run) + (run.phase === 'won' ? 1 : 0);
 }
 
@@ -1258,6 +1403,7 @@ export function getWardenDefeats(run: RunState): number {
  * Summit floors continue past 13: 14 is the first floor of the first Summit leg.
  */
 export function getResultFloor(run: RunState): number {
+  if (run.gauntlet) return getGauntletCleared(run);
   const leg = getSummitLeg(run);
   const climbFloors = ACT_ROWS + 1;
   if (run.phase === 'won') return leg * climbFloors + run.path.length;
@@ -1266,6 +1412,7 @@ export function getResultFloor(run: RunState): number {
 }
 
 export function computeRunScore(run: RunState): number {
+  if (run.gauntlet) return computeGauntletScore(run);
   const floors = getClearedFloors(run);
   const winBonus = 300 * getWardenDefeats(run);
   const base = floors * 30 + run.battlesWon * 10 + run.totalCaught * 25 + run.relics.length * 15 + winBonus + Math.floor(run.gold / 2);
@@ -1311,6 +1458,56 @@ export function finalizeRun(run: RunState, meta: MetaState): FinalizeResult {
   let nextMeta = structuredClone(meta);
   const leg = getSummitLeg(nextRun);
   const isSummit = leg > 0;
+  const isGauntlet = Boolean(nextRun.gauntlet);
+  if (!Array.isArray(nextMeta.runHistory)) nextMeta.runHistory = [];
+
+  /* ---- Warden Gauntlet: separate local bests, never normal Spire records/unlocks/milestones ---- */
+  if (isGauntlet && nextRun.gauntlet) {
+    const finishedAt = nextRun.endedAt ?? Date.now();
+    const wonGauntlet = nextRun.phase === 'won';
+    const cleared = getGauntletCleared(nextRun);
+    nextRun.gauntlet = { ...nextRun.gauntlet, cleared };
+    nextRun.endedAt = finishedAt;
+    nextRun.resultRecorded = true;
+    const score = computeGauntletScore(nextRun);
+    nextRun.score = score;
+    const elapsed = getGauntletTimeMs(nextRun);
+    const gauntletEntry: RunLogEntry = {
+      id: nextRun.id,
+      finishedAt,
+      starterId: nextRun.starterId,
+      seed: nextRun.seed,
+      oath: 0,
+      isDaily: false,
+      won: wonGauntlet,
+      floor: cleared,
+      score,
+      caught: nextRun.totalCaught,
+      relics: [...nextRun.relics],
+      party: Array.from(new Set(nextRun.party.map((member) => member.speciesId))),
+      summitLeg: 0,
+      starterLoadout: nextRun.starterLoadout ?? 'classic',
+      deckSize: nextRun.deck.length,
+      partySize: nextRun.party.length,
+      gauntlet: true,
+      ...(wonGauntlet ? { gauntletTimeMs: elapsed } : {}),
+      recap: buildRunRecap(nextRun),
+    };
+    nextMeta.gauntletRuns = (nextMeta.gauntletRuns ?? 0) + 1;
+    nextMeta.gauntletBestScore = Math.max(nextMeta.gauntletBestScore ?? 0, score);
+    if (wonGauntlet) {
+      nextMeta.gauntletClears = (nextMeta.gauntletClears ?? 0) + 1;
+      nextMeta.gauntletBestTimeMs =
+        nextMeta.gauntletBestTimeMs === undefined
+          ? elapsed
+          : Math.min(nextMeta.gauntletBestTimeMs, elapsed);
+    }
+    upsertRunHistory(nextMeta, gauntletEntry);
+    nextRun.unlocks = [];
+    nextRun.newMilestones = [];
+    delete nextRun.newOath;
+    return { run: nextRun, meta: nextMeta, newlyUnlocked: [] };
+  }
 
   if (!nextMeta.oathRecords) nextMeta.oathRecords = {};
   if (!nextMeta.seedRecords) nextMeta.seedRecords = {};
@@ -1326,6 +1523,7 @@ export function finalizeRun(run: RunState, meta: MetaState): FinalizeResult {
   if (nextRun.endedAt === undefined) nextRun.endedAt = finishedAt;
 
   const oathRank = clampOath(nextRun.oath ?? 0);
+  const assisted = isAssistedRun(nextRun);
   const historyBase: RunLogEntry = {
     id: nextRun.id,
     finishedAt,
@@ -1342,10 +1540,12 @@ export function finalizeRun(run: RunState, meta: MetaState): FinalizeResult {
     party: Array.from(new Set(nextRun.party.map((member) => member.speciesId))),
     summitLeg: leg,
     ...(nextRun.challengeId ? { challengeId: nextRun.challengeId } : {}),
+    starterLoadout: nextRun.starterLoadout ?? 'classic',
+    ...(assisted && nextRun.assists ? { assists: normalizeAssists(nextRun.assists) } : {}),
     deckSize: nextRun.deck.length,
     partySize: nextRun.party.length,
+    recap: buildRunRecap(nextRun),
   };
-  const assisted = isAssistedRun(nextRun);
 
   /* ---- Daily practice and Assisted runs: keep the run log, never touch scored records ---- */
   if (isUnscoredRun(nextRun)) {
@@ -1501,22 +1701,28 @@ export function finalizeRun(run: RunState, meta: MetaState): FinalizeResult {
  * harder map. The run id stays the same, so the climb log entry is updated when the Summit ends.
  */
 export function continueSummit(run: RunState): ActionResult {
+  if (run.gauntlet) return { run, events: [] };
   if (run.phase !== 'won' || run.pendingSummitBoon) return { run, events: [] };
   const leg = getSummitLeg(run) + 1;
   if (leg > MAX_SUMMIT_LEG) return { run, events: [] };
   const next = structuredClone(run);
   next.summitLeg = leg;
+  const modifier = getSummitModifierForLeg(next.seed, leg);
+  if (modifier) next.summitModifierId = modifier.id;
+  else delete next.summitModifierId;
   next.summitBankedCaught = run.totalCaught;
   next.pendingSummitBoon = false;
-  next.map = generateMap(summitMapSeed(next.seed, leg));
+  next.map = generateSummitMap(summitMapSeed(next.seed, leg));
   next.path = [];
   next.currentNodeId = null;
   next.phase = 'map';
   next.battle = null;
+  delete next.finalBattleTurns;
   next.reward = null;
   next.shop = null;
   next.eventVisit = null;
   next.landmarkVisit = null;
+  next.summitStop = null;
   next.shops = {};
   next.endedAt = undefined;
   next.score = undefined;
@@ -1532,18 +1738,8 @@ export function continueSummit(run: RunState): ActionResult {
   return { run: next, events: [] };
 }
 
-/**
- * Claim one of the three Summit boons offered after a cleared Summit leg.
- * Only valid while the won run is waiting for a Summit boon pick.
- */
-export function chooseSummitBoonAction(run: RunState, boonId: string): ActionResult {
-  if (run.phase !== 'won' || !run.pendingSummitBoon) return { run, events: [] };
-  if (!getSummitBoonChoices(run).some((boon) => boon.id === boonId)) return { run, events: [] };
-  const boon = getSummitBoon(boonId);
-  if (!boon) return { run, events: [] };
-
-  const next = structuredClone(run);
-  const effect = boon.effect;
+/** Apply one Summit boon effect to a cloned run. Shared by leg boons and the Warden's Cache stop. */
+function applySummitBoonEffect(next: RunState, effect: SummitBoonDef['effect']): void {
   switch (effect.type) {
     case 'healPartyFlat': {
       for (const m of next.party) m.hp = Math.min(m.maxHp, m.hp + effect.amount);
@@ -1580,8 +1776,57 @@ export function chooseSummitBoonAction(run: RunState, boonId: string): ActionRes
       break;
     }
   }
+}
+
+/**
+ * Claim one of the three Summit boons offered after a cleared Summit leg.
+ * Only valid while the won run is waiting for a Summit boon pick.
+ */
+export function chooseSummitBoonAction(run: RunState, boonId: string): ActionResult {
+  if (run.phase !== 'won' || !run.pendingSummitBoon) return { run, events: [] };
+  if (!getSummitBoonChoices(run).some((boon) => boon.id === boonId)) return { run, events: [] };
+  const boon = getSummitBoon(boonId);
+  if (!boon) return { run, events: [] };
+
+  const next = structuredClone(run);
+  applySummitBoonEffect(next, boon.effect);
   next.summitBoons = [...(next.summitBoons ?? []), boon.id];
   next.pendingSummitBoon = false;
+  return { run: next, events: [] };
+}
+
+/* ------------------------ Warden's Cache stop --------------------- */
+
+/** Boon choices at an unresolved Summit Warden's Cache stop. */
+export function getSummitStopChoices(run: RunState): SummitBoonDef[] {
+  if (run.phase !== 'summit_stop' || !run.summitStop || run.summitStop.resolved) return [];
+  return getSummitCacheBoonChoices(run);
+}
+
+/** Pick one gift at a Warden's Cache stop. Applies its boon once and marks the stop resolved. */
+export function resolveSummitStopAction(run: RunState, boonId: string): ActionResult {
+  if (run.phase !== 'summit_stop' || !run.summitStop || run.summitStop.resolved) return { run, events: [] };
+  if (!getSummitCacheBoonChoices(run).some((boon) => boon.id === boonId)) return { run, events: [] };
+  const boon = getSummitBoon(boonId);
+  if (!boon) return { run, events: [] };
+
+  const next = structuredClone(run);
+  applySummitBoonEffect(next, boon.effect);
+  next.summitStop = {
+    nodeId: run.summitStop.nodeId,
+    resolved: true,
+    chosenBoonId: boon.id,
+    resultText: `${boon.name}: ${boon.description}`,
+  };
+  return { run: next, events: [] };
+}
+
+/** Leave a resolved Warden's Cache stop and return to the Summit map. */
+export function leaveSummitStop(run: RunState): ActionResult {
+  if (run.phase !== 'summit_stop' || !run.summitStop?.resolved) return { run, events: [] };
+  const next = structuredClone(run);
+  next.summitStop = null;
+  completeNodeInternal(next);
   return { run: next, events: [] };
 }
 

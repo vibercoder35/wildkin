@@ -134,6 +134,23 @@ function placeLandmarks(rng: () => number, rows: NodeType[][]): void {
   }
 }
 
+/**
+ * Replace one wild cell on a Summit map with a Warden's Cache stop. Uses its own
+ * seeded RNG so base Spire map layouts stay exactly the same.
+ */
+function placeSummitCache(seed: number, rows: NodeType[][]): void {
+  const candidates: Array<{ row: number; col: number }> = [];
+  for (let row = 1; row < ACT_ROWS - 1; row += 1) {
+    for (let col = 0; col < rows[row].length; col += 1) {
+      if (rows[row][col] === 'wild') candidates.push({ row, col });
+    }
+  }
+  if (candidates.length === 0) return;
+  const rng = createRng((seed ^ 0x63616368) >>> 0);
+  const chosen = candidates[randInt(rng, candidates.length)];
+  rows[chosen.row][chosen.col] = 'cache';
+}
+
 /** Seeded row types for all 12 node rows (index 0 = floor 1, index 11 = floor 12). */
 export function generateRowTypes(seed: number): NodeType[][] {
   const rng = createRng((seed ^ 0x51ed270b) >>> 0);
@@ -216,8 +233,18 @@ export function getMapBossSpecies(map: Pick<GameMap, 'bossSpeciesId'> | null | u
 
 /** Generate the branching 13-floor map for a run. */
 export function generateMap(seed: number): GameMap {
+  return buildMap(seed, false);
+}
+
+/** Generate a Summit leg map. It has the same layout rules plus one Warden's Cache stop. */
+export function generateSummitMap(seed: number): GameMap {
+  return buildMap(seed, true);
+}
+
+function buildMap(seed: number, summit: boolean): GameMap {
   const rng = createRng((seed ^ 0x9e3779b9) >>> 0);
   const rowTypes = generateRowTypes(seed);
+  if (summit) placeSummitCache(seed, rowTypes);
   const cols = COLS;
   const nodes: Record<string, MapNode> = {};
   const rows: MapNode[][] = [];
@@ -413,6 +440,8 @@ export function getNodeLabel(type: NodeType): string {
       return 'Star Well';
     case 'shrine':
       return 'Card Shrine';
+    case 'cache':
+      return 'Warden’s Cache';
   }
 }
 
@@ -438,5 +467,7 @@ export function getNodeHint(type: NodeType): string {
       return 'Trade gold or HP for a small lasting boon.';
     case 'shrine':
       return 'Duplicate one card, or transform it into a different card of the same rarity (starter and special cards become a reward card).';
+    case 'cache':
+      return 'Choose one of three Summit boons: healing, max HP, gold, card upgrades or a held item.';
   }
 }

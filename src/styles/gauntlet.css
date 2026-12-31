@@ -1,0 +1,216 @@
+/* Warden Gauntlet: title card, HUD badge and result screen pieces. */
+
+.title-gauntlet {
+  display: grid;
+  gap: 7px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  border: 1px solid rgba(246, 196, 83, 0.4);
+  background: linear-gradient(145deg, rgba(246, 196, 83, 0.14), rgba(20, 38, 30, 0.06));
+}
+
+.title-gauntlet__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.title-gauntlet__icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: rgba(246, 196, 83, 0.26);
+  color: #7b4c0d;
+}
+
+.title-gauntlet__head strong {
+  display: block;
+  color: #14261e;
+  font-family: var(--font-display, inherit);
+  font-size: 1rem;
+  line-height: 1.1;
+}
+
+.title-gauntlet__head span {
+  display: block;
+  color: rgba(24, 41, 31, 0.68);
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.title-gauntlet__desc {
+  margin: 0;
+  color: rgba(24, 41, 31, 0.78);
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
+.title-gauntlet__bests {
+  margin: 0;
+  color: #5a3a0d;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.title-gauntlet__bests strong {
+  color: #14261e;
+  font-weight: 900;
+}
+
+.title-gauntlet__bests--none {
+  color: rgba(24, 41, 31, 0.55);
+  font-weight: 600;
+}
+
+.title-gauntlet__btn {
+  width: 100%;
+  min-height: 38px;
+  border-color: rgba(20, 38, 30, 0.35);
+  color: #14261e;
+  font-weight: 900;
+}
+
+.title-gauntlet__btn:hover:not(:disabled) {
+  border-color: #14261e;
+  background: rgba(246, 196, 83, 0.24);
+}
+
+.title-gauntlet__btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.title-gauntlet__hint {
+  margin: 0;
+  color: rgba(24, 41, 31, 0.6);
+  font-size: 0.72rem;
+}
+
+.hud-badge--gauntlet {
+  color: #ffe3a3;
+  border-color: rgba(246, 196, 83, 0.5);
+  background: rgba(246, 196, 83, 0.16);
+  white-space: nowrap;
+}
+
+.menu-rules--gauntlet {
+  border-color: rgba(246, 196, 83, 0.45);
+  background: rgba(246, 196, 83, 0.12);
+}
+
+.result-gauntlet-bests {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 5px;
+}
+
+.gauntlet-best-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(20, 38, 30, 0.22);
+  background: rgba(20, 38, 30, 0.08);
+  color: rgba(24, 41, 31, 0.78);
+  font-size: 0.7rem;
+  font-weight: 900;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.gauntlet-best-badge.is-new {
+  border-color: #13251f;
+  background: var(--gold, #f6c453);
+  color: #34240a;
+}
+
+.gauntlet-best-badge svg {
+  flex: none;
+  color: #8a5a18;
+}
+
+.gauntlet-best-badge.is-new svg {
+  color: #6b470c;
+}
+
+.result-gauntlet-recap {
+  border-left: 3px solid rgba(246, 196, 83, 0.65);
+}
+
+.fg-log-tag--gauntlet {
+  border-color: rgba(246, 196, 83, 0.5);
+  background: rgba(246, 196, 83, 0.14);
+  color: #7b4c0d;
+}
+
+.result-gauntlet-again {
+  min-width: 11rem;
+}
+
+.title-gauntlet__btn:focus-visible,
+.gauntlet-best-badge:focus-visible {
+  outline: 2px solid #14261e;
+  outline-offset: 2px;
+}
+
+.reward-heal-note.reward-gauntlet-note {
+  margin: 0 0 12px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(246, 196, 83, 0.35);
+  background: rgba(246, 196, 83, 0.1);
+  color: #ffe3a3;
+  line-height: 1.4;
+}
+
+.reward-heal-note.reward-gauntlet-note svg {
+  color: #f6c453;
+}
+
+@media (max-width: 720px) {
+  .reward-heal-note.reward-gauntlet-note {
+    margin-bottom: 9px;
+    padding: 8px 10px;
+    font-size: 0.78rem;
+  }
+}
+
+@media (max-width: 720px) {
+  .title-gauntlet {
+    padding: 8px 9px;
+    margin-top: 6px;
+  }
+
+  .title-gauntlet__desc {
+    font-size: 0.74rem;
+  }
+
+  .title-gauntlet__btn {
+    min-height: 36px;
+  }
+
+  .result-gauntlet-bests {
+    justify-content: flex-end;
+  }
+}
+
+@media (max-width: 420px) {
+  .title-gauntlet__desc {
+    display: none;
+  }
+
+  .title-gauntlet {
+    gap: 5px;
+  }
+
+  .gauntlet-best-badge {
+    font-size: 0.66rem;
+    padding: 3px 7px;
+  }
+}

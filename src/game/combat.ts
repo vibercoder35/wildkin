@@ -27,7 +27,15 @@ import {
 import { oathWardenEnrageThreshold } from './oath';
 import { pactFirstTurnEnergyPenalty } from './pacts';
 import { getEnemyPattern } from './summit';
+import { getRunSummitModifier } from './summitModifiers';
 import { appendBattleLog, type BattleLogDraft } from './battleLog';
+import {
+  getBattleStartPerk,
+  getTurnStartPerk,
+  markPerkTriggered,
+  resolveFirstCardPerk,
+  resolveSwitchInPerk,
+} from './speciesPerks';
 import {
   calcAttackDamage,
   calcPlayerCardHit,
@@ -126,27 +134,33 @@ function eventLogDrafts(events: CombatEvent[], fromIndex: number, turn: number, 
           out.push({ turn, kind: 'switch', text: ev.automatic ? `${ev.toName} steps in.` : `Switched to ${ev.toName}.` });
         }
         break;
-      case 'block':
-        out.push({ turn, kind: 'block', text: ev.target === 'enemy' ? `Enemy gains ${ev.amount} Block.` : `Gains ${ev.amount} Block.` });
+      case 'block': {
+        const prefix = ev.perkName ? `${ev.perkName}: ` : '';
+        out.push({ turn, kind: 'block', text: `${prefix}${ev.target === 'enemy' ? 'Enemy gains' : 'Gains'} ${ev.amount} Block.` });
         break;
-      case 'heal':
-        out.push({ turn, kind: 'heal', text: ev.target === 'enemy' ? `Enemy heals ${ev.amount} HP.` : `Heals ${ev.amount} HP.` });
+      }
+      case 'heal': {
+        const prefix = ev.perkName ? `${ev.perkName}: ` : '';
+        out.push({ turn, kind: 'heal', text: `${prefix}${ev.target === 'enemy' ? 'Enemy heals' : 'Heals'} ${ev.amount} HP.` });
         break;
-      case 'status':
+      }
+      case 'status': {
+        const prefix = ev.perkName ? `${ev.perkName}: ` : '';
         out.push({
           turn,
           kind: 'status',
           text:
             ev.target === 'enemy'
-              ? `${STATUS_LABEL[ev.status]} +${ev.amount} on enemy.`
-              : `${STATUS_LABEL[ev.status]} +${ev.amount} on active wildkin.`,
+              ? `${prefix}${STATUS_LABEL[ev.status]} +${ev.amount} on enemy.`
+              : `${prefix}${STATUS_LABEL[ev.status]} +${ev.amount} on active wildkin.`,
         });
         break;
+      }
       case 'energy':
-        out.push({ turn, kind: 'system', text: `Gained ${ev.amount} Energy.` });
+        out.push({ turn, kind: 'system', text: `${ev.perkName ? `${ev.perkName}: ` : ''}Gained ${ev.amount} Energy.` });
         break;
       case 'draw':
-        out.push({ turn, kind: 'system', text: `Drew ${ev.count} card${ev.count === 1 ? '' : 's'}.` });
+        out.push({ turn, kind: 'system', text: `${ev.perkName ? `${ev.perkName}: ` : ''}Drew ${ev.count} card${ev.count === 1 ? '' : 's'}.` });
         break;
       case 'discard':
         out.push({ turn, kind: 'system', text: `Discarded ${ev.count} card${ev.count === 1 ? '' : 's'}.` });
@@ -185,6 +199,9 @@ function playerHitDetail(input: {
   upgradedHitBonus: number;
   /** Flat damage added per hit from a switch-bonus card effect. */
   flatDamageBonus?: number;
+  /** Flat damage added per hit from a species signature perk. */
+  perkDamageBonus?: number;
+  perkName?: string;
   /** Extra base damage from Hunter's Lens while the target has a status. */
   statusBonus?: number;
   elementBonus: number;
@@ -203,6 +220,7 @@ function playerHitDetail(input: {
   }
   if (input.statusBonus && input.statusBonus > 0) pieces.push(`+ ${input.statusBonus} Hunter's Lens vs status`);
   if (input.flatDamageBonus && input.flatDamageBonus > 0) pieces.push(`+ ${input.flatDamageBonus} switch bonus`);
+  if (input.perkDamageBonus && input.perkDamageBonus > 0) pieces.push(`+ ${input.perkDamageBonus} ${input.perkName ?? 'perk'}`);
   if (input.upgradedHitBonus > 0) pieces.push(`+ ${input.upgradedHitBonus} Keen Fang`);
   if (input.elementBonus > 0) pieces.push(`+ ${input.elementBonus} ${ELEMENT_INFO[input.cardElement].label} relic`);
   if (input.activeStatus.strength !== 0) pieces.push(`${signed(input.activeStatus.strength)} Strength`);
@@ -258,7 +276,7 @@ export function findNextLivingUid(party: MonsterInstance[], currentUid: string):
 }
 
 /** Draw cards for the battle on `run`; reshuffles discard into draw when needed. */
-export function drawCards(run: RunState, count: number, events?: CombatEvent[]): number {
+export function drawCards(run: RunState, count: number, events?: CombatEvent[], perkName?: string): number {
   const b = run.battle;
   if (!b) return 0;
   let drawn = 0;
@@ -273,7 +291,7 @@ export function drawCards(run: RunState, count: number, events?: CombatEvent[]):
     b.hand.push(card);
     drawn += 1;
   }
-  if (drawn > 0 && events) events.push({ type: 'draw', count: drawn });
+  if (drawn > 0 && events) events.push({ type: 'draw', count: drawn, ...(perkName ? { perkName } : {}) });
   return drawn;
 }
 
@@ -303,9 +321,14 @@ export function createBattle(run: RunState, enemies: BattleEnemy[], nodeId: stri
   const partyStatus: Record<string, CombatantStatus> = {};
   for (const m of run.party) partyStatus[m.uid] = emptyStatus();
 
+  const summitModifier = getRunSummitModifier(run);
+  const battleStartPerk = active ? getBattleStartPerk(active.speciesId) : null;
+  const perkStartEnergy = battleStartPerk?.effects.energy ?? 0;
+  const perkStartBlock = battleStartPerk?.effects.block ?? 0;
   const energyBonus = relicAmount(run, 'turn1Energy');
-  const firstTurnEnergy = Math.max(0, BASE_ENERGY + energyBonus - pactFirstTurnEnergyPenalty(run));
-  const startBlock = relicAmount(run, 'startBlock') + dailyStartBlock(run);
+  const firstTurnEnergy = Math.max(0, BASE_ENERGY + energyBonus + perkStartEnergy - pactFirstTurnEnergyPenalty(run));
+  const startBlock =
+    relicAmount(run, 'startBlock') + dailyStartBlock(run) + perkStartBlock + (summitModifier?.playerStartBlock ?? 0);
   if (startBlock > 0 && active) partyStatus[active.uid].block = startBlock;
   const startStrength = relicAmount(run, 'startStrength') + dailyStartStrength(run);
   if (startStrength > 0) {
@@ -344,8 +367,28 @@ export function createBattle(run: RunState, enemies: BattleEnemy[], nodeId: stri
         ? `Battle start — ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} appear.`
         : `Battle start — ${names[0]} appears.`,
   });
+  if (summitModifier) {
+    appendBattleLog(battle, {
+      turn: 1,
+      kind: 'system',
+      text: `Summit twist — ${summitModifier.name}: ${summitModifier.description}`,
+    });
+  }
+  if (battleStartPerk && active) {
+    const parts: string[] = [];
+    if (perkStartBlock > 0) parts.push(`starts with ${perkStartBlock} Block`);
+    if (perkStartEnergy > 0) parts.push(`gains ${perkStartEnergy} extra Energy on turn 1`);
+    if (parts.length > 0) {
+      appendBattleLog(battle, {
+        turn: 1,
+        kind: 'system',
+        text: `${battleStartPerk.perk.name}: ${getMonsterDef(active.speciesId).name} ${parts.join(' and ')}.`,
+      });
+    }
+  }
 
-  const firstDraw = HAND_SIZE + relicAmount(run, 'turn1Draw') + dailyTurn1Draw(run);
+  const firstDraw =
+    HAND_SIZE + relicAmount(run, 'turn1Draw') + dailyTurn1Draw(run) + (summitModifier?.extraTurn1Draw ?? 0);
   // Draw directly from the battle state before it is attached to the run.
   let drawn = 0;
   for (let i = 0; i < firstDraw; i += 1) {
@@ -431,6 +474,31 @@ function switchTo(
         events.push({ type: 'heal', target: 'player', amount: healed });
       }
     }
+  }
+  // Signature perks trigger for any switch-in (manual, switch card or faint replacement).
+  const switchPerk = resolveSwitchInPerk(target.speciesId, battle);
+  if (switchPerk) {
+    const fx = switchPerk.effects;
+    const perkName = switchPerk.perk.name;
+    if (fx.block && fx.block > 0) {
+      ensureStatus(battle, targetUid).block += fx.block;
+      events.push({ type: 'block', target: 'player', amount: fx.block, perkName });
+    }
+    if (fx.heal && fx.heal > 0) {
+      const healed = Math.min(Math.max(0, target.maxHp - target.hp), fx.heal);
+      if (healed > 0) {
+        target.hp += healed;
+        events.push({ type: 'heal', target: 'player', amount: healed, perkName });
+      }
+    }
+    if (fx.draw && fx.draw > 0) {
+      drawCards(run, fx.draw, events, perkName);
+    }
+    if (fx.energy && fx.energy > 0) {
+      battle.energy += fx.energy;
+      events.push({ type: 'energy', amount: fx.energy, perkName });
+    }
+    markPerkTriggered(battle, switchPerk.key);
   }
   return true;
 }
@@ -741,12 +809,33 @@ export function playCard(run: RunState, handIndex: number): ActionResult {
     }
   }
 
+  /* ---- Signature perk for the first matching card this turn ---- */
+  const targetBeforeDamage = getTargetEnemy(b);
+  const triggerBlockForPerk =
+    effects.triggerVsStatus && (targetBeforeDamage[effects.triggerVsStatus.status] ?? 0) > 0
+      ? Math.max(0, effects.triggerVsStatus.block ?? 0)
+      : 0;
+  const cardGrantsBlockForPerk = (effects.block ?? 0) > 0 || triggerBlockForPerk > 0 || switchBonusBlock > 0;
+  const firstCardPerk = resolveFirstCardPerk({
+    speciesId: active.speciesId,
+    battle: b,
+    cardDef: def,
+    effects,
+    cardGrantsBlock: cardGrantsBlockForPerk,
+  });
+  const firstPerkBlock = (firstCardPerk?.effects.selfBlock ?? 0) + (firstCardPerk?.effects.blockBonus ?? 0);
+  const perkFlatDamage = firstCardPerk?.effects.flatDamage ?? 0;
+  const perkExtraBurn = firstCardPerk?.effects.extraBurn ?? 0;
+  const perkDraw = firstCardPerk?.effects.draw ?? 0;
+  const perkTargetStatus = firstCardPerk?.effects.targetStatus;
+
   /* ---- Damage hits (target or every living enemy for allEnemies cards) ---- */
   if (effects.damage && effects.damage > 0) {
     const hits = Math.max(1, effects.hits ?? 1);
     const keenFang = cardTypeIsAttack(def.type) && b.attacksPlayed === 0 ? relicAmount(next, 'firstAttackBonus') : 0;
     const elementBonus = elementDamageBonus(next, def.element);
     const damageTargets = effects.allEnemies ? getAliveEnemies(b) : [getTargetEnemy(b)];
+    let perkDamageApplied = false;
     for (const dmgTarget of damageTargets) {
       if (dmgTarget.hp <= 0) continue;
       const enemyDef = getMonsterDef(dmgTarget.speciesId);
@@ -774,6 +863,7 @@ export function playCard(run: RunState, handIndex: number): ActionResult {
           effects,
           upgradedHitBonus: keenFang,
           flatDamageBonus: switchBonusDamage,
+          perkDamageBonus: perkFlatDamage,
           activeStatus,
           enemyStatus: dmgTarget,
           enemyElement: enemyDef.element,
@@ -791,6 +881,7 @@ export function playCard(run: RunState, handIndex: number): ActionResult {
         lastActiveStatus = { ...activeStatus };
         lastEnemyStatus = enemyStatusSnapshot;
       }
+      if (hitsLanded > 0 && perkFlatDamage > 0) perkDamageApplied = true;
       if (hitsLanded > 0 && lastCalc && lastActiveStatus && lastEnemyStatus) {
         const dmgText =
           hitsLanded > 1
@@ -806,6 +897,8 @@ export function playCard(run: RunState, handIndex: number): ActionResult {
           effects,
           upgradedHitBonus: keenFang,
           flatDamageBonus: switchBonusDamage,
+          perkDamageBonus: perkFlatDamage,
+          perkName: firstCardPerk?.perk.name,
           statusBonus: lastCalc.statusBonus,
           elementBonus,
           cardElement: def.element,
@@ -822,6 +915,10 @@ export function playCard(run: RunState, handIndex: number): ActionResult {
         dmgTarget.hp = 0;
         log.push({ turn, kind: 'system', text: `${enemyDef.name} is defeated!` });
       }
+    }
+    if (perkDamageApplied && firstCardPerk) {
+      log.push({ turn, kind: 'system', text: `${firstCardPerk.perk.name}: +${perkFlatDamage} damage per hit.` });
+      markPerkTriggered(b, firstCardPerk.key);
     }
     if (cardTypeIsAttack(def.type)) b.attacksPlayed += 1;
     if (b.enemies[b.targetIndex] && b.enemies[b.targetIndex].hp <= 0) b.targetIndex = getTargetEnemyIndex(b);
@@ -867,6 +964,7 @@ export function playCard(run: RunState, handIndex: number): ActionResult {
   }
 
   /* ---- Apply statuses to the target (or every living enemy for allEnemies cards) ---- */
+  let perkBurnApplied = false;
   if (effects.applyEnemy) {
     const before = events.length;
     const burnBonus = relicAmount(next, 'burnBonus');
@@ -875,13 +973,49 @@ export function playCard(run: RunState, handIndex: number): ActionResult {
       (['burn', 'weak', 'vulnerable'] as const).forEach((key) => {
         const base = effects.applyEnemy?.[key] ?? 0;
         if (base > 0) {
-          const value = key === 'burn' ? base + burnBonus : base;
+          const value = key === 'burn' ? base + burnBonus + perkExtraBurn : base;
+          if (key === 'burn' && perkExtraBurn > 0) perkBurnApplied = true;
           statusTarget[key] += value;
           events.push({ type: 'status', target: 'enemy', status: key, amount: value });
         }
       });
     }
     log.push(...eventLogDrafts(events, before, turn));
+  }
+  if (perkBurnApplied && firstCardPerk) {
+    log.push({ turn, kind: 'status', text: `${firstCardPerk.perk.name}: applies ${perkExtraBurn} extra Burn.` });
+    markPerkTriggered(b, firstCardPerk.key);
+  }
+
+  /* ---- Signature perk statuses on the target after the card resolves ---- */
+  if (perkTargetStatus && firstCardPerk && b.phase === 'player') {
+    const perkStatusTargets = effects.allEnemies
+      ? getAliveEnemies(b)
+      : targetBeforeDamage.hp > 0
+        ? [targetBeforeDamage]
+        : [];
+    const before = events.length;
+    let perkStatusApplied = false;
+    for (const statusTarget of perkStatusTargets) {
+      (['burn', 'weak', 'vulnerable'] as const).forEach((key) => {
+        const value = perkTargetStatus[key] ?? 0;
+        if (value > 0) {
+          statusTarget[key] += value;
+          events.push({
+            type: 'status',
+            target: 'enemy',
+            status: key,
+            amount: value,
+            perkName: firstCardPerk.perk.name,
+          });
+          perkStatusApplied = true;
+        }
+      });
+    }
+    if (perkStatusApplied) {
+      log.push(...eventLogDrafts(events, before, turn));
+      markPerkTriggered(b, firstCardPerk.key);
+    }
   }
 
   /* ---- Double the target's status stacks ---- */
@@ -920,17 +1054,30 @@ export function playCard(run: RunState, handIndex: number): ActionResult {
     log.push(...eventLogDrafts(events, before, turn));
   }
 
-  /* ---- Block (card Block plus switch-bonus Block) ---- */
-  const totalBlock = (effects.block && effects.block > 0 ? effects.block : 0) + switchBonusBlock;
+  /* ---- Block (card Block, switch-bonus Block and signature perk Block) ---- */
+  const cardBlockBase = (effects.block && effects.block > 0 ? effects.block : 0) + switchBonusBlock;
+  const totalBlock = cardBlockBase + firstPerkBlock;
   if (totalBlock > 0) {
     const before = events.length;
     active = mustActive(next);
     activeStatus = ensureStatus(b, active.uid);
     activeStatus.block += totalBlock;
     grantedBlockThisCard = true;
-    events.push({ type: 'block', target: 'player', amount: totalBlock });
+    const purePerkBlock = firstPerkBlock > 0 && cardBlockBase === 0 && firstCardPerk;
+    events.push({
+      type: 'block',
+      target: 'player',
+      amount: totalBlock,
+      ...(purePerkBlock ? { perkName: firstCardPerk.perk.name } : {}),
+    });
     if (switchBonusBlock > 0) {
       log.push({ turn, kind: 'block', text: `${stats.name}: switch bonus adds ${switchBonusBlock} Block (${totalBlock} total).` });
+    }
+    if (firstPerkBlock > 0 && firstCardPerk) {
+      if (!purePerkBlock) {
+        log.push({ turn, kind: 'block', text: `${firstCardPerk.perk.name}: +${firstPerkBlock} Block.` });
+      }
+      markPerkTriggered(b, firstCardPerk.key);
     }
     log.push(...eventLogDrafts(events, before, turn));
   }
@@ -961,11 +1108,15 @@ export function playCard(run: RunState, handIndex: number): ActionResult {
     log.push(...eventLogDrafts(events, before, turn));
   }
 
-  /* ---- Draw (card draw plus switch-bonus draw) ---- */
-  const totalDraw = (effects.draw && effects.draw > 0 ? effects.draw : 0) + switchBonusDraw;
+  /* ---- Draw (card draw, switch-bonus draw and signature perk draw) ---- */
+  const totalDraw = (effects.draw && effects.draw > 0 ? effects.draw : 0) + switchBonusDraw + perkDraw;
   if (totalDraw > 0) {
     const before = events.length;
     drawCards(next, totalDraw, events);
+    if (perkDraw > 0 && firstCardPerk) {
+      log.push({ turn, kind: 'system', text: `${firstCardPerk.perk.name}: draws ${perkDraw} card${perkDraw === 1 ? '' : 's'}.` });
+      markPerkTriggered(b, firstCardPerk.key);
+    }
     if (switchBonusDraw > 0) {
       log.push({ turn, kind: 'system', text: `${stats.name}: switch bonus draws ${switchBonusDraw} card${switchBonusDraw === 1 ? '' : 's'} (${totalDraw} total).` });
     }
@@ -1372,8 +1523,28 @@ export function resolveEnemyTurn(run: RunState): ActionResult {
   // A new player turn resets the enemy's per-turn habit counters and player rule flags.
   b.foeTurn = { cardsPlayed: 0, triggered: [] };
   b.turnFlags = { cardsPlayed: 0, skillsPlayed: 0, switched: false };
+  delete b.perkTriggers;
   const nextTurn = b.turn;
   log.push({ turn: nextTurn, kind: 'system', text: `Turn ${nextTurn} begins. Energy refilled and Block reset.` });
+  const turnStartMonster = mustActive(next);
+  const turnStartPerk = getTurnStartPerk(turnStartMonster.speciesId);
+  if (turnStartPerk) {
+    const fx = turnStartPerk.effects;
+    const monsterName = getMonsterDef(turnStartMonster.speciesId).name;
+    if (fx.heal && fx.heal > 0) {
+      const healed = Math.min(Math.max(0, turnStartMonster.maxHp - turnStartMonster.hp), fx.heal);
+      if (healed > 0) {
+        turnStartMonster.hp += healed;
+        events.push({ type: 'heal', target: 'player', amount: healed, perkName: turnStartPerk.perk.name });
+        log.push({ turn: nextTurn, kind: 'heal', text: `${turnStartPerk.perk.name}: ${monsterName} heals ${healed} HP.` });
+      }
+    }
+    if (fx.block && fx.block > 0) {
+      ensureStatus(b, turnStartMonster.uid).block += fx.block;
+      events.push({ type: 'block', target: 'player', amount: fx.block, perkName: turnStartPerk.perk.name });
+      log.push({ turn: nextTurn, kind: 'block', text: `${turnStartPerk.perk.name}: ${monsterName} gains ${fx.block} Block.` });
+    }
+  }
   const drawMark = events.length;
   drawCards(next, HAND_SIZE, events);
   log.push(...eventLogDrafts(events, drawMark, nextTurn));

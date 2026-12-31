@@ -1,4 +1,5 @@
 import { oathRoman } from './oath';
+import type { AssistOptions, StarterLoadoutId, StartRunOptions } from './types';
 
 /**
  * Seed codes are base-36 numbers (1–7 letters or digits), shown in uppercase.
@@ -82,6 +83,10 @@ export interface ShareResultInput {
   assisted?: boolean;
   /** True for an unscored Daily practice or archive run. */
   dailyPractice?: boolean;
+  /** Optional challenge name, included when the run used a challenge twist. */
+  challengeName?: string;
+  /** Alternate starter deck name, included only when a non-classic deck was used. */
+  loadoutName?: string;
 }
 
 /** Short result text for sharing, followed by a play link. */
@@ -97,6 +102,37 @@ export function formatShareText(input: ShareResultInput): string {
         : `Floor ${input.floor}`;
   const oath = input.oath && input.oath > 0 ? ` (Oath ${oathRoman(input.oath)})` : '';
   const daily = input.isDaily && input.dailyDate ? ` · Daily ${input.dailyDate}${input.dailyPractice ? ' (practice)' : ''}` : '';
+  const challenge = input.challengeName ? ` · Challenge: ${input.challengeName}` : '';
+  const loadout = input.loadoutName ? ` · Deck: ${input.loadoutName}` : '';
   const assisted = input.assisted ? ' · Assisted' : '';
-  return `Wildkin — ${outcome} with ${input.starterName}${oath} · ${input.score.toLocaleString('en-US')} pts · Seed ${formatSeed(input.seed)}${daily}${assisted}\nPlay: ${PLAY_URL}`;
+  return `Wildkin — ${outcome} with ${input.starterName}${oath} · ${input.score.toLocaleString('en-US')} pts · Seed ${formatSeed(input.seed)}${daily}${challenge}${loadout}${assisted}\nPlay: ${PLAY_URL}`;
+}
+
+/** Run setup fields that Replay needs to rebuild the same climb. */
+export interface ReplaySetupInput {
+  seed: number;
+  oath?: number;
+  challengeId?: string | null;
+  starterLoadout?: StarterLoadoutId;
+  assists?: AssistOptions;
+}
+
+/**
+ * Build start options for a seeded replay, keeping challenge, opening deck and active assists.
+ * Daily runs still replay as a normal seeded climb (no Daily flag).
+ */
+export function buildReplayOptions(setup: ReplaySetupInput): StartRunOptions {
+  const options: StartRunOptions = {
+    seed: setup.seed,
+    oath: setup.oath ?? 0,
+    challengeId: setup.challengeId ?? null,
+    loadout: setup.starterLoadout ?? 'classic',
+  };
+  if (setup.assists && (setup.assists.extraHp || setup.assists.softerEnemies)) {
+    options.assists = {
+      extraHp: Boolean(setup.assists.extraHp),
+      softerEnemies: Boolean(setup.assists.softerEnemies),
+    };
+  }
+  return options;
 }

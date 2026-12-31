@@ -3,14 +3,17 @@ import { describeActiveAssists, isAssistedRun } from '../game/assists';
 import { RelicArt } from '../art/RelicArt';
 import { getCurrentNode, getFloorNumber, getNodeLabel } from '../game/map';
 import { clampOath, getActiveOathRules, oathLabel } from '../game/oath';
-import { getRelicDef } from '../game/rules';
+import { getMonsterDef, getRelicDef } from '../game/rules';
+import { getGauntletCleared, getGauntletWarden } from '../game/gauntlet';
 import { formatSeed } from '../game/seed';
 import { getChallenge } from '../game/challenges';
 import { getDailyRule } from '../game/daily';
 import { describeActivePacts, getPactDef } from '../game/pacts';
+import { getRunSummitModifier } from '../game/summitModifiers';
 import type { RunState, SpirePactDef } from '../game/types';
 import { ACT_ROWS } from '../game/types';
 import '../styles/followup-landmarks.css';
+import '../styles/summit-modifiers.css';
 
 export interface RunHudProps {
   run: RunState;
@@ -26,8 +29,19 @@ export interface RunHudProps {
 export function RunHud({ run, subtitle, onDeck, onBag, onMenu, muted, onMute }: RunHudProps) {
   const floor = getFloorNumber(run);
   const summitLeg = run.summitLeg ?? 0;
+  const gauntlet = run.gauntlet;
+  const gauntletWardenId = gauntlet ? getGauntletWarden(run) : null;
+  const gauntletWardenName = gauntletWardenId ? getMonsterDef(gauntletWardenId).name : '';
   const node = getCurrentNode(run);
-  const place = subtitle ?? (node ? getNodeLabel(node.type) : run.phase === 'map' ? 'Choose your path' : 'Expedition');
+  const place =
+    subtitle ??
+    (gauntlet
+      ? `Round ${gauntlet.round} of ${gauntlet.totalRounds}${gauntletWardenName ? ` · ${gauntletWardenName}` : ''}`
+      : node
+        ? getNodeLabel(node.type)
+        : run.phase === 'map'
+          ? 'Choose your path'
+          : 'Expedition');
   const relicPreview = run.relics.slice(0, 4);
   const oathRank = clampOath(run.oath ?? 0);
   const activeOathRules = getActiveOathRules(oathRank);
@@ -37,6 +51,7 @@ export function RunHud({ run, subtitle, onDeck, onBag, onMenu, muted, onMute }: 
       : 'Standard climb';
   const dailyRule = run.isDaily ? getDailyRule(run.dailyRuleId) : null;
   const challenge = getChallenge(run.challengeId);
+  const summitModifier = getRunSummitModifier(run);
   const dailyArchive = Boolean(run.dailyArchive);
   const dailyBadgeTitle = run.isDaily
     ? `${dailyArchive ? 'Daily archive' : 'Daily Spire'}${run.dailyDate ? ` · ${run.dailyDate}` : ''} · Seed ${formatSeed(run.seed)}${dailyRule ? ` · ${dailyRule.name}: ${dailyRule.description}` : ''}${dailyArchive ? ' · Archive replay, unscored practice' : run.dailyPractice ? ' · Practice attempt' : ''}`
@@ -60,9 +75,19 @@ export function RunHud({ run, subtitle, onDeck, onBag, onMenu, muted, onMute }: 
         </div>
         <div className="run-hud__where">
           <span className="run-hud__floor">
-            {summitLeg > 0 ? (
+            {gauntlet ? (
               <>
-                Summit {summitLeg} <span style={{ opacity: 0.55, fontWeight: 500 }}>· Floor {floor}</span>
+                Gauntlet{' '}
+                <span style={{ opacity: 0.55, fontWeight: 500 }}>
+                  {gauntlet.round}/{gauntlet.totalRounds}
+                </span>
+              </>
+            ) : summitLeg > 0 ? (
+              <>
+                Summit {summitLeg}{' '}
+                <span className="run-hud__floor-detail" style={{ opacity: 0.55, fontWeight: 500 }}>
+                  · Floor {floor}
+                </span>
               </>
             ) : (
               <>
@@ -77,8 +102,18 @@ export function RunHud({ run, subtitle, onDeck, onBag, onMenu, muted, onMute }: 
       <div className="run-hud__spacer" />
 
       <div className="run-hud__chips">
-        {oathRank > 0 || run.isDaily || challenge || assisted || activePactNames.length > 0 ? (
+        {oathRank > 0 || run.isDaily || challenge || assisted || activePactNames.length > 0 || summitModifier || gauntlet ? (
           <div className="hud-badges" aria-label="Active climb modifiers">
+            {gauntlet ? (
+              <span
+                className="hud-badge hud-badge--gauntlet"
+                title={`Warden Gauntlet — Round ${gauntlet.round} of ${gauntlet.totalRounds}`}
+                aria-label={`Warden Gauntlet, round ${gauntlet.round} of ${gauntlet.totalRounds}`}
+              >
+                <Crown size={12} aria-hidden="true" />
+                Gauntlet {getGauntletCleared(run)}/{gauntlet.totalRounds}
+              </span>
+            ) : null}
             {oathRank > 0 ? (
               <span
                 className="hud-badge hud-badge--oath"
@@ -107,6 +142,16 @@ export function RunHud({ run, subtitle, onDeck, onBag, onMenu, muted, onMute }: 
               >
                 <Trophy size={12} aria-hidden="true" />
                 {challenge.name}
+              </span>
+            ) : null}
+            {summitModifier ? (
+              <span
+                className="hud-badge hud-badge--summit"
+                title={`Summit twist — ${summitModifier.name}: ${summitModifier.description}`}
+                aria-label={`Summit twist ${summitModifier.name}: ${summitModifier.description}`}
+              >
+                <Sparkles size={12} aria-hidden="true" />
+                {summitModifier.name}
               </span>
             ) : null}
             {assisted ? (

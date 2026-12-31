@@ -89,17 +89,27 @@ export function getSummitBoon(id: string): SummitBoonDef | null {
   return SUMMIT_BOONS.find((boon) => boon.id === id) ?? null;
 }
 
-/** Deterministic pick of three distinct boons offered after a Summit leg. */
-export function getSummitBoonChoices(run: Pick<RunState, 'seed' | 'summitLeg'>, count = 3): SummitBoonDef[] {
+/** Deterministic pick of distinct boons using a salt prefix. */
+function pickSummitBoons(prefix: string, run: Pick<RunState, 'seed' | 'summitLeg'>, count: number): SummitBoonDef[] {
   const pool = [...SUMMIT_BOONS];
   const out: SummitBoonDef[] = [];
   let salt = 0;
   while (pool.length > 0 && out.length < count) {
-    const index = hashString(`summit-boon:${run.seed}:${run.summitLeg}:${salt}`) % pool.length;
+    const index = hashString(`${prefix}:${run.seed}:${run.summitLeg}:${salt}`) % pool.length;
     out.push(pool.splice(index, 1)[0]);
     salt += 1;
   }
   return out;
+}
+
+/** Deterministic pick of three distinct boons offered after a Summit leg. */
+export function getSummitBoonChoices(run: Pick<RunState, 'seed' | 'summitLeg'>, count = 3): SummitBoonDef[] {
+  return pickSummitBoons('summit-boon', run, count);
+}
+
+/** Deterministic pick of three boons offered at a Summit-only Warden's Cache stop. */
+export function getSummitCacheBoonChoices(run: Pick<RunState, 'seed' | 'summitLeg'>, count = 3): SummitBoonDef[] {
+  return pickSummitBoons('summit-cache-boon', run, count);
 }
 
 /** Human-readable label for a saved Summit boon id. */
